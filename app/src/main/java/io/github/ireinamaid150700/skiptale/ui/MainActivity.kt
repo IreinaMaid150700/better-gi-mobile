@@ -1,6 +1,12 @@
 package io.github.ireinamaid150700.skiptale.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,37 +15,59 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.ireinamaid150700.skiptale.AppState
+import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService
 import io.github.ireinamaid150700.skiptale.diag.LogExporter
+import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        /** Extra `true`: mở ngay hộp thoại xin quyền chụp màn hình. Task 17 dùng cờ này. */
+        const val EXTRA_REQUEST_CAPTURE = "requestCapture"
+
+        private const val BETTERGI_URL = "https://github.com/babalae/better-genshin-impact"
+    }
+
     private var exporting by mutableStateOf(false)
+    private var notificationsGranted by mutableStateOf(true)
+    private var sampleCount by mutableIntStateOf(0)
 
     private val captureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK) {
-                ScreenCaptureService.start(this, result.resultCode, result.data!!)
+            val data = result.data
+            if (result.resultCode == RESULT_OK && data != null) {
+                ScreenCaptureService.start(this, result.resultCode, data)
             }
+        }
+
+    private val notificationLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            notificationsGranted = granted
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,29 +75,79 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    val captureActive by AppState.captureActive.collectAsState()
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(stringResource(R.string.app_name))
-                        Text(
-                            stringResource(
-                                if (captureActive) R.string.capture_status_on else R.string.capture_status_off,
-                            ),
-                        )
-                        Button(onClick = { captureLauncher.launch(ScreenCaptureService.captureIntent(this@MainActivity)) }) {
-                            Text(stringResource(R.string.start_capture))
-                        }
-                        Button(onClick = { ScreenCaptureService.stop(this@MainActivity) }) {
-                            Text(stringResource(R.string.stop_capture))
-                        }
-                        Button(onClick = { exportLogs() }, enabled = !exporting) {
-                            Text(stringResource(R.string.export_logs))
-                        }
-                    }
+                    MainScreen()
                 }
             }
+        }
+        // Chỉ xử lý khi tạo mới, để xoay màn hình không mở lại hộp thoại.
+        if (savedInstanceState == null) handleRequestCapture(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleRequestCapture(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notificationsGranted = notificationsAllowed()
+        sampleCount = SampleWriter(File(filesDir, "samples")).list().count { it.extension == "png" }
+    }
+
+    /** Mở hộp thoại xin quyền chụp nếu intent yêu cầu, rồi xóa extra để không mở lại. */
+    private fun handleRequestCapture(i: Intent?) {
+        val target = i ?: return
+        if (target.getBooleanExtra(EXTRA_REQUEST_CAPTURE, false)) {
+            target.removeExtra(EXTRA_REQUEST_CAPTURE)
+            requestCapture()
+        }
+    }
+
+    private fun requestCapture() {
+        captureLauncher.launch(ScreenCaptureService.captureIntent(this))
+    }
+
+    private fun notificationsAllowed(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    @Composable
+    private fun MainScreen() {
+        val accessibilityConnected by AppState.accessibilityConnected.collectAsState()
+        val captureActive by AppState.captureActive.collectAsState()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
+            SetupSection(
+                notificationsGranted = notificationsGranted,
+                onRequestNotifications = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                accessibilityConnected = accessibilityConnected,
+                onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                onOpenAppInfo = {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+                    )
+                },
+                captureActive = captureActive,
+                onStartCapture = { requestCapture() },
+                onStopCapture = { ScreenCaptureService.stop(this@MainActivity) },
+            )
+            DiagnosticsSection(
+                sampleCount = sampleCount,
+                exporting = exporting,
+                onExportLogs = { exportLogs() },
+            )
+            AboutSection(
+                versionName = BuildConfig.VERSION_NAME,
+                onOpenBetterGi = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BETTERGI_URL))) },
+            )
         }
     }
 

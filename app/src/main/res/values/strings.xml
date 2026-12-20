@@ -16,4 +16,23 @@
     <string name="export_logs">Xuất log</string>
     <string name="export_failed">Không xuất được log</string>
     <string name="a11y_description">SkipTale dùng Trợ năng để chạm thay bạn trong Genshin Impact và để biết ứng dụng nào đang mở (chỉ đọc tên gói). SkipTale không đọc nội dung màn hình của ứng dụng khác.</string>
+    <string name="setup_title">Thiết lập</string>
+    <string name="setup_notifications">Quyền thông báo (khuyến nghị)</string>
+    <string name="setup_a11y">Bật Trợ năng cho SkipTale</string>
+    <string name="setup_capture">Chụp màn hình</string>
+    <string name="open_a11y">Mở cài đặt Trợ năng</string>
+    <string name="open_app_info">Mở thông tin ứng dụng</string>
+    <string name="restricted_hint">Nếu Android báo "Cài đặt bị hạn chế": vào Thông tin ứng dụng → bấm ⋮ góc trên phải → "Cho phép cài đặt bị hạn chế", rồi quay lại bật Trợ năng.</string>
+    <string name="capture_hint">Khi Android hỏi, hãy chọn chia sẻ toàn bộ màn hình.</string>
+    <string name="grant_permission">Cấp quyền</string>
+    <string name="status_ok" translatable="false">✅</string>
+    <string name="status_warn" translatable="false">⚠️</string>
+    <string name="diagnostics_title">Chẩn đoán</string>
+    <string name="sample_count">Ảnh mẫu: %1$d</string>
+    <string name="about_title">Giới thiệu</string>
+    <string name="about_version">Phiên bản %1$s</string>
+    <string name="about_credit">Dựa trên BetterGI (better-genshin-impact), mã nguồn mở GPL-3.0.</string>
+    <string name="about_open_link">Mở trang BetterGI</string>
+    <string name="about_license">SkipTale phát hành theo giấy phép GPL-3.0.</string>
+    <string name="about_disclaimer">Không liên kết với HoYoverse. Tự động hóa có thể vi phạm điều khoản của game; bạn tự chịu rủi ro.</string>
 </resources>
