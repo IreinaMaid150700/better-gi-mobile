@@ -80,5 +80,7 @@
     <string name="about_icons_credit">Biểu tượng: Material Icons của Google, giấy phép Apache 2.0.</string>
     <string name="about_open_link">Mở trang BetterGI</string>
     <string name="about_license">SkipTale phát hành theo giấy phép GPL-3.0.</string>
+    <string name="about_risk_title">Dùng có rủi ro</string>
+    <string name="open_web_failed">Không mở được trang web</string>
     <string name="about_disclaimer">Không liên kết với HoYoverse. Tự động hóa có thể vi phạm điều khoản của game; bạn tự chịu rủi ro.</string>
 </resources>

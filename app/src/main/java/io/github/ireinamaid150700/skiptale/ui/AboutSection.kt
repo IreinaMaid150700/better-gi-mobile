@@ -1,27 +1,32 @@
 package io.github.ireinamaid150700.skiptale.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.ui.components.CardTone
+import io.github.ireinamaid150700.skiptale.ui.components.LinkRow
+import io.github.ireinamaid150700.skiptale.ui.components.ScreenColumn
+import io.github.ireinamaid150700.skiptale.ui.components.SectionCard
 
-/** Giới thiệu: phiên bản, credit BetterGI, credit icon, giấy phép và miễn trừ trách nhiệm. */
+/** Giới thiệu: miễn trừ trách nhiệm ở đầu, rồi phiên bản, giấy phép, credit BetterGI và credit icon. */
 @Composable
 fun AboutSection(versionName: String, onOpenBetterGi: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.about_title), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.about_version, versionName))
-        Text(stringResource(R.string.about_credit))
-        Text(stringResource(R.string.about_icons_credit))
-        OutlinedButton(onClick = onOpenBetterGi) {
-            Text(stringResource(R.string.about_open_link))
+    val body = MaterialTheme.typography.bodyMedium
+    ScreenColumn(stringResource(R.string.about_title)) {
+        SectionCard(stringResource(R.string.about_risk_title), CardTone.WARNING, R.drawable.ic_status_error) {
+            Text(stringResource(R.string.about_disclaimer), style = body)
         }
-        Text(stringResource(R.string.about_license))
-        Text(stringResource(R.string.about_disclaimer))
+        SectionCard(stringResource(R.string.about_version, versionName)) {
+            Text(stringResource(R.string.about_license), style = body)
+            Text(stringResource(R.string.about_credit), style = body)
+            Text(
+                text = stringResource(R.string.about_icons_credit),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LinkRow(stringResource(R.string.about_open_link), R.drawable.ic_open_in_new, onOpenBetterGi)
     }
 }

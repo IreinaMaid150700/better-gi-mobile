@@ -12,12 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -29,7 +25,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
@@ -280,12 +275,7 @@ class MainActivity : ComponentActivity() {
                             onOpenSetup = { section = MainSection.SETUP },
                             onExportLogs = { exportLogs() },
                         )
-                        MainSection.ABOUT -> ScrollColumn {
-                            AboutSection(
-                                versionName = BuildConfig.VERSION_NAME,
-                                onOpenBetterGi = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BETTERGI_URL))) },
-                            )
-                        }
+                        MainSection.ABOUT -> AboutSection(versionName = BuildConfig.VERSION_NAME, onOpenBetterGi = { openBetterGi() })
                     }
                 }
             }
@@ -299,11 +289,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Khung cho các mục chưa chuyển sang ScreenColumn. */
-    @Composable
-    private fun ScrollColumn(content: @Composable () -> Unit) = Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-    ) { content() }
+    private fun openBetterGi() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BETTERGI_URL)))
+        } catch (e: ActivityNotFoundException) {
+            AppLog.e("no browser", e)
+            lifecycleScope.launch { snackbarHostState.showSnackbar(getString(R.string.open_web_failed)) }
+        }
+    }
 
     /** Nhờ service chụp một ảnh mẫu; quá [SAMPLE_TIMEOUT_MS] không có kết quả thì coi là lỗi. */
     private fun captureSample() {
