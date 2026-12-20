@@ -28,6 +28,7 @@ private const val DELAY_STEP_MS = 100L
 private val strategyOptions = listOf(
     OptionStrategy.FIRST to R.string.strategy_first,
     OptionStrategy.LAST to R.string.strategy_last,
+    OptionStrategy.RANDOM to R.string.strategy_random,
     OptionStrategy.NONE to R.string.strategy_none,
 )
 

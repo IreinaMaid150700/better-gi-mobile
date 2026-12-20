@@ -11,23 +11,25 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -114,49 +116,71 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
 
+    /** Cột trái chọn mục; cột phải cuộn riêng và hiện nội dung của mục đang chọn. */
     @Composable
     private fun MainScreen() {
         val accessibilityConnected by AppState.accessibilityConnected.collectAsState()
         val captureActive by AppState.captureActive.collectAsState()
         val settingsRepository = SettingsRepository.get(this@MainActivity)
         val settings by settingsRepository.settings.collectAsState()
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
-            SetupSection(
-                notificationsGranted = notificationsGranted,
-                onRequestNotifications = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                accessibilityConnected = accessibilityConnected,
-                onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                onOpenAppInfo = {
-                    startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
-                    )
-                },
-                captureActive = captureActive,
-                onStartCapture = { requestCapture() },
-                onStopCapture = { ScreenCaptureService.stop(this@MainActivity) },
-            )
-            SettingsSection(
-                settings = settings,
-                onOptionStrategyChange = settingsRepository::setOptionStrategy,
-                onDelayChange = settingsRepository::setDelayBeforeChooseMs,
-                onQuickSkipChange = settingsRepository::setQuickSkip,
-            )
-            DiagnosticsSection(
-                sampleCount = sampleCount,
-                exporting = exporting,
-                onExportLogs = { exportLogs() },
-            )
-            AboutSection(
-                versionName = BuildConfig.VERSION_NAME,
-                onOpenBetterGi = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BETTERGI_URL))) },
-            )
+        var section by rememberSaveable { mutableStateOf(MainSection.SETUP) }
+        Row(Modifier.fillMaxSize()) {
+            SectionRail(selected = section, onSelect = { section = it })
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                // key: đổi mục thì cuộn về đầu, không mang vị trí cuộn của mục cũ sang.
+                key(section) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                    ) {
+                        when (section) {
+                            MainSection.SETUP -> SetupSection(
+                                notificationsGranted = notificationsGranted,
+                                onRequestNotifications = {
+                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                },
+                                accessibilityConnected = accessibilityConnected,
+                                onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                                onOpenAppInfo = {
+                                    startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", packageName, null),
+                                        ),
+                                    )
+                                },
+                                captureActive = captureActive,
+                                onStartCapture = { requestCapture() },
+                                onStopCapture = { ScreenCaptureService.stop(this@MainActivity) },
+                            )
+                            MainSection.SETTINGS -> SettingsSection(
+                                settings = settings,
+                                onOptionStrategyChange = settingsRepository::setOptionStrategy,
+                                onDelayChange = settingsRepository::setDelayBeforeChooseMs,
+                                onQuickSkipChange = settingsRepository::setQuickSkip,
+                            )
+                            MainSection.DIAGNOSTICS -> DiagnosticsSection(
+                                sampleCount = sampleCount,
+                                exporting = exporting,
+                                onSampleCapture = {
+                                    if (captureActive) {
+                                        AppState.sampleRequests.tryEmit(Unit)
+                                    } else {
+                                        Toast.makeText(this@MainActivity, R.string.need_capture, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onExportLogs = { exportLogs() },
+                            )
+                            MainSection.ABOUT -> AboutSection(
+                                versionName = BuildConfig.VERSION_NAME,
+                                onOpenBetterGi = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BETTERGI_URL))) },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

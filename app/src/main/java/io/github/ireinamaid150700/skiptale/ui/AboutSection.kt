@@ -10,13 +10,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.ireinamaid150700.skiptale.R
 
-/** Giới thiệu: phiên bản, credit BetterGI, giấy phép và miễn trừ trách nhiệm. */
+/** Giới thiệu: phiên bản, credit BetterGI, credit icon, giấy phép và miễn trừ trách nhiệm. */
 @Composable
 fun AboutSection(versionName: String, onOpenBetterGi: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.about_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.about_version, versionName))
         Text(stringResource(R.string.about_credit))
+        Text(stringResource(R.string.about_icons_credit))
         OutlinedButton(onClick = onOpenBetterGi) {
             Text(stringResource(R.string.about_open_link))
         }

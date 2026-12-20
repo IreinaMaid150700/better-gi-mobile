@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** Trạng thái dùng chung giữa Accessibility service, service chụp màn hình và giao diện. */
 object AppState {
     val autoSkipEnabled = MutableStateFlow(false)
-    val tuaOnly = MutableStateFlow(false)
     val accessibilityConnected = MutableStateFlow(false)
     val captureActive = MutableStateFlow(false)
     val gameForeground = MutableStateFlow(false)
@@ -22,7 +21,7 @@ object AppState {
     /** 5 khung gần nhất đã vẽ kết quả nhận diện (chưa che UID), đóng vào file xuất log. */
     val frameRing = FrameRing(5)
 
-    /** Yêu cầu chụp ảnh mẫu (nút 📷); [io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService] xử lý. */
+    /** Yêu cầu chụp ảnh mẫu (nút Chụp mẫu ở mục Chẩn đoán); [io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService] xử lý. */
     val sampleRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     val foregroundTracker = ForegroundTracker()
