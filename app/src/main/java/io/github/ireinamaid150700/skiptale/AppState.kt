@@ -43,6 +43,9 @@ object AppState {
     /** Yêu cầu chụp ảnh mẫu (nút Chụp mẫu ở mục Chẩn đoán); [io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService] xử lý. */
     val sampleRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
+    /** Mỗi yêu cầu trong [sampleRequests] được trả đúng một kết quả: đã lưu ảnh hay không. */
+    val sampleResults = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+
     val foregroundTracker = ForegroundTracker()
 
     @Volatile

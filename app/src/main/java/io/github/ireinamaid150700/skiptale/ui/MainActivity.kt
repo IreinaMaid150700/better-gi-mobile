@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -54,8 +53,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -67,13 +69,15 @@ class MainActivity : ComponentActivity() {
         private const val KEY_SECTION = "section"
         private const val KEY_HELP = "help"
         private const val KEY_ACCESSIBILITY_DEAD = "accessibilityDead"
+        private const val SAMPLE_TIMEOUT_MS = 5_000L
         private const val BETTERGI_URL = "https://github.com/babalae/better-genshin-impact"
     }
 
     private var section by mutableStateOf(MainSection.SETUP)
     private var helpVisible by mutableStateOf(false)
     private val snackbarHostState = SnackbarHostState()
-    private var exporting by mutableStateOf(false)
+    private var sample by mutableStateOf(TaskState.IDLE)
+    private var export by mutableStateOf(TaskState.IDLE)
     internal var accessibility by mutableStateOf(AccessibilityState.OFF)
         private set
     internal var notifications by mutableStateOf(NotificationState.GRANTED)
@@ -147,6 +151,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshPermissions()
         autoOpenHelp()
+        countSamples()
+    }
+
+    private fun countSamples() {
         sampleCount = SampleWriter(File(filesDir, "samples")).list().count { it.extension == "png" }
     }
 
@@ -263,20 +271,15 @@ class MainActivity : ComponentActivity() {
                             onDelayChange = settingsRepository::setDelayBeforeChooseMs,
                             onQuickSkipChange = settingsRepository::setQuickSkip,
                         )
-                        MainSection.DIAGNOSTICS -> ScrollColumn {
-                            DiagnosticsSection(
-                                sampleCount = sampleCount,
-                                exporting = exporting,
-                                onSampleCapture = {
-                                    if (captureState == CaptureState.RUNNING) {
-                                        AppState.sampleRequests.tryEmit(Unit)
-                                    } else {
-                                        Toast.makeText(this@MainActivity, R.string.need_capture, Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                onExportLogs = { exportLogs() },
-                            )
-                        }
+                        MainSection.DIAGNOSTICS -> DiagnosticsSection(
+                            sharing = captureState == CaptureState.RUNNING,
+                            sampleCount = sampleCount,
+                            sample = sample,
+                            export = export,
+                            onSampleCapture = { captureSample() },
+                            onOpenSetup = { section = MainSection.SETUP },
+                            onExportLogs = { exportLogs() },
+                        )
                         MainSection.ABOUT -> ScrollColumn {
                             AboutSection(
                                 versionName = BuildConfig.VERSION_NAME,
@@ -302,10 +305,27 @@ class MainActivity : ComponentActivity() {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
     ) { content() }
 
-    /** Đóng zip trên [Dispatchers.IO] rồi mở menu chia sẻ; lỗi thì ghi log và báo bằng Toast. */
+    /** Nhờ service chụp một ảnh mẫu; quá [SAMPLE_TIMEOUT_MS] không có kết quả thì coi là lỗi. */
+    private fun captureSample() {
+        if (sample == TaskState.RUNNING) return
+        sample = TaskState.RUNNING
+        lifecycleScope.launch {
+            val saved = withTimeoutOrNull(SAMPLE_TIMEOUT_MS) {
+                // Nghe trước rồi mới gửi yêu cầu, để không lỡ kết quả về ngay.
+                AppState.sampleResults.onSubscription { AppState.sampleRequests.tryEmit(Unit) }.first()
+            } ?: false
+            sample = if (saved) TaskState.IDLE else TaskState.FAILED
+            if (saved) {
+                countSamples()
+                snackbarHostState.showSnackbar(getString(R.string.sample_saved))
+            }
+        }
+    }
+
+    /** Đóng zip trên [Dispatchers.IO] rồi mở menu chia sẻ; lỗi thì ghi log và báo trong thẻ Log. */
     private fun exportLogs() {
-        if (exporting) return
-        exporting = true
+        if (export == TaskState.RUNNING) return
+        export = TaskState.RUNNING
         lifecycleScope.launch {
             try {
                 val zip = withContext(Dispatchers.IO) {
@@ -318,13 +338,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 startActivity(LogExporter.shareIntent(this@MainActivity, zip))
+                export = TaskState.IDLE
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, R.string.export_failed, Toast.LENGTH_SHORT).show()
                 AppLog.e("log export failed", e)
-            } finally {
-                exporting = false
+                export = TaskState.FAILED
             }
         }
     }

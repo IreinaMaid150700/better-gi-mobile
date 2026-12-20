@@ -57,8 +57,13 @@ abstract class UiTestBase {
 
     @After
     fun closeContent() {
-        contentScenario?.close()
+        closeShown()
         resetAppState()
+    }
+
+    private fun closeShown() {
+        contentScenario?.close()
+        contentScenario = null
     }
 
     /** Bật hoặc tắt SkipTale trong cài đặt Trợ năng của máy; không nối dịch vụ. */
@@ -74,13 +79,14 @@ abstract class UiTestBase {
 
     /** Mở [MainActivity] với thanh hệ thống giả lập. */
     fun launch(statusBarDp: Int = 40, navBarDp: Int = 24, block: (ActivityScenario<MainActivity>) -> Unit) {
+        closeShown()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             applyInsets(scenario, statusBarDp, navBarDp)
             block(scenario)
         }
     }
 
-    fun applyInsets(scenario: ActivityScenario<MainActivity>, statusBarDp: Int = 40, navBarDp: Int = 24) {
+    fun applyInsets(scenario: ActivityScenario<out ComponentActivity>, statusBarDp: Int = 40, navBarDp: Int = 24) {
         scenario.onActivity { activity ->
             ViewCompat.dispatchApplyWindowInsets(
                 activity.window.decorView,
@@ -95,7 +101,7 @@ abstract class UiTestBase {
 
     /** Hiện [content] trong một activity trống, để test từng thành phần. */
     fun show(content: @Composable () -> Unit): ActivityScenario<ComponentActivity> {
-        contentScenario?.close()
+        closeShown()
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
         return ActivityScenario.launch(ComponentActivity::class.java).also { scenario ->
             contentScenario = scenario

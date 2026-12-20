@@ -19,7 +19,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.widget.Toast
 import androidx.annotation.MainThread
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -205,16 +204,21 @@ class ScreenCaptureService : Service() {
     }
 
     /**
-     * Chụp một ảnh mẫu (đã che UID) kèm thông tin máy vào `files/samples`.
-     * Lỗi ghi file chỉ được log: một ảnh mẫu hỏng không được làm dừng service.
+     * Chụp một ảnh mẫu (đã che UID) kèm thông tin máy vào `files/samples`, rồi báo qua [AppState.sampleResults].
+     * Lỗi chỉ được log và báo `false`: một ảnh mẫu hỏng không được làm dừng service.
      */
-    private fun saveSample(geometry: CaptureGeometry) {
-        val frame = grabFrame()
-        if (frame == null) {
-            AppLog.w("sample skipped: no frame")
-            return
-        }
+    internal fun saveSample(geometry: CaptureGeometry) {
+        AppState.sampleResults.tryEmit(writeSample(geometry))
+    }
+
+    private fun writeSample(geometry: CaptureGeometry): Boolean {
+        var frame: Mat? = null
         try {
+            frame = grabFrame()
+            if (frame == null) {
+                AppLog.w("sample skipped: no frame")
+                return false
+            }
             val cutout = ScreenMetrics.cutoutInsets(this)
             val meta = SampleMeta(
                 appVersion = BuildConfig.VERSION_NAME,
@@ -234,13 +238,12 @@ class ScreenCaptureService : Service() {
             )
             val file = sampleWriter.write(frame, meta)
             AppLog.i("sample saved ${file.name}")
-            mainHandler.post {
-                Toast.makeText(applicationContext, R.string.sample_saved, Toast.LENGTH_SHORT).show()
-            }
+            return true
         } catch (e: Exception) {
             AppLog.e("sample failed", e)
+            return false
         } finally {
-            frame.release()
+            frame?.release()
         }
     }
 

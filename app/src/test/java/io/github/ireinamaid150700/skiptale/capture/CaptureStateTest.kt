@@ -11,8 +11,13 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.AppState
+import io.github.ireinamaid150700.skiptale.core.geometry.CaptureGeometry
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,6 +76,15 @@ class CaptureStateTest {
         controller.get().onSystemStop()
         controller.destroy()
         assertThat(state).isEqualTo(CaptureState.STOPPED_BY_SYSTEM)
+    }
+
+    @Test fun `sample without a frame reports one failure`() {
+        val results = mutableListOf<Boolean>()
+        val collector = CoroutineScope(Dispatchers.Unconfined)
+        collector.launch { AppState.sampleResults.collect { results += it } }
+        service().get().saveSample(CaptureGeometry(2376, 1080))
+        assertThat(results).containsExactly(false)
+        collector.cancel()
     }
 
     @Test fun `cancelled consent is refused`() {
