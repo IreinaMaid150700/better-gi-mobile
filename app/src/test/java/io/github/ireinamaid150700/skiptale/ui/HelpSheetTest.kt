@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
 class HelpSheetTest : UiTestBase() {
 
     private val title = "Không bật được Trợ năng?"
-    private val link = "Không bật được? Xem cách sửa"
+    private val link = "Không bật được? Xem\u00A0cách\u00A0sửa"
 
     @Before fun resetSession() {
         HelpSession.openedSettings = false

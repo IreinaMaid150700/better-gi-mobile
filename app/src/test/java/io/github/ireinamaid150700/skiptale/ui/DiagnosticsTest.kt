@@ -66,7 +66,7 @@ class DiagnosticsTest : UiTestBase() {
 
     @Test fun `without sharing it points to setup`() = launchDiagnostics(sharing = false) {
         compose.onAllNodesWithText("Chụp mẫu").assertCountEquals(0)
-        compose.onNodeWithText("Chia sẻ màn hình ở mục Thiết lập trước khi chụp.").assertExists()
+        compose.onNodeWithText("Chia sẻ màn hình ở mục Thiết lập trước khi\u00A0chụp.").assertExists()
         compose.onNodeWithText("Mở Thiết lập").performClick()
         tab("Thiết lập").assertIsSelected()
     }
@@ -75,7 +75,7 @@ class DiagnosticsTest : UiTestBase() {
         var requests = 0
         val service = CoroutineScope(Dispatchers.Unconfined)
         service.launch { AppState.sampleRequests.collect { requests++ } }
-        compose.onNodeWithText("Ảnh màn hình lưu lại để sửa lỗi nhận diện. Đã lưu: 0.").assertExists()
+        compose.onNodeWithText("Ảnh màn hình lưu lại để sửa lỗi nhận diện. Đã\u00A0lưu:\u00A00.").assertExists()
         compose.onNodeWithText("Chụp mẫu").performClick()
         compose.onNodeWithText("Đang chụp…").assertIsNotEnabled()
         assertThat(requests).isEqualTo(1)
@@ -84,7 +84,7 @@ class DiagnosticsTest : UiTestBase() {
         AppState.sampleResults.tryEmit(true)
         compose.waitForIdle()
         compose.onNodeWithText("Đã lưu ảnh mẫu").assertExists()
-        compose.onNodeWithText("Ảnh màn hình lưu lại để sửa lỗi nhận diện. Đã lưu: 1.").assertExists()
+        compose.onNodeWithText("Ảnh màn hình lưu lại để sửa lỗi nhận diện. Đã\u00A0lưu:\u00A01.").assertExists()
         compose.onNodeWithText("Chụp mẫu").assertIsEnabled()
         service.cancel()
     }

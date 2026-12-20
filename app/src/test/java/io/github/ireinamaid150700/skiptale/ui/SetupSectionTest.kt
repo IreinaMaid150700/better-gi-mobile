@@ -75,7 +75,7 @@ class SetupSectionTest : UiTestBase() {
         setup(HomeState.NEED_ACCESSIBILITY)
         assertShown("SkipTale", lead, "Bật Trợ năng", "Chia sẻ màn hình", "Làm sau bước 1")
         assertAbsent("Bắt đầu", stop)
-        assertButtons("Mở cài đặt Trợ năng" to "accessibility", "Không bật được? Xem cách sửa" to "help")
+        assertButtons("Mở cài đặt Trợ năng" to "accessibility", "Không bật được? Xem\u00A0cách\u00A0sửa" to "help")
     }
 
     @Test fun `S1 while sharing can still stop`() {
@@ -88,7 +88,7 @@ class SetupSectionTest : UiTestBase() {
 
     @Test fun `S1 hides the help link before Android 13`() {
         setup(HomeState.NEED_ACCESSIBILITY, showHelpLink = false)
-        assertAbsent("Không bật được? Xem cách sửa")
+        assertAbsent("Không bật được? Xem\u00A0cách\u00A0sửa")
     }
 
     @Test fun `S3 accessibility not responding`() {
@@ -101,7 +101,7 @@ class SetupSectionTest : UiTestBase() {
 
     @Test fun `S4 ready`() {
         setup(HomeState.READY)
-        assertShown("Đang tắt", "Khi Android hỏi, hãy chọn chia sẻ toàn bộ màn hình.")
+        assertShown("Đang tắt", "Khi Android hỏi, hãy chọn chia sẻ toàn bộ màn\u00A0hình.")
         assertAbsent(lead)
         assertButtons("Bắt đầu" to "start")
     }
