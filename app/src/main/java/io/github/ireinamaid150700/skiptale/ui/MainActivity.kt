@@ -40,6 +40,8 @@ import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
 import io.github.ireinamaid150700.skiptale.core.home.NotificationState
 import io.github.ireinamaid150700.skiptale.core.home.accessibilityState
+import io.github.ireinamaid150700.skiptale.core.home.homeState
+import io.github.ireinamaid150700.skiptale.core.home.secondaryRow
 import io.github.ireinamaid150700.skiptale.diag.LogExporter
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -76,6 +78,16 @@ class MainActivity : ComponentActivity() {
     private val permissions by lazy { PermissionReader(this) }
     private var accessibilityGrace: Job? = null
     private var sampleCount by mutableIntStateOf(0)
+
+    private val setupActions = SetupActions(
+        openAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+        openHelp = { openAppInfo() },
+        start = { requestCapture() },
+        stop = { ScreenCaptureService.stop(this) },
+        openDiagnostics = { section = MainSection.DIAGNOSTICS },
+        askNotifications = { askNotifications() },
+        openNotificationSettings = { startActivity(permissions.notificationSettingsIntent()) },
+    )
 
     private val captureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -190,11 +202,15 @@ class MainActivity : ComponentActivity() {
 
     internal fun askNotifications() = notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 
+    private fun openAppInfo() = startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+    )
+
     /** Menu đáy chọn mục; phía trên là một cột cuộn của mục đang chọn. */
     @Composable
     private fun MainScreen() {
-        val accessibilityConnected by AppState.accessibilityConnected.collectAsState()
-        val captureActive by AppState.captureActive.collectAsState()
+        val captureState by AppState.captureState.collectAsState()
+        val autoSkipEnabled by AppState.autoSkipEnabled.collectAsState()
         val settingsRepository = SettingsRepository.get(this@MainActivity)
         val settings by settingsRepository.settings.collectAsState()
         Scaffold(
@@ -204,41 +220,30 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.padding(pad).consumeWindowInsets(pad)) {
                 // key: đổi mục thì cuộn về đầu, không mang vị trí cuộn của mục cũ sang.
                 key(section) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                    ) {
-                        when (section) {
-                            MainSection.SETUP -> SetupSection(
-                                notificationsGranted = notifications == NotificationState.GRANTED,
-                                onRequestNotifications = { askNotifications() },
-                                accessibilityConnected = accessibilityConnected,
-                                onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                                onOpenAppInfo = {
-                                    startActivity(
-                                        Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.fromParts("package", packageName, null),
-                                        ),
-                                    )
-                                },
-                                captureActive = captureActive,
-                                onStartCapture = { requestCapture() },
-                                onStopCapture = { ScreenCaptureService.stop(this@MainActivity) },
-                            )
-                            MainSection.SETTINGS -> SettingsSection(
+                    when (section) {
+                        MainSection.SETUP -> SetupSection(
+                            state = SetupUiState(
+                                home = homeState(accessibility, captureState, autoSkipEnabled),
+                                secondary = secondaryRow(notifications, accessibility),
+                                sharing = captureState == CaptureState.RUNNING,
+                                showHelpLink = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                            ),
+                            actions = setupActions,
+                        )
+                        MainSection.SETTINGS -> ScrollColumn {
+                            SettingsSection(
                                 settings = settings,
                                 onOptionStrategyChange = settingsRepository::setOptionStrategy,
                                 onDelayChange = settingsRepository::setDelayBeforeChooseMs,
                                 onQuickSkipChange = settingsRepository::setQuickSkip,
                             )
-                            MainSection.DIAGNOSTICS -> DiagnosticsSection(
+                        }
+                        MainSection.DIAGNOSTICS -> ScrollColumn {
+                            DiagnosticsSection(
                                 sampleCount = sampleCount,
                                 exporting = exporting,
                                 onSampleCapture = {
-                                    if (captureActive) {
+                                    if (captureState == CaptureState.RUNNING) {
                                         AppState.sampleRequests.tryEmit(Unit)
                                     } else {
                                         Toast.makeText(this@MainActivity, R.string.need_capture, Toast.LENGTH_SHORT).show()
@@ -246,7 +251,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onExportLogs = { exportLogs() },
                             )
-                            MainSection.ABOUT -> AboutSection(
+                        }
+                        MainSection.ABOUT -> ScrollColumn {
+                            AboutSection(
                                 versionName = BuildConfig.VERSION_NAME,
                                 onOpenBetterGi = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BETTERGI_URL))) },
                             )
@@ -256,6 +263,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** Khung cho các mục chưa chuyển sang ScreenColumn. */
+    @Composable
+    private fun ScrollColumn(content: @Composable () -> Unit) = Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    ) { content() }
 
     /** Đóng zip trên [Dispatchers.IO] rồi mở menu chia sẻ; lỗi thì ghi log và báo bằng Toast. */
     private fun exportLogs() {

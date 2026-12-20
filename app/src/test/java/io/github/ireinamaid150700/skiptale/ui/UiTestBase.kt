@@ -1,8 +1,10 @@
 package io.github.ireinamaid150700.skiptale.ui
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -18,7 +20,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.ireinamaid150700.skiptale.AppState
+import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
+import io.github.ireinamaid150700.skiptale.core.home.CaptureState
 import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,10 +47,30 @@ abstract class UiTestBase {
 
     private var contentScenario: ActivityScenario<ComponentActivity>? = null
 
+    /** [AppState] sống theo tiến trình, nên phải trả về mặc định giữa các test. */
+    @Before
+    fun resetAppState() {
+        AppState.setCaptureState(CaptureState.IDLE)
+        AppState.autoSkipEnabled.value = false
+        AppState.accessibilityConnected.value = false
+    }
+
     @After
     fun closeContent() {
         contentScenario?.close()
+        resetAppState()
     }
+
+    /** Bật hoặc tắt SkipTale trong cài đặt Trợ năng của máy; không nối dịch vụ. */
+    fun setAccessibilityInSettings(enabled: Boolean) {
+        val name = ComponentName(app, SkipTaleAccessibilityService::class.java).flattenToShortString()
+        Settings.Secure.putString(
+            app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, if (enabled) name else "",
+        )
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) =
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(enabled)
 
     /** Mở [MainActivity] với thanh hệ thống giả lập. */
     fun launch(statusBarDp: Int = 40, navBarDp: Int = 24, block: (ActivityScenario<MainActivity>) -> Unit) {
@@ -86,6 +112,16 @@ abstract class UiTestBase {
             file.outputStream().use {
                 activity.window.decorView.drawToBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
             }
+        }
+    }
+
+    /** Để vòng quay chạy thật trong [block]: mặc định test dừng mọi animation vô hạn ở khung đầu. */
+    fun withSpinners(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
     }
 

@@ -6,7 +6,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -27,7 +26,8 @@ class SectionBarTest : UiTestBase() {
     @Test fun `four tabs above three button bar`() = assertTabsAbove(48)
 
     @Test fun `title below status bar`() = launch {
-        val top = compose.onAllNodesWithText("Thiết lập").fetchSemanticsNodes().minOf { it.boundsInRoot.top }
+        val title = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        val top = compose.onNode(title).fetchSemanticsNode().boundsInRoot.top
         assertThat(top).isAtLeast(40f * PX_PER_DP)
     }
 
