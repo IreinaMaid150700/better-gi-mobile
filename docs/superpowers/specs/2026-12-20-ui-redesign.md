@@ -5,50 +5,50 @@ Ngày: 2026-12-20. Chốt qua phiên grill-me. Đây là bản thiết kế đ�
 ## 1. Màn hình chính (MainActivity)
 
 - Chỉ dọc (portrait).
-- Cột trái cố định 96dp, 4 mục, mỗi mục gồm icon và nhãn ngắn:
+- Menu đáy (`NavigationBar`), 4 mục, mỗi mục gồm icon và nhãn ngắn:
   1. Thiết lập (cài đặt từng bước; nội dung hiện có của `SetupSection`)
-  2. Cài đặt AutoSkip (`SettingsSection`)
+  2. AutoSkip (`SettingsSection`; tiêu đề trang giữ "Cài đặt AutoSkip")
   3. Chẩn đoán (`DiagnosticsSection`)
   4. Giới thiệu (`AboutSection`)
   Mặc định mở mục 1.
-- Cột phải chiếm phần còn lại, cuộn riêng, hiển thị nội dung của mục đang chọn.
-- Giữ nguyên control và thứ tự hiện có của từng mục, trừ các thay đổi dưới đây.
+- Phía trên menu là một cột cuộn dọc, hiển thị nội dung của mục đang chọn; tiêu đề trang cuộn cùng nội dung.
+- Control, thứ tự, trạng thái, màu và câu chữ của từng mục theo đặc tả giao diện bản cuối ngày 2026-12-20 (`skiptale-ui-spec.md`, trạng thái S1 đến S10) và kế hoạch kỹ thuật đi kèm. Logic chọn trạng thái: `core/home/HomeState.kt`.
 
 ### Nhóm Cài đặt AutoSkip
 
 - "Khi có nhiều lựa chọn": 4 RadioButton
-  - Đầu → `OptionStrategy.FIRST` (mặc định)
-  - Cuối → `OptionStrategy.LAST`
+  - Câu đầu tiên → `OptionStrategy.FIRST` (mặc định)
+  - Câu cuối cùng → `OptionStrategy.LAST`
   - Ngẫu nhiên → `OptionStrategy.RANDOM` (mới)
-  - Không chọn → `OptionStrategy.NONE`
-- "Độ trễ trước khi chọn (ms)": Slider 0..5000, bước 100 (giữ).
+  - Không chọn, tôi tự bấm → `OptionStrategy.NONE`
+- "Chờ trước khi chọn": Slider 0..5000 ms, bước 100 (giữ), hiện bằng giây ("Không chờ", "1,5 giây").
 - "Tua nhanh hội thoại": Switch, mặc định bật (giữ).
-- Bỏ nút ⏭ và trạng thái `AppState.tuaOnly`. "Chỉ tua" không còn là mục riêng: người dùng chọn Không chọn và bật Tua nhanh.
+- Bỏ nút ⏭ và trạng thái `AppState.tuaOnly`. "Chỉ tua" không còn là mục riêng: người dùng chọn "Không chọn, tôi tự bấm" và bật Tua nhanh.
 
 ### Nhóm Chẩn đoán
 
-- Giữ các mục hiện có (xuất log, ...).
-- Thêm nút 📷 chụp mẫu, chuyển từ nút nổi.
+- Xuất log: nút "Xuất log", lúc chạy là "Đang xuất…", xong thì mở bảng chia sẻ; lỗi báo ngay trên nút.
+- Chụp mẫu (chuyển từ nút nổi): chỉ hiện khi đang chia sẻ màn hình, lúc chạy là "Đang chụp…"; xong thì tăng số ảnh và hiện snackbar, lỗi hoặc quá 5 giây không có kết quả thì báo ngay trên nút.
 
 ## 2. Nút nổi (bong bóng)
 
-- Một bong bóng tròn, nền trắng, đường kính 56dp, chỉ có một icon.
-- Icon đổi theo `AppState.status`, icon lấy từ Material, copy các vector cần dùng vào `res/drawable`, không thêm thư viện `material-icons-extended`:
+- Một bong bóng tròn, nền trắng, đường kính 56dp, viền 2dp cùng màu icon, chỉ có một icon.
+- Icon, màu và nhãn đổi theo `AppState.shownStatus` (điều kiện hiện tại xét trước, rồi mới đến trạng thái runner ghi), icon lấy từ Material, copy các vector cần dùng vào `res/drawable`, không thêm thư viện `material-icons-extended`:
 
 | Trạng thái | Icon Material | Màu icon |
 |---|---|---|
-| `OFF` | `power_settings_new` | `#9E9E9E` |
-| `NEED_ACCESSIBILITY`, `NEED_CAPTURE` | `error_outline` | `#E53935` |
-| `PAUSED_NOT_GAME` | `pause_circle` | `#FFB300` |
-| `IDLE` | `check_circle` | `#43A047` |
-| `IN_TALK` | `chat` | `#1E88E5` |
-| `WAITING_USER_OPTION` | `touch_app` | `#FB8C00` |
+| `OFF` | `power_settings_new` | `#5F6368` |
+| `NEED_ACCESSIBILITY`, `NEED_CAPTURE` | `error_outline` | `#B3261E` |
+| `PAUSED_NOT_GAME` | `pause_circle` | `#8A5100` |
+| `IDLE` | `check_circle` | `#1B6E35` |
+| `IN_TALK` | `chat` | `#4B53BC` |
+| `WAITING_USER_OPTION` | `touch_app` | `#AD1478` |
 
 - Chạm một lần: bật/tắt `AppState.autoSkipEnabled`. Nếu bật mà chưa chụp: giữ hành vi hiện có (gán `autoSkipEnabled = true`, mở `MainActivity` với `EXTRA_REQUEST_CAPTURE = true`).
 - Giữ lâu: mở SkipTale (`MainActivity`).
 - Kéo để đổi vị trí. Không lưu vị trí; mỗi lần hiện, đặt ở mép phải giữa màn hình.
 - Bỏ khỏi nút nổi: 👆 (chạm thử), ⏭ (chỉ tua), 📷 (chụp mẫu, đã chuyển sang Chẩn đoán).
-- `contentDescription`: "Bật/tắt tự động" (từ `overlay_toggle`).
+- `contentDescription` theo trạng thái (các chuỗi `overlay_*`): đang thế nào, chạm và giữ thì làm gì. Giữ lâu cũng khai bằng `setOnLongClickListener` để TalkBack dùng được.
 
 ## 3. Core
 
@@ -67,4 +67,4 @@ Ngày: 2026-12-20. Chốt qua phiên grill-me. Đây là bản thiết kế đ�
 ## 5. Kiểm thử
 
 - Core: test RANDOM (chọn đúng bong bóng với Random có seed), test NONE không chạm, test bỏ tuaOnly không làm đổi kết quả.
-- App: build, và kiểm tay trên máy (người dùng).
+- App: test Robolectric cho theme, menu đáy, từng trạng thái màn Thiết lập, phiên chia sẻ, quyền, ba màn còn lại và nhãn nút nổi; ảnh từng màn ghi ra `app/build/shots/`. Build, và kiểm tay trên máy (người dùng).
