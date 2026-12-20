@@ -1,0 +1,266 @@
+package io.github.ireinamaid150700.skiptale.capture
+
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import io.github.ireinamaid150700.skiptale.AppState
+import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
+import io.github.ireinamaid150700.skiptale.core.geometry.CaptureGeometry
+import io.github.ireinamaid150700.skiptale.log.AppLog
+import io.github.ireinamaid150700.skiptale.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.opencv.core.Core
+import org.opencv.core.Mat
+import org.opencv.imgproc.Imgproc
+import java.util.Locale
+
+/**
+ * Foreground service giữ phiên MediaProjection. Màn hình được phản chiếu vào một VirtualDisplay
+ * cao [CaptureGeometry.REFERENCE_HEIGHT], rộng [CaptureGeometry.frameWidth]; [grabFrame] lấy khung mới nhất.
+ */
+class ScreenCaptureService : Service() {
+
+    /** Task 5 và Task 16 chạy coroutine của mình trong scope này; bị hủy ở [onDestroy]. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Khóa của [reader]: [grabFrame] chạy ở luồng nền, còn [onDestroy] đóng reader ở main thread.
+     * Đóng reader giữa lúc đang đọc ảnh sẽ làm ảnh mất hiệu lực, nên hai việc này không được chồng nhau.
+     */
+    private val frameLock = Any()
+    private var reader: ImageReader? = null
+
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var probeJob: Job? = null
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        // Hệ thống dừng chia sẻ màn hình (chip trên thanh trạng thái, khóa máy...): dừng luôn service.
+        override fun onStop() {
+            stopSelf()
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // Phải lên foreground (loại mediaProjection) trước khi lấy MediaProjection.
+        startForegroundWithNotification()
+        if (projection != null) {
+            AppLog.w("capture already running")
+            return START_NOT_STICKY
+        }
+        try {
+            startCapture(intent)
+        } catch (e: RuntimeException) {
+            AppLog.e("capture start failed", e)
+            stopSelf()
+        }
+        // Mã thông báo MediaProjection chỉ dùng được một lần: không để hệ thống tự khởi động lại.
+        return START_NOT_STICKY
+    }
+
+    private fun startForegroundWithNotification() {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.capture_channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            0,
+            Intent(this, ScreenCaptureService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle(getString(R.string.capture_notification_title))
+            .setContentIntent(openIntent)
+            .addAction(0, getString(R.string.stop_capture), stopIntent)
+            .setOngoing(true)
+            .build()
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+        )
+    }
+
+    private fun startCapture(intent: Intent?) {
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+            ?: Activity.RESULT_CANCELED
+        val data = requireNotNull(
+            intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_RESULT_DATA, Intent::class.java) },
+        ) { "missing $EXTRA_RESULT_DATA" }
+
+        val mp = getSystemService(MediaProjectionManager::class.java).getMediaProjection(resultCode, data)
+            ?: error("getMediaProjection returned null")
+        projection = mp
+        // Phải đăng ký callback trước khi tạo VirtualDisplay (API 34+ ném lỗi nếu ngược lại).
+        mp.registerCallback(projectionCallback, mainHandler)
+
+        val (rawWidth, rawHeight) = ScreenMetrics.realSize(this)
+        val geometry = CaptureGeometry(rawWidth, rawHeight)
+        AppState.geometry = geometry
+
+        val frameWidth = geometry.frameWidth
+        val frameHeight = CaptureGeometry.REFERENCE_HEIGHT
+        val imageReader = ImageReader.newInstance(frameWidth, frameHeight, PixelFormat.RGBA_8888, 2)
+        synchronized(frameLock) { reader = imageReader }
+        virtualDisplay = mp.createVirtualDisplay(
+            "skiptale",
+            frameWidth,
+            frameHeight,
+            ScreenMetrics.densityDpi(this),
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader.surface,
+            null,
+            mainHandler,
+        )
+
+        instance = this
+        AppState.captureActive.value = true
+        AppLog.i(
+            "capture started frame=${frameWidth}x$frameHeight " +
+                "screen=${geometry.screenWidth}x${geometry.screenHeight}",
+        )
+
+        probeJob = scope.launch {
+            var logged = 0
+            while (isActive) {
+                SkipTaleAccessibilityService.instance?.refreshForeground()
+                if (logged < PROBE_FRAME_COUNT) {
+                    grabFrame()?.let { frame ->
+                        logged++
+                        val luma = meanLuma(frame)
+                        AppLog.i("frame#$logged luma=${String.format(Locale.ROOT, "%.1f", luma)}")
+                    }
+                }
+                delay(PROBE_INTERVAL_MS)
+            }
+        }
+    }
+
+    /** Độ sáng trung bình của ảnh xám; giải phóng luôn [frame]. */
+    private fun meanLuma(frame: Mat): Double {
+        val gray = Mat()
+        try {
+            Imgproc.cvtColor(frame, gray, Imgproc.COLOR_BGR2GRAY)
+            return Core.mean(gray).`val`[0]
+        } finally {
+            gray.release()
+            frame.release()
+        }
+    }
+
+    /**
+     * Khung mới nhất dạng BGR, kích thước `frameWidth × 1080`; người gọi phải `release()`.
+     * Trả `null` nếu chưa có ảnh mới hoặc service đã dừng.
+     */
+    fun grabFrame(): Mat? = synchronized(frameLock) {
+        reader?.acquireLatestImage()?.use { FrameConverter.toBgr(it) }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        virtualDisplay?.release()
+        virtualDisplay = null
+        synchronized(frameLock) {
+            reader?.close()
+            reader = null
+        }
+        projection?.let {
+            it.unregisterCallback(projectionCallback)
+            it.stop()
+        }
+        projection = null
+        instance = null
+        AppState.captureActive.value = false
+        AppState.geometry = null
+        AppLog.i("capture stopped")
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_RESULT_CODE = "resultCode"
+        const val EXTRA_RESULT_DATA = "resultData"
+        const val ACTION_STOP = "io.github.ireinamaid150700.skiptale.STOP_CAPTURE"
+        const val NOTIFICATION_ID = 1001
+        const val CHANNEL_ID = "capture"
+
+        private const val PROBE_INTERVAL_MS = 500L
+        private const val PROBE_FRAME_COUNT = 3
+
+        @Volatile
+        var instance: ScreenCaptureService? = null
+            private set
+
+        fun start(context: Context, resultCode: Int, data: Intent) {
+            val intent = Intent(context, ScreenCaptureService::class.java)
+                .putExtra(EXTRA_RESULT_CODE, resultCode)
+                .putExtra(EXTRA_RESULT_DATA, data)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /**
+         * Dùng `stopService`, không dùng `startForegroundService`: nếu service chưa chạy (hoặc vừa
+         * `stopSelf`), một lệnh startForegroundService mà không kèm startForeground sẽ làm app crash.
+         */
+        fun stop(context: Context) {
+            context.stopService(Intent(context, ScreenCaptureService::class.java))
+        }
+
+        /** API 34+ bắt buộc chia sẻ toàn màn hình (display mặc định). */
+        fun captureIntent(context: Context): Intent {
+            val mpm = context.getSystemService(MediaProjectionManager::class.java)
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else {
+                mpm.createScreenCaptureIntent()
+            }
+        }
+    }
+}

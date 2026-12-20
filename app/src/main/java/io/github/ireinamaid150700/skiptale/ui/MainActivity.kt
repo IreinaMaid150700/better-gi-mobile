@@ -3,14 +3,58 @@ package io.github.ireinamaid150700.skiptale.ui
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService
 
 class MainActivity : ComponentActivity() {
+
+    private val captureLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                ScreenCaptureService.start(this, result.resultCode, result.data!!)
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Text(stringResource(R.string.app_name)) } }
+        setContent {
+            MaterialTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    val captureActive by AppState.captureActive.collectAsState()
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(stringResource(R.string.app_name))
+                        Text(
+                            stringResource(
+                                if (captureActive) R.string.capture_status_on else R.string.capture_status_off,
+                            ),
+                        )
+                        Button(onClick = { captureLauncher.launch(ScreenCaptureService.captureIntent(this@MainActivity)) }) {
+                            Text(stringResource(R.string.start_capture))
+                        }
+                        Button(onClick = { ScreenCaptureService.stop(this@MainActivity) }) {
+                            Text(stringResource(R.string.stop_capture))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
