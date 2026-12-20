@@ -42,6 +42,7 @@ import io.github.ireinamaid150700.skiptale.core.home.NotificationState
 import io.github.ireinamaid150700.skiptale.core.home.accessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.homeState
 import io.github.ireinamaid150700.skiptale.core.home.secondaryRow
+import io.github.ireinamaid150700.skiptale.core.home.shouldAutoOpenHelp
 import io.github.ireinamaid150700.skiptale.diag.LogExporter
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -64,11 +65,13 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_REQUEST_CAPTURE = "requestCapture"
 
         private const val KEY_SECTION = "section"
+        private const val KEY_HELP = "help"
         private const val KEY_ACCESSIBILITY_DEAD = "accessibilityDead"
         private const val BETTERGI_URL = "https://github.com/babalae/better-genshin-impact"
     }
 
     private var section by mutableStateOf(MainSection.SETUP)
+    private var helpVisible by mutableStateOf(false)
     private val snackbarHostState = SnackbarHostState()
     private var exporting by mutableStateOf(false)
     internal var accessibility by mutableStateOf(AccessibilityState.OFF)
@@ -80,8 +83,8 @@ class MainActivity : ComponentActivity() {
     private var sampleCount by mutableIntStateOf(0)
 
     private val setupActions = SetupActions(
-        openAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-        openHelp = { openAppInfo() },
+        openAccessibility = { openAccessibilitySettings() },
+        openHelp = { helpVisible = true },
         start = { requestCapture() },
         stop = { ScreenCaptureService.stop(this) },
         openDiagnostics = { section = MainSection.DIAGNOSTICS },
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
         // Menu đã có nền đặc: bỏ lớp phủ mờ hệ thống thêm dưới 3 nút điều hướng.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         savedInstanceState?.getString(KEY_SECTION)?.let { section = MainSection.valueOf(it) }
+        helpVisible = savedInstanceState?.getBoolean(KEY_HELP) == true
         if (savedInstanceState?.getBoolean(KEY_ACCESSIBILITY_DEAD) == true) accessibility = AccessibilityState.NOT_RESPONDING
         lifecycleScope.launch { AppState.accessibilityConnected.collect { refreshPermissions() } }
         setContent {
@@ -129,6 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_SECTION, section.name)
+        outState.putBoolean(KEY_HELP, helpVisible)
         outState.putBoolean(KEY_ACCESSIBILITY_DEAD, accessibility == AccessibilityState.NOT_RESPONDING)
     }
 
@@ -141,6 +146,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissions()
+        autoOpenHelp()
         sampleCount = SampleWriter(File(filesDir, "samples")).list().count { it.extension == "png" }
     }
 
@@ -197,10 +203,31 @@ class MainActivity : ComponentActivity() {
                 refreshPermissions(graceElapsed = true)
             }
         }
+        if (accessibility != AccessibilityState.OFF) helpVisible = false
         notifications = permissions.notificationState(this)
     }
 
     internal fun askNotifications() = notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+
+    private fun autoOpenHelp() {
+        val show = shouldAutoOpenHelp(
+            sdkInt = Build.VERSION.SDK_INT,
+            openedSettings = HelpSession.openedSettings,
+            enabledInSettings = permissions.accessibilityEnabledInSettings(),
+            alreadyShown = HelpSession.autoShown,
+        )
+        HelpSession.openedSettings = false
+        if (show) {
+            HelpSession.autoShown = true
+            helpVisible = true
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        // Chỉ nhớ khi đang tắt: người vào để tắt rồi bật lại (S3) không phải người bị Android chặn.
+        HelpSession.openedSettings = accessibility == AccessibilityState.OFF
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
 
     private fun openAppInfo() = startActivity(
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
@@ -261,6 +288,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+        if (helpVisible) {
+            HelpSheet(
+                onDismiss = { helpVisible = false },
+                onOpenAppInfo = { openAppInfo() },
+                onOpenAccessibility = { openAccessibilitySettings() },
+            )
         }
     }
 

@@ -21,6 +21,11 @@
     <string name="home_lead">Còn 2 bước để tự tua hội thoại Genshin</string>
     <string name="step_accessibility_body">Để SkipTale chạm màn hình thay bạn. Trong cài đặt: chọn SkipTale, bật công tắc và xác nhận, rồi quay lại đây.</string>
     <string name="restricted_link">Không bật được? Xem cách sửa</string>
+    <string name="restricted_title">Không bật được Trợ năng?</string>
+    <string name="restricted_intro">Android chặn quyền này với app cài từ file APK. Làm 3 bước:</string>
+    <string name="restricted_step_1">Trong cài đặt Trợ năng, bấm vào SkipTale một lần để Android báo bị chặn.</string>
+    <string name="restricted_step_2">Mở thông tin ứng dụng, bấm ⋮ ở góc trên bên phải, chọn “Cho phép cài đặt bị hạn chế”.</string>
+    <string name="restricted_step_3">Quay lại cài đặt Trợ năng và bật SkipTale.</string>
     <string name="step_locked">Làm sau bước 1</string>
     <string name="sharing_title">Đang chia sẻ màn hình</string>
     <string name="notification_body">Để dừng nhanh từ thanh thông báo</string>
