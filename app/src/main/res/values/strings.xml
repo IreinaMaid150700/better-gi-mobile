@@ -6,7 +6,12 @@
     <string name="capture_notification_title">SkipTale đang theo dõi màn hình</string>
     <string name="capture_channel_name">Chụp màn hình</string>
     <string name="sample_saved">Đã lưu ảnh mẫu</string>
-    <string name="overlay_toggle">Bật/tắt tự động</string>
+    <string name="overlay_off">SkipTale: tự tua đang tắt. Chạm để bật, giữ để mở app.</string>
+    <string name="overlay_need">SkipTale: chưa chia sẻ màn hình. Chạm để tắt tự tua, giữ để mở app.</string>
+    <string name="overlay_paused">SkipTale: tạm dừng vì chưa ở trong game. Chạm để tắt tự tua, giữ để mở app.</string>
+    <string name="overlay_idle">SkipTale: đang chờ hội thoại. Chạm để tắt tự tua, giữ để mở app.</string>
+    <string name="overlay_talk">SkipTale: đang trong hội thoại. Chạm để tắt tự tua, giữ để mở app.</string>
+    <string name="overlay_waiting">SkipTale: đang chờ bạn chọn câu trả lời. Chạm để tắt tự tua, giữ để mở app.</string>
     <string name="export_logs">Xuất log</string>
     <string name="export_failed">Không xuất được log. Thử lại.</string>
     <string name="a11y_description">SkipTale dùng Trợ năng để chạm thay bạn trong Genshin Impact và để biết ứng dụng nào đang mở (chỉ đọc tên gói). SkipTale không đọc nội dung màn hình của ứng dụng khác.</string>

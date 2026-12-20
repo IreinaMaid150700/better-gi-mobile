@@ -17,7 +17,9 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.capture.ScreenMetrics
@@ -27,7 +29,6 @@ import io.github.ireinamaid150700.skiptale.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -71,19 +72,24 @@ class OverlayController(private val service: AccessibilityService) {
         val icon = ImageView(service).apply {
             layoutParams = FrameLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP), Gravity.CENTER)
         }
+        val circle = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(service.getColor(R.color.st_bubble_background))
+        }
         val bubble = FrameLayout(service).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(BUBBLE_COLOR)
-            }
-            contentDescription = service.getString(R.string.overlay_toggle)
+            background = circle
             addView(icon)
             setOnClickListener { onBubbleClick() }
+            // Thao tác tay do BubbleTouchListener xử lý hết; listener này để TalkBack biết có hành động giữ lâu.
+            setOnLongClickListener {
+                openApp(requestCapture = false)
+                true
+            }
             setOnTouchListener(BubbleTouchListener(lp))
         }
         windowManager.addView(bubble, lp)
         root = bubble
-        observeStatus(icon)
+        observeStatus(bubble, circle, icon)
     }
 
     fun hide() {
@@ -108,28 +114,19 @@ class OverlayController(private val service: AccessibilityService) {
         return (max(w, h) - sizePx) to ((min(w, h) - sizePx) / 2)
     }
 
-    /** Icon và màu bám theo [AppState] trong suốt thời gian nút nổi hiện. */
-    private fun observeStatus(icon: ImageView) {
+    /** Icon, màu, viền và nhãn đọc màn hình bám theo [AppState.shownStatus] trong suốt thời gian nút nổi hiện. */
+    private fun observeStatus(bubble: View, background: GradientDrawable, icon: ImageView) {
         val s = CoroutineScope(Dispatchers.Main).also { scope = it }
         s.launch {
-            combine(AppState.status, AppState.autoSkipEnabled, AppState.captureActive) { status, enabled, capturing ->
-                shownStatus(status, enabled, capturing)
-            }.collect { status ->
+            AppState.shownStatus.collect { status ->
+                val color = service.getColor(bubbleColor(status))
                 icon.setImageResource(iconRes(status))
-                icon.imageTintList = ColorStateList.valueOf(colorOf(status))
+                icon.imageTintList = ColorStateList.valueOf(color)
                 icon.imageTintMode = PorterDuff.Mode.SRC_IN
+                background.setStroke(dp(BORDER_DP), color)
+                bubble.contentDescription = service.getString(bubbleLabel(status))
             }
         }
-    }
-
-    /**
-     * Trạng thái đưa lên icon. [AppState.status] chỉ do runner ghi, mà runner chỉ chạy khi đang chụp:
-     * tắt tự động thì OFF; bật mà chưa chụp thì NEED_CAPTURE; còn lại theo [status].
-     */
-    private fun shownStatus(status: RunnerStatus, enabled: Boolean, capturing: Boolean): RunnerStatus = when {
-        !enabled -> RunnerStatus.OFF
-        !capturing -> RunnerStatus.NEED_CAPTURE
-        else -> status
     }
 
     @DrawableRes
@@ -140,15 +137,6 @@ class OverlayController(private val service: AccessibilityService) {
         RunnerStatus.IDLE -> R.drawable.ic_status_idle
         RunnerStatus.IN_TALK -> R.drawable.ic_status_talk
         RunnerStatus.WAITING_USER_OPTION -> R.drawable.ic_status_option
-    }
-
-    private fun colorOf(status: RunnerStatus): Int = when (status) {
-        RunnerStatus.OFF -> COLOR_OFF
-        RunnerStatus.NEED_ACCESSIBILITY, RunnerStatus.NEED_CAPTURE -> COLOR_NEED
-        RunnerStatus.PAUSED_NOT_GAME -> COLOR_PAUSED
-        RunnerStatus.IDLE -> COLOR_IDLE
-        RunnerStatus.IN_TALK -> COLOR_IN_TALK
-        RunnerStatus.WAITING_USER_OPTION -> COLOR_WAITING
     }
 
     /** Bật/tắt tự động. Bật mà chưa chụp màn hình thì mở MainActivity để tự mở hộp thoại xin quyền. */
@@ -230,12 +218,28 @@ class OverlayController(private val service: AccessibilityService) {
     private companion object {
         const val BUBBLE_DP = 56
         const val ICON_DP = 24
-        const val BUBBLE_COLOR = 0xFFFFFFFF.toInt()
-        const val COLOR_OFF = 0xFF9E9E9E.toInt()
-        const val COLOR_NEED = 0xFFE53935.toInt()
-        const val COLOR_PAUSED = 0xFFFFB300.toInt()
-        const val COLOR_IDLE = 0xFF43A047.toInt()
-        const val COLOR_IN_TALK = 0xFF1E88E5.toInt()
-        const val COLOR_WAITING = 0xFFFB8C00.toInt()
+        const val BORDER_DP = 2
     }
+}
+
+/** Nhãn đọc màn hình: trạng thái, rồi chạm và giữ sẽ làm gì. */
+@StringRes
+internal fun bubbleLabel(status: RunnerStatus): Int = when (status) {
+    RunnerStatus.OFF -> R.string.overlay_off
+    RunnerStatus.NEED_ACCESSIBILITY, RunnerStatus.NEED_CAPTURE -> R.string.overlay_need
+    RunnerStatus.PAUSED_NOT_GAME -> R.string.overlay_paused
+    RunnerStatus.IDLE -> R.string.overlay_idle
+    RunnerStatus.IN_TALK -> R.string.overlay_talk
+    RunnerStatus.WAITING_USER_OPTION -> R.string.overlay_waiting
+}
+
+/** Màu của icon và viền. */
+@ColorRes
+internal fun bubbleColor(status: RunnerStatus): Int = when (status) {
+    RunnerStatus.OFF -> R.color.st_bubble_off
+    RunnerStatus.NEED_ACCESSIBILITY, RunnerStatus.NEED_CAPTURE -> R.color.st_bubble_need
+    RunnerStatus.PAUSED_NOT_GAME -> R.color.st_bubble_paused
+    RunnerStatus.IDLE -> R.color.st_bubble_idle
+    RunnerStatus.IN_TALK -> R.color.st_bubble_talk
+    RunnerStatus.WAITING_USER_OPTION -> R.color.st_bubble_waiting
 }

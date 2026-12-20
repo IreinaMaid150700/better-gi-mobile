@@ -3,13 +3,18 @@ package io.github.ireinamaid150700.skiptale
 import androidx.annotation.MainThread
 import io.github.ireinamaid150700.skiptale.core.diag.FrameRing
 import io.github.ireinamaid150700.skiptale.core.game.ForegroundTracker
+import io.github.ireinamaid150700.skiptale.core.game.RunConditions
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
+import io.github.ireinamaid150700.skiptale.core.game.shownRunnerStatus
 import io.github.ireinamaid150700.skiptale.core.geometry.CaptureGeometry
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Trạng thái dùng chung giữa Accessibility service, service chụp màn hình và giao diện. */
 object AppState {
@@ -36,6 +41,13 @@ object AppState {
 
     /** Trạng thái runner AutoSkip (đèn báo); service chụp gán [RunnerStatus.NEED_CAPTURE] khi dừng. */
     val status = MutableStateFlow<RunnerStatus>(RunnerStatus.OFF)
+
+    /** Trạng thái hiện trên nút nổi, xem [shownRunnerStatus]. */
+    val shownStatus: Flow<RunnerStatus> =
+        combine(autoSkipEnabled, accessibilityConnected, captureActive, gameForeground, status) {
+                enabled, accessibility, capturing, game, runner ->
+            shownRunnerStatus(RunConditions(enabled, accessibility, capturing, game), runner)
+        }.distinctUntilChanged()
 
     /** 5 khung gần nhất đã vẽ kết quả nhận diện (chưa che UID), đóng vào file xuất log. */
     val frameRing = FrameRing(5)

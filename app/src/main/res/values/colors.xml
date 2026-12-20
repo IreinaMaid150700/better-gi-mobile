@@ -59,4 +59,13 @@
     <color name="st_on_warning">#FFFFFF</color>
     <color name="st_warning_container">#FFE7C7</color>
     <color name="st_on_warning_container">#4A2A00</color>
+
+    <!-- Nút nổi: nền trắng ở cả sáng và tối, nên không có bản night. -->
+    <color name="st_bubble_background">#FFFFFF</color>
+    <color name="st_bubble_off">#5F6368</color>
+    <color name="st_bubble_need">#B3261E</color>
+    <color name="st_bubble_paused">#8A5100</color>
+    <color name="st_bubble_idle">#1B6E35</color>
+    <color name="st_bubble_talk">#4B53BC</color>
+    <color name="st_bubble_waiting">#AD1478</color>
 </resources>
