@@ -16,3 +16,17 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.truth)
 }
+
+// Công cụ hiệu chỉnh chạy từ test classpath (cần OpenCV desktop và corpus). Đường dẫn tính từ gốc repo.
+val testRuntime = sourceSets["test"].runtimeClasspath
+tasks.register<JavaExec>("calibrationReport") {
+    classpath = testRuntime; mainClass.set("io.github.ireinamaid150700.skiptale.core.tools.CalibrationReportKt")
+    workingDir = rootDir
+}
+tasks.register<JavaExec>("cropTemplate") {
+    classpath = testRuntime; mainClass.set("io.github.ireinamaid150700.skiptale.core.tools.CropTemplateKt")
+    workingDir = rootDir
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf("sample", "rect", "out").map { providers.gradleProperty(it).get() }
+    })
+}
