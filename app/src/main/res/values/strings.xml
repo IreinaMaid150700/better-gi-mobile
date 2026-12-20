@@ -7,5 +7,11 @@
     <string name="capture_channel_name">Chụp màn hình</string>
     <string name="capture_status_on">Đang chụp màn hình</string>
     <string name="capture_status_off">Chưa chụp màn hình</string>
+    <string name="sample_saved">Đã lưu ảnh mẫu</string>
+    <string name="need_capture">Hãy mở SkipTale và bấm Bắt đầu trước</string>
+    <string name="overlay_sample">Chụp mẫu</string>
+    <string name="overlay_test_tap">Chạm thử</string>
+    <string name="overlay_sample_icon" translatable="false">📷</string>
+    <string name="overlay_test_tap_icon" translatable="false">👆</string>
     <string name="a11y_description">SkipTale dùng Trợ năng để chạm thay bạn trong Genshin Impact và để biết ứng dụng nào đang mở (chỉ đọc tên gói). SkipTale không đọc nội dung màn hình của ứng dụng khác.</string>
 </resources>

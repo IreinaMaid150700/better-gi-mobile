@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.log.AppLog
+import io.github.ireinamaid150700.skiptale.overlay.OverlayController
 
 /**
  * Chạm thay người dùng bằng `dispatchGesture` và theo dõi gói của cửa sổ đang active.
@@ -17,6 +18,7 @@ import io.github.ireinamaid150700.skiptale.log.AppLog
 class SkipTaleAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var overlay: OverlayController? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -24,6 +26,7 @@ class SkipTaleAccessibilityService : AccessibilityService() {
         AppState.accessibilityConnected.value = true
         AppLog.i("a11y connected")
         refreshForeground()
+        overlay = OverlayController(this).also { it.show() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -34,6 +37,8 @@ class SkipTaleAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
+        overlay?.hide()
+        overlay = null
         markDisconnected()
         return super.onUnbind(intent)
     }

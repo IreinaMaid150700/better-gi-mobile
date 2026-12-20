@@ -19,14 +19,18 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import io.github.ireinamaid150700.skiptale.AppState
+import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
+import io.github.ireinamaid150700.skiptale.core.diag.SampleMeta
 import io.github.ireinamaid150700.skiptale.core.geometry.CaptureGeometry
+import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +44,7 @@ import kotlinx.coroutines.launch
 import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
+import java.io.File
 import java.util.Locale
 
 /**
@@ -62,6 +67,8 @@ class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var probeJob: Job? = null
+
+    private val sampleWriter by lazy { SampleWriter(File(filesDir, "samples")) }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         // Hệ thống dừng chia sẻ màn hình (chip trên thanh trạng thái, khóa máy...): dừng luôn service.
@@ -181,6 +188,50 @@ class ScreenCaptureService : Service() {
                 }
                 delay(PROBE_INTERVAL_MS)
             }
+        }
+
+        scope.launch {
+            AppState.sampleRequests.collect { saveSample(geometry) }
+        }
+    }
+
+    /**
+     * Chụp một ảnh mẫu (đã che UID) kèm thông tin máy vào `files/samples`.
+     * Lỗi ghi file chỉ được log: một ảnh mẫu hỏng không được làm dừng service.
+     */
+    private fun saveSample(geometry: CaptureGeometry) {
+        val frame = grabFrame()
+        if (frame == null) {
+            AppLog.w("sample skipped: no frame")
+            return
+        }
+        try {
+            val cutout = ScreenMetrics.cutoutInsets(this)
+            val meta = SampleMeta(
+                appVersion = BuildConfig.VERSION_NAME,
+                deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
+                sdkInt = Build.VERSION.SDK_INT,
+                screenWidth = geometry.screenWidth,
+                screenHeight = geometry.screenHeight,
+                densityDpi = ScreenMetrics.densityDpi(this),
+                frameWidth = geometry.frameWidth,
+                frameHeight = geometry.frameHeight,
+                cutoutLeft = cutout[0],
+                cutoutTop = cutout[1],
+                cutoutRight = cutout[2],
+                cutoutBottom = cutout[3],
+                foregroundPackage = AppState.foregroundPackage.value ?: "",
+                capturedAtMillis = System.currentTimeMillis(),
+            )
+            val file = sampleWriter.write(frame, meta)
+            AppLog.i("sample saved ${file.name}")
+            mainHandler.post {
+                Toast.makeText(applicationContext, R.string.sample_saved, Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            AppLog.e("sample failed", e)
+        } finally {
+            frame.release()
         }
     }
 
