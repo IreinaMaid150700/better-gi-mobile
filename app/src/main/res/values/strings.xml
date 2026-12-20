@@ -11,6 +11,8 @@
     <string name="need_capture">Hãy mở SkipTale và bấm Bắt đầu trước</string>
     <string name="overlay_sample">Chụp mẫu</string>
     <string name="overlay_test_tap">Chạm thử</string>
+    <string name="overlay_sample_label">Chụp</string>
+    <string name="overlay_test_tap_label">Chạm</string>
     <string name="overlay_sample_icon" translatable="false">📷</string>
     <string name="overlay_test_tap_icon" translatable="false">👆</string>
     <string name="export_logs">Xuất log</string>

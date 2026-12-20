@@ -101,20 +101,31 @@ class OverlayController(private val service: AccessibilityService) {
             }
             setPadding(dp(6), dp(6), dp(6), dp(6))
             addView(handle)
-            addView(iconButton(R.string.overlay_sample_icon, R.string.overlay_sample) { onSampleClick() })
-            addView(iconButton(R.string.overlay_test_tap_icon, R.string.overlay_test_tap) { onTestTapClick() })
+            addView(iconButton(R.string.overlay_sample_icon, R.string.overlay_sample_label, R.string.overlay_sample) { onSampleClick() })
+            addView(iconButton(R.string.overlay_test_tap_icon, R.string.overlay_test_tap_label, R.string.overlay_test_tap) { onTestTapClick() })
         }
     }
 
-    private fun iconButton(@StringRes icon: Int, @StringRes description: Int, onClick: () -> Unit): TextView =
+    /**
+     * Icon emoji và nhãn chữ trắng. Chiều rộng cố định: khi để WRAP_CONTENT, chữ trong cửa sổ overlay
+     * đo ra rộng 0 nên nút chỉ còn padding và chữ không hiện.
+     */
+    private fun iconButton(
+        @StringRes icon: Int,
+        @StringRes label: Int,
+        @StringRes description: Int,
+        onClick: () -> Unit,
+    ): TextView =
         TextView(service).apply {
-            setText(icon)
+            text = "${service.getString(icon)}\n${service.getString(label)}"
+            setTextColor(TEXT_COLOR)
             contentDescription = service.getString(description)
-            textSize = ICON_SP
+            textSize = LABEL_SP
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(6), dp(8), dp(6))
             isClickable = true
             setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(dp(BUTTON_DP), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
     private fun onSampleClick() {
@@ -182,7 +193,9 @@ class OverlayController(private val service: AccessibilityService) {
         const val DEFAULT_Y_FRACTION = 0.40
         const val TEST_TAP_DELAY_MS = 1500L
         const val HANDLE_DP = 16
-        const val ICON_SP = 22f
+        const val LABEL_SP = 14f
+        const val BUTTON_DP = 56
+        const val TEXT_COLOR = 0xFFFFFFFF.toInt()
         const val BACKGROUND_COLOR = 0xCC202124.toInt()
         const val HANDLE_COLOR = 0xFFBDC1C6.toInt()
     }
