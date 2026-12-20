@@ -28,9 +28,32 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    val keystorePath = signingValue("SKIPTALE_KEYSTORE", "skiptale.keystore")
+    if (keystorePath != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystorePath)
+            storePassword = signingValue("SKIPTALE_KEYSTORE_PASSWORD", "skiptale.keystore.password")
+            keyAlias = signingValue("SKIPTALE_KEY_ALIAS", "skiptale.key.alias")
+            keyPassword = signingValue("SKIPTALE_KEY_PASSWORD", "skiptale.key.password")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (keystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+// Ký release chỉ khi có keystore: đọc biến môi trường, nếu thiếu thì đọc gradle property cùng tên viết thường, `_` đổi thành `.`.
+fun signingValue(env: String, prop: String): String? =
+    System.getenv(env) ?: providers.gradleProperty(prop).orNull
 
 dependencies {
     implementation(project(":core"))
