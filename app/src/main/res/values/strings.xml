@@ -28,6 +28,7 @@
     <string name="sample_count">Ảnh mẫu: %1$d</string>
     <string name="sample_capture_icon" translatable="false">📷</string>
     <string name="sample_capture">Chụp mẫu</string>
+    <string name="nav_autoskip">AutoSkip</string>
     <string name="settings_title">Cài đặt AutoSkip</string>
     <string name="option_strategy_label">Khi có nhiều lựa chọn</string>
     <string name="strategy_first">Đầu</string>

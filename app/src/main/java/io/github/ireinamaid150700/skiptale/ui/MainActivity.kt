@@ -14,21 +14,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -55,9 +54,12 @@ class MainActivity : ComponentActivity() {
         /** Extra `true`: mở ngay hộp thoại xin quyền chụp màn hình. Nút nổi (OverlayController) dùng cờ này. */
         const val EXTRA_REQUEST_CAPTURE = "requestCapture"
 
+        private const val KEY_SECTION = "section"
         private const val BETTERGI_URL = "https://github.com/babalae/better-genshin-impact"
     }
 
+    private var section by mutableStateOf(MainSection.SETUP)
+    private val snackbarHostState = SnackbarHostState()
     private var exporting by mutableStateOf(false)
     private var notificationsGranted by mutableStateOf(true)
     private var sampleCount by mutableIntStateOf(0)
@@ -80,15 +82,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Menu đã có nền đặc: bỏ lớp phủ mờ hệ thống thêm dưới 3 nút điều hướng.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        savedInstanceState?.getString(KEY_SECTION)?.let { section = MainSection.valueOf(it) }
         setContent {
             SkipTaleTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    Box(Modifier.safeDrawingPadding()) { MainScreen() }
-                }
+                MainScreen()
             }
         }
         // Chỉ xử lý khi tạo mới, để xoay màn hình không mở lại hộp thoại.
         if (savedInstanceState == null) handleRequestCapture(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_SECTION, section.name)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -121,17 +127,18 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Cột trái chọn mục; cột phải cuộn riêng và hiện nội dung của mục đang chọn. */
+    /** Menu đáy chọn mục; phía trên là một cột cuộn của mục đang chọn. */
     @Composable
     private fun MainScreen() {
         val accessibilityConnected by AppState.accessibilityConnected.collectAsState()
         val captureActive by AppState.captureActive.collectAsState()
         val settingsRepository = SettingsRepository.get(this@MainActivity)
         val settings by settingsRepository.settings.collectAsState()
-        var section by rememberSaveable { mutableStateOf(MainSection.SETUP) }
-        Row(Modifier.fillMaxSize()) {
-            SectionRail(selected = section, onSelect = { section = it })
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+        Scaffold(
+            bottomBar = { SectionBar(selected = section, onSelect = { section = it }) },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { pad ->
+            Box(Modifier.padding(pad).consumeWindowInsets(pad)) {
                 // key: đổi mục thì cuộn về đầu, không mang vị trí cuộn của mục cũ sang.
                 key(section) {
                     Column(
