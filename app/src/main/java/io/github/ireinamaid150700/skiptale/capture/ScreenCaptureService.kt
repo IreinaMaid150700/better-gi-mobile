@@ -28,13 +28,13 @@ import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.core.diag.SampleMeta
-import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.geometry.CaptureGeometry
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.input.AccessibilityTouchInput
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.runtime.AutoSkipRunner
+import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -182,8 +182,12 @@ class ScreenCaptureService : Service() {
 
         runnerJob = scope.launch {
             logFirstFrames()
-            // Task 17 thay { AutoSkipSettings() } bằng repository cài đặt.
-            AutoSkipRunner(::grabFrame, AccessibilityTouchInput(), { AutoSkipSettings() }).run()
+            // Trong scope.launch, this là CoroutineScope: phải ghi rõ this@ScreenCaptureService.
+            AutoSkipRunner(
+                ::grabFrame,
+                AccessibilityTouchInput(),
+                { SettingsRepository.get(this@ScreenCaptureService).settings.value },
+            ).run()
         }
 
         scope.launch {

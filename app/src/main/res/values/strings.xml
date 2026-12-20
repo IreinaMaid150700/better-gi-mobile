@@ -10,11 +10,14 @@
     <string name="sample_saved">Đã lưu ảnh mẫu</string>
     <string name="need_capture">Hãy mở SkipTale và bấm Bắt đầu trước</string>
     <string name="overlay_sample">Chụp mẫu</string>
-    <string name="overlay_test_tap">Chạm thử</string>
     <string name="overlay_sample_label">Chụp</string>
-    <string name="overlay_test_tap_label">Chạm</string>
     <string name="overlay_sample_icon" translatable="false">📷</string>
-    <string name="overlay_test_tap_icon" translatable="false">👆</string>
+    <string name="overlay_toggle">Bật/tắt tự động</string>
+    <string name="overlay_toggle_label">Bật</string>
+    <string name="overlay_toggle_icon" translatable="false">⏻</string>
+    <string name="overlay_tua_only">Chỉ tua, không chọn</string>
+    <string name="overlay_tua_only_label">Tua</string>
+    <string name="overlay_tua_only_icon" translatable="false">⏭</string>
     <string name="export_logs">Xuất log</string>
     <string name="export_failed">Không xuất được log</string>
     <string name="a11y_description">SkipTale dùng Trợ năng để chạm thay bạn trong Genshin Impact và để biết ứng dụng nào đang mở (chỉ đọc tên gói). SkipTale không đọc nội dung màn hình của ứng dụng khác.</string>
@@ -31,8 +34,14 @@
     <string name="status_warn" translatable="false">⚠️</string>
     <string name="diagnostics_title">Chẩn đoán</string>
     <string name="sample_count">Ảnh mẫu: %1$d</string>
-    <string name="debug_autoskip_turn_on">Bật AutoSkip (gỡ lỗi)</string>
-    <string name="debug_autoskip_turn_off">Tắt AutoSkip (gỡ lỗi)</string>
+    <string name="settings_title">Cài đặt AutoSkip</string>
+    <string name="option_strategy_label">Khi có nhiều lựa chọn</string>
+    <string name="strategy_first">Đầu</string>
+    <string name="strategy_last">Cuối</string>
+    <string name="strategy_none">Không chọn</string>
+    <string name="delay_label">Độ trễ trước khi chọn (ms)</string>
+    <string name="delay_value">%1$d ms</string>
+    <string name="quick_skip_label">Tua nhanh hội thoại</string>
     <string name="about_title">Giới thiệu</string>
     <string name="about_version">Phiên bản %1$s</string>
     <string name="about_credit">Dựa trên BetterGI (better-genshin-impact), mã nguồn mở GPL-3.0.</string>

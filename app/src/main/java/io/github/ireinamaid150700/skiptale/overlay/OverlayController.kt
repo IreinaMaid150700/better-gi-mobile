@@ -3,10 +3,10 @@ package io.github.ireinamaid150700.skiptale.overlay
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -19,27 +19,40 @@ import androidx.core.content.edit
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.capture.ScreenMetrics
-import io.github.ireinamaid150700.skiptale.core.engine.TapPoints
-import io.github.ireinamaid150700.skiptale.core.geometry.ScreenPoint
-import io.github.ireinamaid150700.skiptale.input.AccessibilityTouchInput
-import io.github.ireinamaid150700.skiptale.input.TouchInput
+import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.log.AppLog
+import io.github.ireinamaid150700.skiptale.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Nút nổi bản spike: tay cầm để kéo, nút 📷 chụp ảnh mẫu, nút 👆 chạm thử điểm tua.
- * Cửa sổ `TYPE_ACCESSIBILITY_OVERLAY` của [service] nên không cần quyền hiển thị đè.
- * Mọi hàm gọi trên main thread, sau `onServiceConnected`.
+ * Nút nổi chính thức, từ trên xuống: chấm trạng thái (đồng thời là tay cầm để kéo), nút ⏻ bật/tắt tự động,
+ * nút ⏭ chỉ tua không chọn, nút 📷 chụp ảnh mẫu. Cửa sổ `TYPE_ACCESSIBILITY_OVERLAY` của [service]
+ * nên không cần quyền hiển thị đè. Mọi hàm gọi trên main thread, sau `onServiceConnected`.
  */
 class OverlayController(private val service: AccessibilityService) {
 
     private val prefs = service.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val handler = Handler(Looper.getMainLooper())
-    private val touch: TouchInput = AccessibilityTouchInput()
 
     private var root: View? = null
+
+    /** Coroutine theo dõi [AppState] cho chấm và nút ⏭; tạo ở [show], hủy ở [hide]. */
+    private var scope: CoroutineScope? = null
+
+    /** Chấm trạng thái: tô màu theo [shownStatus]. */
+    private val statusDot = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(COLOR_OFF)
+    }
+
+    /** Nền nút ⏭: trong suốt khi tắt, [TUA_ON_COLOR] khi bật. */
+    private val tuaBackground = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
 
     /** WindowManager của chính Accessibility service (mang token của service). */
     private val windowManager: WindowManager
@@ -61,10 +74,12 @@ class OverlayController(private val service: AccessibilityService) {
         val view = buildView(lp)
         windowManager.addView(view, lp)
         root = view
+        observeState()
     }
 
     fun hide() {
-        handler.removeCallbacksAndMessages(null)
+        scope?.cancel()
+        scope = null
         val view = root ?: return
         root = null
         try {
@@ -81,11 +96,9 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     private fun buildView(lp: WindowManager.LayoutParams): View {
+        tuaBackground.cornerRadius = dp(BUTTON_CORNER_DP).toFloat()
         val handle = View(service).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(HANDLE_COLOR)
-            }
+            background = statusDot
             layoutParams = LinearLayout.LayoutParams(dp(HANDLE_DP), dp(HANDLE_DP)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = dp(4)
@@ -101,8 +114,21 @@ class OverlayController(private val service: AccessibilityService) {
             }
             setPadding(dp(6), dp(6), dp(6), dp(6))
             addView(handle)
-            addView(iconButton(R.string.overlay_sample_icon, R.string.overlay_sample_label, R.string.overlay_sample) { onSampleClick() })
-            addView(iconButton(R.string.overlay_test_tap_icon, R.string.overlay_test_tap_label, R.string.overlay_test_tap) { onTestTapClick() })
+            addView(
+                iconButton(R.string.overlay_toggle_icon, R.string.overlay_toggle_label, R.string.overlay_toggle) {
+                    onAutoSkipClick()
+                },
+            )
+            addView(
+                iconButton(R.string.overlay_tua_only_icon, R.string.overlay_tua_only_label, R.string.overlay_tua_only) {
+                    onTuaOnlyClick()
+                }.apply { background = tuaBackground },
+            )
+            addView(
+                iconButton(R.string.overlay_sample_icon, R.string.overlay_sample_label, R.string.overlay_sample) {
+                    onSampleClick()
+                },
+            )
         }
     }
 
@@ -128,6 +154,49 @@ class OverlayController(private val service: AccessibilityService) {
             layoutParams = LinearLayout.LayoutParams(dp(BUTTON_DP), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
+    /** Đèn và nút ⏭ bám theo [AppState] trong suốt thời gian nút nổi hiện. */
+    private fun observeState() {
+        val s = CoroutineScope(Dispatchers.Main).also { scope = it }
+        s.launch {
+            combine(AppState.status, AppState.autoSkipEnabled, AppState.captureActive) { _, _, _ -> shownStatus() }
+                .collect { statusDot.setColor(statusColor(it)) }
+        }
+        s.launch {
+            AppState.tuaOnly.collect { tuaBackground.setColor(if (it) TUA_ON_COLOR else Color.TRANSPARENT) }
+        }
+    }
+
+    /**
+     * Trạng thái đưa lên đèn. [AppState.status] chỉ do runner ghi, mà runner chỉ chạy khi đang chụp:
+     * khi chưa chụp, trạng thái có thể còn là OFF nên đèn sẽ không báo cần quyền chụp.
+     * Vì vậy: tắt tự động thì OFF, bật mà chưa chụp thì NEED_CAPTURE, còn lại theo [AppState.status].
+     */
+    private fun shownStatus(): RunnerStatus = when {
+        !AppState.autoSkipEnabled.value -> RunnerStatus.OFF
+        !AppState.captureActive.value -> RunnerStatus.NEED_CAPTURE
+        else -> AppState.status.value
+    }
+
+    private fun statusColor(status: RunnerStatus): Int = when (status) {
+        RunnerStatus.OFF -> COLOR_OFF
+        RunnerStatus.NEED_ACCESSIBILITY, RunnerStatus.NEED_CAPTURE -> COLOR_NEED
+        RunnerStatus.PAUSED_NOT_GAME -> COLOR_PAUSED
+        RunnerStatus.IDLE -> COLOR_IDLE
+        RunnerStatus.IN_TALK -> COLOR_IN_TALK
+        RunnerStatus.WAITING_USER_OPTION -> COLOR_WAITING
+    }
+
+    /** Bật/tắt tự động. Bật mà chưa chụp màn hình thì mở MainActivity để tự mở hộp thoại xin quyền. */
+    private fun onAutoSkipClick() {
+        val turnOn = !AppState.autoSkipEnabled.value
+        AppState.autoSkipEnabled.value = turnOn
+        if (turnOn && !AppState.captureActive.value) requestCapture()
+    }
+
+    private fun onTuaOnlyClick() {
+        AppState.tuaOnly.value = !AppState.tuaOnly.value
+    }
+
     private fun onSampleClick() {
         if (!AppState.captureActive.value) {
             Toast.makeText(service, R.string.need_capture, Toast.LENGTH_SHORT).show()
@@ -136,16 +205,12 @@ class OverlayController(private val service: AccessibilityService) {
         AppState.sampleRequests.tryEmit(Unit)
     }
 
-    /** Chờ 1.5 giây để người dùng kịp nhấc tay khỏi màn hình, rồi chạm vào điểm tua. */
-    private fun onTestTapClick() {
-        handler.postDelayed({ testTap() }, TEST_TAP_DELAY_MS)
-    }
-
-    private fun testTap() {
-        val point = AppState.geometry?.let { it.toScreen(TapPoints.advance(it.frameWidth, it.frameHeight)) }
-            ?: ScreenMetrics.realSize(service).let { (w, h) -> ScreenPoint(w / 2f, h / 2f) }
-        AppLog.i("test tap at ${point.x},${point.y}")
-        if (!touch.tap(point)) AppLog.w("test tap rejected")
+    private fun requestCapture() {
+        service.startActivity(
+            Intent(service, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(MainActivity.EXTRA_REQUEST_CAPTURE, true),
+        )
     }
 
     private fun dp(value: Int): Int = (value * service.resources.displayMetrics.density).roundToInt()
@@ -191,12 +256,18 @@ class OverlayController(private val service: AccessibilityService) {
         const val KEY_X = "x"
         const val KEY_Y = "y"
         const val DEFAULT_Y_FRACTION = 0.40
-        const val TEST_TAP_DELAY_MS = 1500L
         const val HANDLE_DP = 16
-        const val LABEL_SP = 14f
         const val BUTTON_DP = 56
+        const val BUTTON_CORNER_DP = 8
+        const val LABEL_SP = 14f
         const val TEXT_COLOR = 0xFFFFFFFF.toInt()
         const val BACKGROUND_COLOR = 0xCC202124.toInt()
-        const val HANDLE_COLOR = 0xFFBDC1C6.toInt()
+        const val TUA_ON_COLOR = 0xFFFB8C00.toInt()
+        const val COLOR_OFF = 0xFF9E9E9E.toInt()
+        const val COLOR_NEED = 0xFFE53935.toInt()
+        const val COLOR_PAUSED = 0xFFFFB300.toInt()
+        const val COLOR_IDLE = 0xFF43A047.toInt()
+        const val COLOR_IN_TALK = 0xFF1E88E5.toInt()
+        const val COLOR_WAITING = 0xFFFB8C00.toInt()
     }
 }

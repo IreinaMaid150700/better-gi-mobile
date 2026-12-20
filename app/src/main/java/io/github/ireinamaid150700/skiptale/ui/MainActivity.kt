@@ -38,6 +38,7 @@ import io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService
 import io.github.ireinamaid150700.skiptale.diag.LogExporter
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.log.AppLog
+import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,7 +48,7 @@ import java.io.File
 class MainActivity : ComponentActivity() {
 
     companion object {
-        /** Extra `true`: mở ngay hộp thoại xin quyền chụp màn hình. Task 17 dùng cờ này. */
+        /** Extra `true`: mở ngay hộp thoại xin quyền chụp màn hình. Nút nổi (OverlayController) dùng cờ này. */
         const val EXTRA_REQUEST_CAPTURE = "requestCapture"
 
         private const val BETTERGI_URL = "https://github.com/babalae/better-genshin-impact"
@@ -117,7 +118,8 @@ class MainActivity : ComponentActivity() {
     private fun MainScreen() {
         val accessibilityConnected by AppState.accessibilityConnected.collectAsState()
         val captureActive by AppState.captureActive.collectAsState()
-        val autoSkipEnabled by AppState.autoSkipEnabled.collectAsState()
+        val settingsRepository = SettingsRepository.get(this@MainActivity)
+        val settings by settingsRepository.settings.collectAsState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -140,12 +142,16 @@ class MainActivity : ComponentActivity() {
                 onStartCapture = { requestCapture() },
                 onStopCapture = { ScreenCaptureService.stop(this@MainActivity) },
             )
+            SettingsSection(
+                settings = settings,
+                onOptionStrategyChange = settingsRepository::setOptionStrategy,
+                onDelayChange = settingsRepository::setDelayBeforeChooseMs,
+                onQuickSkipChange = settingsRepository::setQuickSkip,
+            )
             DiagnosticsSection(
                 sampleCount = sampleCount,
                 exporting = exporting,
                 onExportLogs = { exportLogs() },
-                autoSkipEnabled = autoSkipEnabled,
-                onToggleAutoSkip = { AppState.autoSkipEnabled.value = !AppState.autoSkipEnabled.value },
             )
             AboutSection(
                 versionName = BuildConfig.VERSION_NAME,

@@ -1,0 +1,67 @@
+package io.github.ireinamaid150700.skiptale.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
+import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
+import io.github.ireinamaid150700.skiptale.core.engine.clampDelayMs
+import io.github.ireinamaid150700.skiptale.core.engine.decodeAutoSkipSettings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * Cài đặt AutoSkip, lưu trong SharedPreferences `settings`.
+ * Runner đọc [settings] ở mỗi khung, nên đổi cài đặt có hiệu lực ngay.
+ */
+class SettingsRepository private constructor(context: Context) {
+
+    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<AutoSkipSettings> = _settings.asStateFlow()
+
+    fun setOptionStrategy(v: OptionStrategy) {
+        prefs.edit().putString(KEY_OPTION_STRATEGY, v.name).apply()
+        _settings.update { it.copy(optionStrategy = v) }
+    }
+
+    /** Độ trễ được kẹp vào 0..[AutoSkipSettings.MAX_DELAY_MS] trước khi lưu. */
+    fun setDelayBeforeChooseMs(v: Long) {
+        val clamped = clampDelayMs(v)
+        prefs.edit().putLong(KEY_DELAY_BEFORE_CHOOSE_MS, clamped).apply()
+        _settings.update { it.copy(delayBeforeChooseMs = clamped) }
+    }
+
+    fun setQuickSkip(v: Boolean) {
+        prefs.edit().putBoolean(KEY_QUICK_SKIP, v).apply()
+        _settings.update { it.copy(quickSkip = v) }
+    }
+
+    /** Thiếu khóa thì dùng mặc định của [AutoSkipSettings]; giá trị lạ được xử lý trong [decodeAutoSkipSettings]. */
+    private fun load(): AutoSkipSettings {
+        val defaults = AutoSkipSettings()
+        return decodeAutoSkipSettings(
+            strategyName = prefs.getString(KEY_OPTION_STRATEGY, null),
+            delayMs = prefs.getLong(KEY_DELAY_BEFORE_CHOOSE_MS, defaults.delayBeforeChooseMs),
+            quickSkip = prefs.getBoolean(KEY_QUICK_SKIP, defaults.quickSkip),
+        )
+    }
+
+    companion object {
+        private const val PREFS_NAME = "settings"
+        private const val KEY_OPTION_STRATEGY = "option_strategy"
+        private const val KEY_DELAY_BEFORE_CHOOSE_MS = "delay_before_choose_ms"
+        private const val KEY_QUICK_SKIP = "quick_skip"
+
+        @Volatile
+        private var instance: SettingsRepository? = null
+
+        /** Singleton; giữ `applicationContext` để không giữ Activity hay Service. */
+        fun get(context: Context): SettingsRepository =
+            instance ?: synchronized(this) {
+                instance ?: SettingsRepository(context.applicationContext).also { instance = it }
+            }
+    }
+}
