@@ -257,14 +257,12 @@ class MainActivity : ComponentActivity() {
                             ),
                             actions = setupActions,
                         )
-                        MainSection.SETTINGS -> ScrollColumn {
-                            SettingsSection(
-                                settings = settings,
-                                onOptionStrategyChange = settingsRepository::setOptionStrategy,
-                                onDelayChange = settingsRepository::setDelayBeforeChooseMs,
-                                onQuickSkipChange = settingsRepository::setQuickSkip,
-                            )
-                        }
+                        MainSection.SETTINGS -> SettingsSection(
+                            settings = settings,
+                            onOptionStrategyChange = settingsRepository::setOptionStrategy,
+                            onDelayChange = settingsRepository::setDelayBeforeChooseMs,
+                            onQuickSkipChange = settingsRepository::setQuickSkip,
+                        )
                         MainSection.DIAGNOSTICS -> ScrollColumn {
                             DiagnosticsSection(
                                 sampleCount = sampleCount,
