@@ -6,7 +6,6 @@ import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
 import io.github.ireinamaid150700.skiptale.core.diag.SceneAnnotator
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipEngine
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
-import io.github.ireinamaid150700.skiptale.core.engine.withTuaOnly
 import io.github.ireinamaid150700.skiptale.core.game.RunConditions
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.vision.DialogueDetector
@@ -86,7 +85,7 @@ class AutoSkipRunner(
                 scene,
                 current.cols(),
                 current.rows(),
-                settings().withTuaOnly(AppState.tuaOnly.value),
+                settings(),
                 clock(),
             )
 

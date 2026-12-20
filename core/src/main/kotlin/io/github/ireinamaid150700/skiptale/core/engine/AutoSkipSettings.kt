@@ -1,7 +1,7 @@
 package io.github.ireinamaid150700.skiptale.core.engine
 
-/** Cách chọn khi có nhiều lựa chọn và không có chấm than hay chữ cam: Đầu, Cuối, hoặc Không chọn. */
-enum class OptionStrategy { FIRST, LAST, NONE }
+/** Cách chọn khi có nhiều lựa chọn và không có chấm than hay chữ cam: Đầu, Cuối, Ngẫu nhiên, hoặc Không chọn. */
+enum class OptionStrategy { FIRST, LAST, RANDOM, NONE }
 
 /**
  * Ba cài đặt của AutoSkip (spec chỉ có 3 mục).
@@ -26,7 +26,3 @@ data class AutoSkipSettings(
         const val MAX_DELAY_MS = 5_000L
     }
 }
-
-/** Chế độ "chỉ tua": bật thì ép [OptionStrategy.NONE], tắt thì giữ nguyên cài đặt. */
-fun AutoSkipSettings.withTuaOnly(tuaOnly: Boolean): AutoSkipSettings =
-    if (tuaOnly) copy(optionStrategy = OptionStrategy.NONE) else this

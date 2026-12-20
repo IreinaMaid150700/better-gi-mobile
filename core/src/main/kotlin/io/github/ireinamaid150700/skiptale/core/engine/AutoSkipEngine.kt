@@ -3,9 +3,10 @@ package io.github.ireinamaid150700.skiptale.core.engine
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.geometry.FramePoint
 import io.github.ireinamaid150700.skiptale.core.vision.Scene
+import kotlin.random.Random
 
 /** Lý do của một lần chạm. */
-enum class TapReason { ADVANCE, EXCLAMATION, ORANGE, OPTION_FIRST, OPTION_LAST, BLACK_SCREEN }
+enum class TapReason { ADVANCE, EXCLAMATION, ORANGE, OPTION_FIRST, OPTION_LAST, OPTION_RANDOM, BLACK_SCREEN }
 
 /** Một lần chạm tại [point] trên khung chuẩn hóa. */
 data class Tap(val point: FramePoint, val reason: TapReason)
@@ -19,8 +20,10 @@ data class EngineStep(val tap: Tap?, val status: RunnerStatus, val nextIntervalM
  * Thứ tự chọn: chấm than, rồi bong bóng chữ cam, rồi theo [AutoSkipSettings.optionStrategy].
  * Với [OptionStrategy.NONE], khi lựa chọn đang hiện thì không chạm gì, kể cả điểm tua.
  * Màn đen chỉ xét khi không ở hội thoại. Không an toàn khi gọi từ nhiều luồng cùng lúc.
+ *
+ * @param random nguồn ngẫu nhiên cho [OptionStrategy.RANDOM]; test truyền `Random(seed)` để kết quả cố định.
  */
-class AutoSkipEngine {
+class AutoSkipEngine(private val random: Random = Random.Default) {
     private var lastTalkAt: Long? = null
     private var lastAdvanceTap: Long? = null
     private var lastOptionTap: Long? = null
@@ -51,6 +54,7 @@ class AutoSkipEngine {
                 ?: scene.bubbles.firstOrNull { it.orange }?.let { Tap(it.box.center, TapReason.ORANGE) }
                 ?: when (settings.optionStrategy) {
                     OptionStrategy.FIRST -> Tap(scene.bubbles.first().box.center, TapReason.OPTION_FIRST)
+                    OptionStrategy.RANDOM -> Tap(scene.bubbles.random(random).box.center, TapReason.OPTION_RANDOM)
                     else -> Tap(scene.bubbles.last().box.center, TapReason.OPTION_LAST)
                 }
             lastOptionTap = now; optionsSince = null
