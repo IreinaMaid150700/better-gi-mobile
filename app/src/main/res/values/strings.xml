@@ -13,5 +13,7 @@
     <string name="overlay_test_tap">Chạm thử</string>
     <string name="overlay_sample_icon" translatable="false">📷</string>
     <string name="overlay_test_tap_icon" translatable="false">👆</string>
+    <string name="export_logs">Xuất log</string>
+    <string name="export_failed">Không xuất được log</string>
     <string name="a11y_description">SkipTale dùng Trợ năng để chạm thay bạn trong Genshin Impact và để biết ứng dụng nào đang mở (chỉ đọc tên gói). SkipTale không đọc nội dung màn hình của ứng dụng khác.</string>
 </resources>
