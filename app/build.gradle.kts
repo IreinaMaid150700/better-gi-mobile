@@ -29,6 +29,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions { unitTests { isIncludeAndroidResources = true } }
+
     val keystorePath = signingValue("SKIPTALE_KEYSTORE", "skiptale.keystore")
     if (keystorePath != null) {
         signingConfigs.create("release") {
@@ -65,4 +67,12 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.opencv.android)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.truth)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
 }
