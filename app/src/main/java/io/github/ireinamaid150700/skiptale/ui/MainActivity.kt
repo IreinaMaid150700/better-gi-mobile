@@ -3,7 +3,6 @@ package io.github.ireinamaid150700.skiptale.ui
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -32,20 +31,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService
+import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
+import io.github.ireinamaid150700.skiptale.core.home.NotificationState
+import io.github.ireinamaid150700.skiptale.core.home.accessibilityState
 import io.github.ireinamaid150700.skiptale.diag.LogExporter
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.log.AppLog
+import io.github.ireinamaid150700.skiptale.permission.ACCESSIBILITY_GRACE_MS
+import io.github.ireinamaid150700.skiptale.permission.PermissionReader
 import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -57,13 +62,19 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_REQUEST_CAPTURE = "requestCapture"
 
         private const val KEY_SECTION = "section"
+        private const val KEY_ACCESSIBILITY_DEAD = "accessibilityDead"
         private const val BETTERGI_URL = "https://github.com/babalae/better-genshin-impact"
     }
 
     private var section by mutableStateOf(MainSection.SETUP)
     private val snackbarHostState = SnackbarHostState()
     private var exporting by mutableStateOf(false)
-    private var notificationsGranted by mutableStateOf(true)
+    internal var accessibility by mutableStateOf(AccessibilityState.OFF)
+        private set
+    internal var notifications by mutableStateOf(NotificationState.GRANTED)
+        private set
+    private val permissions by lazy { PermissionReader(this) }
+    private var accessibilityGrace: Job? = null
     private var sampleCount by mutableIntStateOf(0)
 
     private val captureLauncher =
@@ -79,7 +90,8 @@ class MainActivity : ComponentActivity() {
 
     private val notificationLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            notificationsGranted = granted
+            if (!granted) permissions.markNotificationsAsked()
+            refreshPermissions()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +100,8 @@ class MainActivity : ComponentActivity() {
         // Menu đã có nền đặc: bỏ lớp phủ mờ hệ thống thêm dưới 3 nút điều hướng.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         savedInstanceState?.getString(KEY_SECTION)?.let { section = MainSection.valueOf(it) }
+        if (savedInstanceState?.getBoolean(KEY_ACCESSIBILITY_DEAD) == true) accessibility = AccessibilityState.NOT_RESPONDING
+        lifecycleScope.launch { AppState.accessibilityConnected.collect { refreshPermissions() } }
         setContent {
             SkipTaleTheme {
                 MainScreen()
@@ -103,6 +117,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_SECTION, section.name)
+        outState.putBoolean(KEY_ACCESSIBILITY_DEAD, accessibility == AccessibilityState.NOT_RESPONDING)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -113,7 +128,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        notificationsGranted = notificationsAllowed()
+        refreshPermissions()
         sampleCount = SampleWriter(File(filesDir, "samples")).list().count { it.extension == "png" }
     }
 
@@ -151,10 +166,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun notificationsAllowed(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
+    /**
+     * Đọc lại quyền từ máy. Vừa thấy Trợ năng bật mà chưa kết nối thì chờ [ACCESSIBILITY_GRACE_MS];
+     * đã báo không phản hồi thì giữ nguyên, không chờ lại, đến khi kết nối được hoặc bị tắt.
+     */
+    private fun refreshPermissions(graceElapsed: Boolean = accessibility == AccessibilityState.NOT_RESPONDING) {
+        val previous = accessibility
+        accessibility = accessibilityState(
+            enabledInSettings = permissions.accessibilityEnabledInSettings(),
+            connected = AppState.accessibilityConnected.value,
+            graceElapsed = graceElapsed,
+        )
+        if (accessibility != AccessibilityState.CONNECTING) {
+            accessibilityGrace?.cancel()
+        } else if (previous != AccessibilityState.CONNECTING) {
+            accessibilityGrace = lifecycleScope.launch {
+                delay(ACCESSIBILITY_GRACE_MS)
+                refreshPermissions(graceElapsed = true)
+            }
+        }
+        notifications = permissions.notificationState(this)
+    }
+
+    internal fun askNotifications() = notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 
     /** Menu đáy chọn mục; phía trên là một cột cuộn của mục đang chọn. */
     @Composable
@@ -178,10 +212,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (section) {
                             MainSection.SETUP -> SetupSection(
-                                notificationsGranted = notificationsGranted,
-                                onRequestNotifications = {
-                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                },
+                                notificationsGranted = notifications == NotificationState.GRANTED,
+                                onRequestNotifications = { askNotifications() },
                                 accessibilityConnected = accessibilityConnected,
                                 onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                                 onOpenAppInfo = {
