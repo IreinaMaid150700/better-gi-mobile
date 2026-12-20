@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
     private fun MainScreen() {
         val accessibilityConnected by AppState.accessibilityConnected.collectAsState()
         val captureActive by AppState.captureActive.collectAsState()
+        val autoSkipEnabled by AppState.autoSkipEnabled.collectAsState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -143,6 +144,8 @@ class MainActivity : ComponentActivity() {
                 sampleCount = sampleCount,
                 exporting = exporting,
                 onExportLogs = { exportLogs() },
+                autoSkipEnabled = autoSkipEnabled,
+                onToggleAutoSkip = { AppState.autoSkipEnabled.value = !AppState.autoSkipEnabled.value },
             )
             AboutSection(
                 versionName = BuildConfig.VERSION_NAME,
@@ -157,7 +160,15 @@ class MainActivity : ComponentActivity() {
         exporting = true
         lifecycleScope.launch {
             try {
-                val zip = withContext(Dispatchers.IO) { LogExporter.export(this@MainActivity) }
+                val zip = withContext(Dispatchers.IO) {
+                    // snapshot() trả bản clone: giải phóng sau khi xuất, kể cả khi xuất lỗi.
+                    val frames = AppState.frameRing.snapshot()
+                    try {
+                        LogExporter.export(this@MainActivity, frames)
+                    } finally {
+                        frames.forEach { it.release() }
+                    }
+                }
                 startActivity(LogExporter.shareIntent(this@MainActivity, zip))
             } catch (e: CancellationException) {
                 throw e

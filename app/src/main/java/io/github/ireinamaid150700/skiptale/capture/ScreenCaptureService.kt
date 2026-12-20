@@ -27,20 +27,25 @@ import androidx.core.content.IntentCompat
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.R
-import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
 import io.github.ireinamaid150700.skiptale.core.diag.SampleMeta
+import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
+import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.geometry.CaptureGeometry
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
+import io.github.ireinamaid150700.skiptale.input.AccessibilityTouchInput
 import io.github.ireinamaid150700.skiptale.log.AppLog
+import io.github.ireinamaid150700.skiptale.runtime.AutoSkipRunner
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
@@ -66,7 +71,7 @@ class ScreenCaptureService : Service() {
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
-    private var probeJob: Job? = null
+    private var runnerJob: Job? = null
 
     private val sampleWriter by lazy { SampleWriter(File(filesDir, "samples")) }
 
@@ -175,19 +180,10 @@ class ScreenCaptureService : Service() {
                 "screen=${geometry.screenWidth}x${geometry.screenHeight}",
         )
 
-        probeJob = scope.launch {
-            var logged = 0
-            while (isActive) {
-                SkipTaleAccessibilityService.instance?.refreshForeground()
-                if (logged < PROBE_FRAME_COUNT) {
-                    grabFrame()?.let { frame ->
-                        logged++
-                        val luma = meanLuma(frame)
-                        AppLog.i("frame#$logged luma=${String.format(Locale.ROOT, "%.1f", luma)}")
-                    }
-                }
-                delay(PROBE_INTERVAL_MS)
-            }
+        runnerJob = scope.launch {
+            logFirstFrames()
+            // Task 17 thay { AutoSkipSettings() } bằng repository cài đặt.
+            AutoSkipRunner(::grabFrame, AccessibilityTouchInput(), { AutoSkipSettings() }).run()
         }
 
         scope.launch {
@@ -235,6 +231,35 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    /**
+     * Log độ sáng của [PROBE_FRAME_COUNT] khung đầu (luma ≈ 0 nghĩa là game chặn chụp), rồi mới chạy runner.
+     * Màn hình đứng yên thì không có khung mới: bỏ cuộc sau [PROBE_MAX_ATTEMPTS] lần thử để runner vẫn chạy.
+     * Lỗi ở đây chỉ được log, không làm dừng service.
+     */
+    private suspend fun logFirstFrames() {
+        try {
+            var logged = 0
+            var attempts = 0
+            while (logged < PROBE_FRAME_COUNT && attempts < PROBE_MAX_ATTEMPTS) {
+                attempts++
+                grabFrame()?.let { frame ->
+                    if (frame.empty()) {
+                        frame.release()
+                    } else {
+                        logged++
+                        val luma = meanLuma(frame)
+                        AppLog.i("frame#$logged luma=${String.format(Locale.ROOT, "%.1f", luma)}")
+                    }
+                }
+                delay(PROBE_INTERVAL_MS)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            runCatching { AppLog.e("luma probe failed", e) }
+        }
+    }
+
     /** Độ sáng trung bình của ảnh xám; giải phóng luôn [frame]. */
     private fun meanLuma(frame: Mat): Double {
         val gray = Mat()
@@ -257,6 +282,10 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        // cancel() không dừng một tick đang chạy dở: chờ nó xong (tối đa RUNNER_STOP_TIMEOUT_MS) để không có
+        // lần chạm, khung hay trạng thái nào được ghi sau khi service đã dọn trạng thái bên dưới.
+        runnerJob?.let { job -> runBlocking { withTimeoutOrNull(RUNNER_STOP_TIMEOUT_MS) { job.join() } } }
+        runnerJob = null
         virtualDisplay?.release()
         virtualDisplay = null
         synchronized(frameLock) {
@@ -271,6 +300,8 @@ class ScreenCaptureService : Service() {
         instance = null
         AppState.captureActive.value = false
         AppState.geometry = null
+        AppState.status.value = RunnerStatus.NEED_CAPTURE
+        AppState.frameRing.clear()
         AppLog.i("capture stopped")
         super.onDestroy()
     }
@@ -284,6 +315,8 @@ class ScreenCaptureService : Service() {
 
         private const val PROBE_INTERVAL_MS = 500L
         private const val PROBE_FRAME_COUNT = 3
+        private const val PROBE_MAX_ATTEMPTS = 6
+        private const val RUNNER_STOP_TIMEOUT_MS = 1_000L
 
         @Volatile
         var instance: ScreenCaptureService? = null

@@ -31,6 +31,8 @@
     <string name="status_warn" translatable="false">⚠️</string>
     <string name="diagnostics_title">Chẩn đoán</string>
     <string name="sample_count">Ảnh mẫu: %1$d</string>
+    <string name="debug_autoskip_turn_on">Bật AutoSkip (gỡ lỗi)</string>
+    <string name="debug_autoskip_turn_off">Tắt AutoSkip (gỡ lỗi)</string>
     <string name="about_title">Giới thiệu</string>
     <string name="about_version">Phiên bản %1$s</string>
     <string name="about_credit">Dựa trên BetterGI (better-genshin-impact), mã nguồn mở GPL-3.0.</string>
