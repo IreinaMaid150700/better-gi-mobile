@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.widget.Toast
+import androidx.annotation.MainThread
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -30,6 +31,8 @@ import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.core.diag.SampleMeta
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.geometry.CaptureGeometry
+import io.github.ireinamaid150700.skiptale.core.home.CaptureState
+import io.github.ireinamaid150700.skiptale.core.home.afterServiceDestroyed
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.input.AccessibilityTouchInput
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -77,9 +80,13 @@ class ScreenCaptureService : Service() {
 
     private val projectionCallback = object : MediaProjection.Callback() {
         // Hệ thống dừng chia sẻ màn hình (chip trên thanh trạng thái, khóa máy...): dừng luôn service.
-        override fun onStop() {
-            stopSelf()
-        }
+        override fun onStop() = onSystemStop()
+    }
+
+    /** Android dừng chia sẻ, không phải do app: ghi lý do trước khi dừng service. */
+    internal fun onSystemStop() {
+        AppState.setCaptureState(CaptureState.STOPPED_BY_SYSTEM)
+        stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -93,12 +100,14 @@ class ScreenCaptureService : Service() {
         startForegroundWithNotification()
         if (projection != null) {
             AppLog.w("capture already running")
+            AppState.setCaptureState(CaptureState.RUNNING)
             return START_NOT_STICKY
         }
         try {
             startCapture(intent)
         } catch (e: RuntimeException) {
             AppLog.e("capture start failed", e)
+            AppState.setCaptureState(CaptureState.START_FAILED)
             stopSelf()
         }
         // Mã thông báo MediaProjection chỉ dùng được một lần: không để hệ thống tự khởi động lại.
@@ -174,7 +183,7 @@ class ScreenCaptureService : Service() {
         )
 
         instance = this
-        AppState.captureActive.value = true
+        AppState.setCaptureState(CaptureState.RUNNING)
         AppLog.i(
             "capture started frame=${frameWidth}x$frameHeight " +
                 "screen=${geometry.screenWidth}x${geometry.screenHeight}",
@@ -302,7 +311,7 @@ class ScreenCaptureService : Service() {
         }
         projection = null
         instance = null
-        AppState.captureActive.value = false
+        AppState.setCaptureState(AppState.captureState.value.afterServiceDestroyed())
         AppState.geometry = null
         AppState.status.value = RunnerStatus.NEED_CAPTURE
         AppState.frameRing.clear()
@@ -317,6 +326,9 @@ class ScreenCaptureService : Service() {
         const val NOTIFICATION_ID = 1001
         const val CHANNEL_ID = "capture"
 
+        /** Quá thời gian này từ lúc người dùng đồng ý mà service chưa chụp thì coi là khởi động lỗi. */
+        const val START_TIMEOUT_MS = 10_000L
+
         private const val PROBE_INTERVAL_MS = 500L
         private const val PROBE_FRAME_COUNT = 3
         private const val PROBE_MAX_ATTEMPTS = 6
@@ -326,11 +338,28 @@ class ScreenCaptureService : Service() {
         var instance: ScreenCaptureService? = null
             private set
 
+        private val startTimeoutHandler = Handler(Looper.getMainLooper())
+        private val startTimeout = Runnable {
+            if (AppState.captureState.value == CaptureState.STARTING) {
+                AppLog.w("capture start timed out")
+                AppState.setCaptureState(CaptureState.START_FAILED)
+            }
+        }
+
+        @MainThread
         fun start(context: Context, resultCode: Int, data: Intent) {
             val intent = Intent(context, ScreenCaptureService::class.java)
                 .putExtra(EXTRA_RESULT_CODE, resultCode)
                 .putExtra(EXTRA_RESULT_DATA, data)
-            ContextCompat.startForegroundService(context, intent)
+            AppState.setCaptureState(CaptureState.STARTING)
+            startTimeoutHandler.removeCallbacks(startTimeout)
+            startTimeoutHandler.postDelayed(startTimeout, START_TIMEOUT_MS)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: RuntimeException) {
+                AppLog.e("capture service rejected", e)
+                AppState.setCaptureState(CaptureState.START_FAILED)
+            }
         }
 
         /**

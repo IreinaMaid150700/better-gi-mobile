@@ -1,6 +1,7 @@
 package io.github.ireinamaid150700.skiptale.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -37,6 +38,7 @@ import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService
+import io.github.ireinamaid150700.skiptale.core.home.CaptureState
 import io.github.ireinamaid150700.skiptale.diag.LogExporter
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -67,8 +69,11 @@ class MainActivity : ComponentActivity() {
     private val captureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val data = result.data
-            if (result.resultCode == RESULT_OK && data != null) {
-                ScreenCaptureService.start(this, result.resultCode, data)
+            when {
+                result.resultCode != RESULT_OK ->
+                    if (AppState.captureState.value != CaptureState.RUNNING) AppState.setCaptureState(CaptureState.REFUSED)
+                data == null -> AppState.setCaptureState(CaptureState.START_FAILED)
+                else -> ScreenCaptureService.start(this, result.resultCode, data)
             }
         }
 
@@ -89,7 +94,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Chỉ xử lý khi tạo mới, để xoay màn hình không mở lại hộp thoại.
-        if (savedInstanceState == null) handleRequestCapture(intent)
+        if (savedInstanceState == null) {
+            clearPendingRequest()
+            handleRequestCapture(intent)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -109,17 +117,38 @@ class MainActivity : ComponentActivity() {
         sampleCount = SampleWriter(File(filesDir, "samples")).list().count { it.extension == "png" }
     }
 
+    override fun onDestroy() {
+        if (isFinishing) clearPendingRequest()
+        super.onDestroy()
+    }
+
+    /** Hộp thoại đã mất cùng activity cũ thì không còn kết quả nào về nữa. */
+    private fun clearPendingRequest() {
+        if (AppState.captureState.value == CaptureState.REQUESTING) AppState.setCaptureState(CaptureState.IDLE)
+    }
+
     /** Mở hộp thoại xin quyền chụp nếu intent yêu cầu, rồi xóa extra để không mở lại. */
     private fun handleRequestCapture(i: Intent?) {
         val target = i ?: return
         if (target.getBooleanExtra(EXTRA_REQUEST_CAPTURE, false)) {
             target.removeExtra(EXTRA_REQUEST_CAPTURE)
+            section = MainSection.SETUP
             requestCapture()
         }
     }
 
     private fun requestCapture() {
-        captureLauncher.launch(ScreenCaptureService.captureIntent(this))
+        when (AppState.captureState.value) {
+            CaptureState.REQUESTING, CaptureState.STARTING, CaptureState.RUNNING -> return
+            else -> Unit
+        }
+        AppState.setCaptureState(CaptureState.REQUESTING)
+        try {
+            captureLauncher.launch(ScreenCaptureService.captureIntent(this))
+        } catch (e: ActivityNotFoundException) {
+            AppLog.e("no screen capture dialog", e)
+            AppState.setCaptureState(CaptureState.START_FAILED)
+        }
     }
 
     private fun notificationsAllowed(): Boolean =
