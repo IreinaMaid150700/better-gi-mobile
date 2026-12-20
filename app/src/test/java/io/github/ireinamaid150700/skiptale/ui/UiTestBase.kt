@@ -6,13 +6,18 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.drawToBitmap
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import org.junit.After
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -98,6 +103,28 @@ abstract class UiTestBase {
             RuntimeEnvironment.setFontScale(1f)
         }
     }
+
+    /**
+     * Không chữ nào trên màn hình bị cắt. Không dùng thẳng `hasVisualOverflow`: chữ một dòng ngắn hơn chỗ được cấp
+     * có khung đoạn văn rộng bằng chỗ được cấp, nên cờ đó báo tràn ngang dù từng dòng vẫn nằm gọn trong node.
+     */
+    fun assertNoClippedText() {
+        val nodes = compose.onAllNodes(hasTextLayout, useUnmergedTree = true).fetchSemanticsNodes()
+        assertThat(nodes).isNotEmpty()
+        nodes.forEach { node ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+            layouts.forEach { assertWithMessage(it.layoutInput.text.text).that(isClipped(it)).isFalse() }
+        }
+    }
+
+    private fun isClipped(layout: TextLayoutResult): Boolean = layout.didOverflowHeight ||
+        (0 until layout.lineCount).any { line ->
+            layout.isLineEllipsized(line) ||
+                layout.getLineRight(line) - layout.getLineLeft(line) > layout.size.width + 1
+        }
+
+    private val hasTextLayout = SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
 
     companion object {
         const val PX_PER_DP = 3
