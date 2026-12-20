@@ -1,5 +1,12 @@
 package io.github.ireinamaid150700.skiptale.ui
 
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -24,6 +31,7 @@ import io.github.ireinamaid150700.skiptale.permission.PermissionReader
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.TimeUnit
 
@@ -221,6 +229,37 @@ class SetupSectionTest : UiTestBase() {
             compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("Chẩn đoán"))
                 .assertIsSelected()
         }
+
+    /** Vùng liveRegion chỉ đọc lại khi chính node đó đổi chữ; thay node mới thì TalkBack im lặng. */
+    @Test fun `status card keeps its node when the state changes`() {
+        var home by mutableStateOf(HomeState.AUTO_SKIP_OFF)
+        show { SkipTaleTheme { SetupSection(SetupUiState(home, null, sharing = true, showHelpLink = true), actions) } }
+        val before = compose.onNodeWithText("Sẵn sàng").fetchSemanticsNode().id
+        home = HomeState.AUTO_SKIP_ON
+        assertThat(compose.onNodeWithText("Tự tua đang bật").fetchSemanticsNode().id).isEqualTo(before)
+        home = HomeState.STOPPED_BY_SYSTEM
+        assertThat(compose.onNodeWithText("Đã dừng chia sẻ màn hình").fetchSemanticsNode().id).isEqualTo(before)
+    }
+
+    @Test fun `blocked notifications fall back to app info`() {
+        // Chỉ khai trang thông tin ứng dụng: máy giả này không có màn cài đặt thông báo.
+        val appInfo = ComponentName("com.android.settings", "AppInfo")
+        shadowOf(app.packageManager).addActivityIfNotPresent(appInfo)
+        shadowOf(app.packageManager).addIntentFilterForActivity(
+            appInfo,
+            IntentFilter(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataScheme("package")
+            },
+        )
+        shadowOf(app).checkActivities(true)
+        launchCase(cases.single { it.code == "s4-notifications-blocked" }) { scenario ->
+            compose.onNodeWithText("Thông báo").performClick()
+            scenario.onActivity {
+                assertThat(shadowOf(it).nextStartedActivity.action).isEqualTo(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            }
+        }
+    }
 
     @Test fun `bubble toggle changes the card at once`() =
         launchCase(cases.single { it.code == "s6" }) {

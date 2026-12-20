@@ -1,5 +1,7 @@
 package io.github.ireinamaid150700.skiptale.ui
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.ireinamaid150700.skiptale.R
@@ -72,76 +74,65 @@ private fun SetupSteps(state: SetupUiState, actions: SetupActions) {
     }
 }
 
+private class SessionStyle(
+    val tone: CardTone,
+    @param:DrawableRes val icon: Int?,
+    @param:StringRes val title: Int,
+    @param:StringRes val body: Int,
+)
+
+private fun sessionStyle(home: HomeState): SessionStyle? = when (home) {
+    HomeState.NEED_ACCESSIBILITY -> null // SetupSteps
+    HomeState.ACCESSIBILITY_NOT_RESPONDING -> SessionStyle(
+        CardTone.WARNING, R.drawable.ic_status_error, R.string.accessibility_dead, R.string.accessibility_dead_body,
+    )
+    HomeState.READY -> SessionStyle(
+        CardTone.NEUTRAL, R.drawable.ic_status_off, R.string.session_off, R.string.capture_hint,
+    )
+    HomeState.STARTING -> SessionStyle(CardTone.NEUTRAL, null, R.string.session_starting, R.string.capture_hint)
+    HomeState.AUTO_SKIP_OFF -> SessionStyle(
+        CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_ready, R.string.session_ready_body,
+    )
+    HomeState.AUTO_SKIP_ON -> SessionStyle(
+        CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_on, R.string.session_on_body,
+    )
+    HomeState.CAPTURE_REFUSED -> SessionStyle(
+        CardTone.WARNING, R.drawable.ic_status_error, R.string.session_denied, R.string.session_denied_body,
+    )
+    HomeState.START_FAILED -> SessionStyle(
+        CardTone.ERROR, R.drawable.ic_status_error, R.string.session_failed, R.string.session_failed_body,
+    )
+    HomeState.STOPPED_BY_SYSTEM -> SessionStyle(
+        CardTone.WARNING, R.drawable.ic_status_error, R.string.session_stopped, R.string.session_stopped_body,
+    )
+}
+
+/** Gọi [StatusCard] ở đúng một chỗ: đổi trạng thái là đổi chữ của cùng một thẻ, nên TalkBack đọc lại. */
 @Composable
 private fun SessionCard(state: SetupUiState, actions: SetupActions) {
-    when (state.home) {
-        HomeState.NEED_ACCESSIBILITY -> Unit // SetupSteps
-        HomeState.ACCESSIBILITY_NOT_RESPONDING -> StatusCard(
-            tone = CardTone.WARNING,
-            icon = R.drawable.ic_status_error,
-            title = stringResource(R.string.accessibility_dead),
-            body = stringResource(R.string.accessibility_dead_body),
-        ) {
-            AppButton(stringResource(R.string.open_a11y), actions.openAccessibility)
-            if (state.sharing) StopButton(actions)
-        }
-        HomeState.READY -> StatusCard(
-            tone = CardTone.NEUTRAL,
-            icon = R.drawable.ic_status_off,
-            title = stringResource(R.string.session_off),
-            body = stringResource(R.string.capture_hint),
-        ) {
-            AppButton(stringResource(R.string.start_capture), actions.start)
-        }
-        HomeState.STARTING -> StatusCard(
-            tone = CardTone.NEUTRAL,
-            icon = null,
-            title = stringResource(R.string.session_starting),
-            body = stringResource(R.string.capture_hint),
-            loading = true,
-        ) {
-            AppButton(stringResource(R.string.starting_button), onClick = {}, loading = true)
-        }
-        HomeState.AUTO_SKIP_OFF -> StatusCard(
-            tone = CardTone.SUCCESS,
-            icon = R.drawable.ic_status_idle,
-            title = stringResource(R.string.session_ready),
-            body = stringResource(R.string.session_ready_body),
-        ) {
-            StopButton(actions)
-        }
-        HomeState.AUTO_SKIP_ON -> StatusCard(
-            tone = CardTone.SUCCESS,
-            icon = R.drawable.ic_status_idle,
-            title = stringResource(R.string.session_on),
-            body = stringResource(R.string.session_on_body),
-        ) {
-            StopButton(actions)
-        }
-        HomeState.CAPTURE_REFUSED -> StatusCard(
-            tone = CardTone.WARNING,
-            icon = R.drawable.ic_status_error,
-            title = stringResource(R.string.session_denied),
-            body = stringResource(R.string.session_denied_body),
-        ) {
-            AppButton(stringResource(R.string.retry), actions.start)
-        }
-        HomeState.START_FAILED -> StatusCard(
-            tone = CardTone.ERROR,
-            icon = R.drawable.ic_status_error,
-            title = stringResource(R.string.session_failed),
-            body = stringResource(R.string.session_failed_body),
-        ) {
-            AppButton(stringResource(R.string.retry), actions.start)
-            AppButton(stringResource(R.string.open_diagnostics), actions.openDiagnostics, kind = ButtonKind.TEXT)
-        }
-        HomeState.STOPPED_BY_SYSTEM -> StatusCard(
-            tone = CardTone.WARNING,
-            icon = R.drawable.ic_status_error,
-            title = stringResource(R.string.session_stopped),
-            body = stringResource(R.string.session_stopped_body),
-        ) {
-            AppButton(stringResource(R.string.restart), actions.start)
+    val style = sessionStyle(state.home) ?: return
+    StatusCard(
+        tone = style.tone,
+        icon = style.icon,
+        title = stringResource(style.title),
+        body = stringResource(style.body),
+        loading = state.home == HomeState.STARTING,
+    ) {
+        when (state.home) {
+            HomeState.NEED_ACCESSIBILITY -> Unit
+            HomeState.ACCESSIBILITY_NOT_RESPONDING -> {
+                AppButton(stringResource(R.string.open_a11y), actions.openAccessibility)
+                if (state.sharing) StopButton(actions)
+            }
+            HomeState.READY -> AppButton(stringResource(R.string.start_capture), actions.start)
+            HomeState.STARTING -> AppButton(stringResource(R.string.starting_button), onClick = {}, loading = true)
+            HomeState.AUTO_SKIP_OFF, HomeState.AUTO_SKIP_ON -> StopButton(actions)
+            HomeState.CAPTURE_REFUSED -> AppButton(stringResource(R.string.retry), actions.start)
+            HomeState.START_FAILED -> {
+                AppButton(stringResource(R.string.retry), actions.start)
+                AppButton(stringResource(R.string.open_diagnostics), actions.openDiagnostics, kind = ButtonKind.TEXT)
+            }
+            HomeState.STOPPED_BY_SYSTEM -> AppButton(stringResource(R.string.restart), actions.start)
         }
     }
 }

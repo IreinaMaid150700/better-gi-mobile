@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
         stop = { ScreenCaptureService.stop(this) },
         openDiagnostics = { section = MainSection.DIAGNOSTICS },
         askNotifications = { askNotifications() },
-        openNotificationSettings = { startActivity(permissions.notificationSettingsIntent()) },
+        openNotificationSettings = { openNotificationSettings() },
     )
 
     private val captureLauncher =
@@ -230,6 +230,15 @@ class MainActivity : ComponentActivity() {
         // Chỉ nhớ khi đang tắt: người vào để tắt rồi bật lại (S3) không phải người bị Android chặn.
         HelpSession.openedSettings = accessibility == AccessibilityState.OFF
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            startActivity(permissions.notificationSettingsIntent())
+        } catch (e: ActivityNotFoundException) {
+            AppLog.e("no notification settings", e)
+            openAppInfo()
+        }
     }
 
     private fun openAppInfo() = startActivity(
