@@ -16,6 +16,7 @@ class SettingsDecoderTest {
     @Test fun `known strategy names decode`() {
         assertThat(decodeAutoSkipSettings("LAST", 0, true).optionStrategy).isEqualTo(OptionStrategy.LAST)
         assertThat(decodeAutoSkipSettings("NONE", 0, true).optionStrategy).isEqualTo(OptionStrategy.NONE)
+        assertThat(decodeAutoSkipSettings("RANDOM", 0, true).optionStrategy).isEqualTo(OptionStrategy.RANDOM)
     }
 
     @Test fun `delay below zero is clamped to zero`() {

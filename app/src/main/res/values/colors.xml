@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nguồn duy nhất của mọi mã màu (bản sáng). Bản tối: values-night/colors.xml. -->
+<resources>
+    <color name="st_primary">#4B53BC</color>
+    <color name="st_on_primary">#FFFFFF</color>
+    <color name="st_primary_container">#E0E0FF</color>
+    <color name="st_on_primary_container">#0B1066</color>
+    <color name="st_inverse_primary">#BDC2FF</color>
+    <color name="st_secondary">#5B5D72</color>
+    <color name="st_on_secondary">#FFFFFF</color>
+    <color name="st_secondary_container">#E0E0F9</color>
+    <color name="st_on_secondary_container">#181A2C</color>
+    <color name="st_tertiary">#77536D</color>
+    <color name="st_on_tertiary">#FFFFFF</color>
+    <color name="st_tertiary_container">#FFD7F1</color>
+    <color name="st_on_tertiary_container">#2D1228</color>
+    <color name="st_error">#B3261E</color>
+    <color name="st_on_error">#FFFFFF</color>
+    <color name="st_error_container">#F9DEDC</color>
+    <color name="st_on_error_container">#410E0B</color>
+    <color name="st_background">#F8F8FC</color>
+    <color name="st_on_background">#1B1B21</color>
+    <color name="st_surface">#F8F8FC</color>
+    <color name="st_on_surface">#1B1B21</color>
+    <color name="st_surface_variant">#E3E1EC</color>
+    <color name="st_on_surface_variant">#46464F</color>
+    <color name="st_surface_tint">#4B53BC</color>
+    <color name="st_inverse_surface">#303036</color>
+    <color name="st_inverse_on_surface">#F3EFF7</color>
+    <color name="st_outline">#767680</color>
+    <color name="st_outline_variant">#D5D6E2</color>
+    <color name="st_scrim">#000000</color>
+    <color name="st_surface_bright">#F8F8FC</color>
+    <color name="st_surface_dim">#D9D9E0</color>
+    <color name="st_surface_container_lowest">#FFFFFF</color>
+    <color name="st_surface_container_low">#FFFFFF</color>
+    <color name="st_surface_container">#EEEEF5</color>
+    <color name="st_surface_container_high">#E9E9F0</color>
+    <color name="st_surface_container_highest">#E3E3EA</color>
+    <color name="st_primary_fixed">#E0E0FF</color>
+    <color name="st_primary_fixed_dim">#BDC2FF</color>
+    <color name="st_on_primary_fixed">#0B1066</color>
+    <color name="st_on_primary_fixed_variant">#333B9E</color>
+    <color name="st_secondary_fixed">#E0E0F9</color>
+    <color name="st_secondary_fixed_dim">#C4C4DD</color>
+    <color name="st_on_secondary_fixed">#181A2C</color>
+    <color name="st_on_secondary_fixed_variant">#434559</color>
+    <color name="st_tertiary_fixed">#FFD7F1</color>
+    <color name="st_tertiary_fixed_dim">#E6BAD7</color>
+    <color name="st_on_tertiary_fixed">#2D1228</color>
+    <color name="st_on_tertiary_fixed_variant">#5D3C55</color>
+
+    <!-- Màu mở rộng, Material 3 không có: xem SkipTaleColors. -->
+    <color name="st_success">#1B6E35</color>
+    <color name="st_on_success">#FFFFFF</color>
+    <color name="st_success_container">#D5F0DA</color>
+    <color name="st_on_success_container">#0A3D1B</color>
+    <color name="st_warning">#8A5100</color>
+    <color name="st_on_warning">#FFFFFF</color>
+    <color name="st_warning_container">#FFE7C7</color>
+    <color name="st_on_warning_container">#4A2A00</color>
+
+    <!-- Nút nổi: nền trắng ở cả sáng và tối, nên không có bản night. -->
+    <color name="st_bubble_background">#FFFFFF</color>
+    <color name="st_bubble_off">#5F6368</color>
+    <color name="st_bubble_need">#B3261E</color>
+    <color name="st_bubble_paused">#8A5100</color>
+    <color name="st_bubble_idle">#1B6E35</color>
+    <color name="st_bubble_talk">#4B53BC</color>
+    <color name="st_bubble_waiting">#AD1478</color>
+</resources>

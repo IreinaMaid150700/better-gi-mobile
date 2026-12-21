@@ -9,12 +9,13 @@ class AutoSkipSettingsTest {
         assertThat(AutoSkipSettings()).isEqualTo(AutoSkipSettings(OptionStrategy.FIRST, 0, true))
     }
 
-    @Test fun `tua only forces none`() {
-        assertThat(AutoSkipSettings(OptionStrategy.LAST).withTuaOnly(true).optionStrategy).isEqualTo(OptionStrategy.NONE)
+    @Test fun `option strategies are first last random none`() {
+        assertThat(OptionStrategy.entries.map { it.name }).containsExactly("FIRST", "LAST", "RANDOM", "NONE").inOrder()
     }
 
-    @Test fun `tua only off keeps strategy`() {
-        assertThat(AutoSkipSettings(OptionStrategy.LAST).withTuaOnly(false).optionStrategy).isEqualTo(OptionStrategy.LAST)
+    @Test fun `random strategy keeps the other settings`() {
+        assertThat(AutoSkipSettings(OptionStrategy.RANDOM, 1_000, false))
+            .isEqualTo(AutoSkipSettings().copy(optionStrategy = OptionStrategy.RANDOM, delayBeforeChooseMs = 1_000, quickSkip = false))
     }
 
     @Test fun `delay accepts both bounds`() {
