@@ -9,7 +9,7 @@
 ## Mỗi ảnh có ba file
 
 - `<tên>.png`: ảnh khung đã che UID.
-- `<tên>.meta.properties`: do app tự sinh khi bấm 📷.
+- `<tên>.meta.properties`: do app tự sinh khi bấm 📷. Ảnh lấy từ issue (`20261221-*`, issue #2) là ảnh chụp màn hình của hệ thống nên không có file này.
 - `<tên>.label.properties`: gắn tay.
 
 ## Các khóa trong file nhãn
@@ -22,6 +22,6 @@
 
 ## Trạng thái hiện tại
 
-- Talk không lựa chọn: 6 ảnh. Talk có 2 lựa chọn: 4 ảnh. Không hội thoại: 4 ảnh.
+- Talk không lựa chọn: 7 ảnh. Talk có 2 lựa chọn: 5 ảnh. Không hội thoại: 4 ảnh.
 - Chưa có ảnh chữ cam và ảnh chuyển cảnh màn đen. Các assert độ phủ tương ứng đang `@Ignore`.
 - Chưa có ảnh chấm than.
