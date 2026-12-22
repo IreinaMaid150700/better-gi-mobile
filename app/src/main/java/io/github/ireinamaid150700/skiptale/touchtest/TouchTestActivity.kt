@@ -89,7 +89,11 @@ class TouchTestActivity : ComponentActivity() {
                     lit = lit,
                     block = message,
                     mode = mode,
-                    onMode = { mode = it },
+                    onMode = {
+                        // Kết quả đang hiện là của bài cũ: đổi bài thì về trạng thái chờ, để Chạy lại không chạy bài khác với kết quả đang xem.
+                        if (it != mode) TouchTestSession.dismissResult()
+                        mode = it
+                    },
                     onLanes = { lanes = it },
                     onStopButton = { stopButton = it },
                     onStart = ::startTest,

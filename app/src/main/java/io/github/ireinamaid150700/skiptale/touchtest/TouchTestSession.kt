@@ -49,7 +49,7 @@ enum class TouchTestMode(val parts: List<TouchTestPart>) {
 /**
  * Lần chạy duy nhất của màn Thử chạm trong tiến trình. Sống ngoài activity để activity bị tạo lại vẫn biết có lần chạy
  * đang dở và báo Không hợp lệ. Ẩn nút nổi khi bắt đầu; hiện lại khi kết thúc, dù kết thúc kiểu nào.
- * [start], [stop] và [onTouch] gọi trên main thread.
+ * [start], [stop], [dismissResult] và [onTouch] gọi trên main thread.
  */
 object TouchTestSession {
 
@@ -121,6 +121,11 @@ object TouchTestSession {
         AppLog.i("touch test start mode=$mode autoskip=$autoSkipState lanes=${lanes.size}")
         _state.value = TouchTestState.Starting(android.os.SystemClock.uptimeMillis() + LEAD_MS)
         created.start(LEAD_MS)
+    }
+
+    /** Đang xem kết quả thì đóng kết quả, về trạng thái chờ (khi đổi bài sẽ chạy); trạng thái khác thì không làm gì. */
+    fun dismissResult() {
+        if (_state.value is TouchTestState.Finished) _state.value = TouchTestState.Idle
     }
 
     /**
