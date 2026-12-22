@@ -48,7 +48,7 @@ class SystemCancelLogTest {
         val r = TouchTestScorer.score(full.toInput())
         assertThat(r.cancelEventsByMinute).hasSize(10)
         assertThat(r.cancelEventsByMinute.map { it.minute }).containsExactlyElementsIn(1..10).inOrder()
-        assertThat(r.cancelEventsByMinute.sumOf { it.count }).isEqualTo(158)
+        assertThat(r.cancelEventsByMinute.map { it.count }).containsExactly(14, 16, 17, 15, 20, 12, 18, 12, 17, 17).inOrder()
         val elapsedMinutes = (full.header.getValue("part.end.nanos.RANDOM").toLong() - full.header.getValue("part.start.nanos.RANDOM").toLong()) /
             (60_000.0 * NS_PER_MS)
         assertThat(r.cancelEventsPerMinute).isWithin(1e-9).of(158 / elapsedMinutes)
@@ -74,7 +74,7 @@ class SystemCancelLogTest {
         assertThat(cancelEvents(interrupted)).isEqualTo(18)
         assertThat(r.systemCanceledEvents).isEqualTo(18)
         assertThat(r.criteria.single { it.code == CriterionCode.RANDOM_NO_CANCEL_EVENTS }.measured).isEqualTo(18.0)
-        assertThat(r.cancelEventsByMinute.sumOf { it.count }).isEqualTo(18)
+        assertThat(r.cancelEventsByMinute.map { it.count }).containsExactly(14, 4).inOrder()
     }
 
     @Test fun `csv reader splits quoted cells and doubled quotes`() {
