@@ -92,7 +92,11 @@ class TouchTestResultShotsTest : UiTestBase() {
         )
     }
 
-    /** Chấm lại log thật 20:24 (OPPO, ColorOS) ở `core/src/test/resources`: Không đạt, 158 lần hệ thống giành chạm. */
+    /**
+     * Chấm lại log thật 20:24 (OPPO, ColorOS) ở `core/src/test/resources`: Không đạt, 158 lần hệ thống giành chạm.
+     * Bộ đọc bên dưới (cùng [parse]) là bản chép rút gọn của `CsvLog` trong test của core, chỉ đọc đủ cho CSV giai đoạn 1
+     * (không đọc dòng `rule`), vì test của app không dùng được test của core mà không sửa build.
+     */
     private fun realReport(): TouchTestReport {
         val file = File("../core/src/test/resources/touchtest/touch-test-20261222-202421.csv.gz")
         val rows = parse(GZIPInputStream(file.inputStream()).use { it.readBytes().toString(Charsets.UTF_8) })
@@ -187,6 +191,13 @@ class TouchTestResultShotsTest : UiTestBase() {
         assertThat(real.verdict).isEqualTo(Verdict.FAILED)
         assertThat(real.systemCancelsWithoutUnavoidable).isEqualTo(158)
         assertThat(File("build/touchtest-shots/result-real-20-24-fail-light.png").exists()).isTrue()
+    }
+
+    /** Màn cao 1400 dp để thấy cả danh sách: nhóm quyết định, tiêu đề tham khảo, các dòng INFO và hai dòng tỉ lệ hủy. */
+    @Test @Config(qualifiers = "w792dp-h1400dp-port-480dpi") fun `full result lists are shot on a tall screen`() {
+        shootAll("result-pass-explained-cancel-full", gameReport(cancelAtMs = 610, unavoidableAtMs = 600))
+        shootAll("result-game-fail-full", gameReport(cancelAtMs = 660, unavoidableAtMs = 600))
+        assertThat(File("build/touchtest-shots/result-game-fail-full-light.png").exists()).isTrue()
     }
 
     @Test fun `the red line sits above the verdict title when both show`() {
