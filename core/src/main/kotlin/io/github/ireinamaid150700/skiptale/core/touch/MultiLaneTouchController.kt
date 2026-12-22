@@ -11,8 +11,22 @@ package io.github.ireinamaid150700.skiptale.core.touch
  *   Các lô đến trong lúc chờ được xếp hàng, mỗi lô vẫn là một cử chỉ, đúng thứ tự.
  *
  * Android chỉ có 10 mã ngón cho một lượt chạm liên tục (xem [MAX_NEW_PRESSES_PER_RUN]). Bộ điều khiển đếm số lần
- * nhấn mới của lượt hiện tại, đếm lại từ đầu khi không còn ngón nào giữ qua một cử chỉ hoặc khi đặt lại. Lần nhấn
- * mới nào làm lượt vượt trần thì cử chỉ của lô đó là cử chỉ ngắt lượt ([planRunBreak]): không bỏ lần nhấn nào.
+ * nhấn mới của lượt hiện tại, đếm lại từ đầu khi không còn ngón nào giữ qua một cử chỉ hoặc khi đặt lại.
+ *
+ * Các luật né cử chỉ hệ thống của ColorOS (issue 15, tham số ở [TouchRules]). Mỗi lô biết làn nào là nốt ngắn
+ * ([PressKind.SHORT]); nốt giữ không bao giờ bị nhả sớm.
+ * - Ngắt lượt chủ động: lô chỉ nhả mà sau đó còn đúng một ngón, ngón đó là nốt giữ, và lượt đã có từ
+ *   [TouchRules.proactiveBreakPresses] lần nhấn mới, thì cử chỉ của lô là cử chỉ ngắt lượt ([planRunBreak]) cho nốt giữ.
+ * - Luật 300 ms: sau cử chỉ, không được có từ 3 ngón đang giữ mà đặt xuống chưa tới [TouchRules.thirdFingerWindowMs]
+ *   (ngón nhấn lại khi ngắt lượt tính là vừa đặt xuống). Lô nhấn mới làm vi phạm thì cử chỉ của lô nhả sớm các nốt ngắn
+ *   đã giữ ít nhất [TouchRules.minShortHoldMs], cũ nhất trước, tới khi hết vi phạm ([ControllerEvent.EarlyRelease]).
+ *   Còn vi phạm thì vẫn nhấn đủ và báo [ControllerEvent.Unavoidable].
+ * - Chạm trần: lô có lần nhấn mới làm lượt vượt trần mà sau lô vẫn còn từ 2 nốt giữ thì bỏ các lần nhấn vượt trần
+ *   ([ControllerEvent.Dropped]), phần còn lại của lô gửi như thường. Còn không thì cử chỉ của lô nhả mọi nốt ngắn đang
+ *   giữ, ngắt lượt nốt giữ còn lại (nếu có) và nhấn các làn mới. Nốt ngắn nào chưa giữ đủ [TouchRules.minShortHoldMs]
+ *   thì lô đợi tới khi đủ ([ControllerEvent.Delayed], qua [timer]); các lô đến sau xếp hàng sau nó.
+ *
+ * Lần nhả theo lịch của làn đã nhả sớm hoặc bị bỏ lần nhấn thì bỏ qua, như mọi lần nhả làn không giữ.
  *
  * Khi một cử chỉ bị hủy hoặc bị từ chối, coi như mọi làn đã nhả: đặt lại trạng thái và báo [ControllerEvent.Reset].
  * Các cử chỉ gửi trước lần đặt lại mà bị hủy sau đó không đặt lại lần nữa.
@@ -50,6 +64,15 @@ class MultiLaneTouchController(
 
     /** Số lần nhấn mới của lượt chạm hiện tại, tính tới cử chỉ cuối cùng đã gửi (xem [MAX_NEW_PRESSES_PER_RUN]). */
     private var pressesInRun = 0
+
+    /** Lúc ngón của mỗi làn đang giữ đặt xuống, kể cả lần nhấn lại khi ngắt lượt (đồng hồ [clockNanos]). */
+    private val downAt = LongArray(this.lanes.size)
+
+    /** Kiểu nốt của mỗi làn đang giữ. */
+    private val kinds = Array(this.lanes.size) { PressKind.HOLD }
+
+    /** Lô đầu hàng đang đợi nốt ngắn giữ đủ thời gian tối thiểu (xem [ControllerEvent.Delayed]). */
+    private var waiting = false
 
     private var epoch = 0
     private var nextId = 1L
@@ -115,31 +138,129 @@ class MultiLaneTouchController(
         listener(ControllerEvent.Reset(clockNanos(), causeId, lost))
     }
 
-    /** Gửi các lô đang chờ theo thứ tự, dừng khi lô kế tiếp là cử chỉ thường mà còn cử chỉ của lượt này đang bay. */
+    /**
+     * Gửi các lô đang chờ theo thứ tự. Dừng khi lô đầu hàng đang đợi nốt ngắn, hoặc khi lô kế tiếp là cử chỉ thường mà
+     * còn cử chỉ của lượt này đang bay.
+     */
     private fun pump() {
-        while (queue.isNotEmpty()) {
+        while (queue.isNotEmpty() && !waiting) {
             val batch = queue.first()
-            val target = (sent - batch.released) + batch.pressed
-            if (target == sent) {
+            if ((sent - batch.released) + batch.pressed == sent) {
                 queue.removeFirst()
                 continue
             }
             if (sent.isEmpty() && inFlight.values.any { it == epoch }) return
+            if (!process(batch)) return
             queue.removeFirst()
-            val newPresses = (target - sent).size
-            // Không còn ngón nào giữ qua cử chỉ này: Android xóa bảng mã ngón khi ngón cuối nhả, trước các lần nhấn
-            // mới cùng mốc, nên chỉ các lần nhấn mới của cử chỉ này được tính.
-            val kept = sent.intersect(target)
-            when {
-                kept.isEmpty() -> send(planGesture(lanes, sent, target), newPresses)
-                pressesInRun + newPresses > MAX_NEW_PRESSES_PER_RUN ->
-                    send(planRunBreak(lanes, sent, target), target.size)
-                else -> send(planGesture(lanes, sent, target), pressesInRun + newPresses)
-            }
         }
     }
 
-    private fun send(plan: GesturePlan, pressesAfter: Int) {
+    /**
+     * Áp các luật lên lô đầu hàng [batch] (có đổi gì đó) rồi gửi cử chỉ của nó, hoặc không gửi gì nếu mọi lần nhấn bị bỏ
+     * mà không còn gì đổi. Trả `false` khi lô phải đợi; khi đó [waiting] đã bật và [timer] sẽ gọi lại [pump].
+     */
+    private fun process(batch: Batch): Boolean {
+        val now = clockNanos()
+        var target = (sent - batch.released) + batch.pressed
+        var pressed = target - sent
+        if (pressed.isEmpty()) {
+            sendReleases(target)
+            return true
+        }
+        val kept = sent.intersect(target)
+        if (kept.isNotEmpty() && pressesInRun + pressed.size > MAX_NEW_PRESSES_PER_RUN) {
+            val holds = kept.filterTo(sortedSetOf()) { kinds[it] == PressKind.HOLD }
+            if (holds.size < 2) return breakAtCap(kept, holds, pressed, batch.short, now)
+            val allowed = pressed.sorted().take(MAX_NEW_PRESSES_PER_RUN - pressesInRun).toSet()
+            listener(ControllerEvent.Dropped(now, pressed - allowed, holds))
+            pressed = allowed
+            target = kept + pressed
+            if (target == sent) return true
+            if (pressed.isEmpty()) {
+                sendReleases(target)
+                return true
+            }
+        }
+        target = avoidThirdFinger(target, fresh = pressed, now)
+        // Không còn ngón nào giữ qua cử chỉ này: Android xóa bảng mã ngón khi ngón cuối nhả, trước các lần nhấn mới
+        // cùng mốc, nên chỉ các lần nhấn mới của cử chỉ này được tính.
+        val presses = if (sent.intersect(target).isEmpty()) pressed.size else pressesInRun + pressed.size
+        send(planGesture(lanes, sent, target), presses, fresh = pressed, short = batch.short)
+        return true
+    }
+
+    /** Lô chỉ nhả, đưa các làn sang [target]: ngắt lượt chủ động khi chỉ còn một nốt giữ, nếu không thì cử chỉ thường. */
+    private fun sendReleases(target: Set<Int>) {
+        val last = target.singleOrNull()
+        if (last != null && kinds[last] == PressKind.HOLD && pressesInRun >= rules.proactiveBreakPresses) {
+            send(planRunBreak(lanes, sent, target), target.size, fresh = target, short = emptySet())
+        } else {
+            send(planGesture(lanes, sent, target), if (target.isEmpty()) 0 else pressesInRun, fresh = emptySet(), short = emptySet())
+        }
+    }
+
+    /**
+     * Lô nhấn [pressed] làm lượt vượt trần, sau lô còn [kept] trong đó [holds] (tối đa 1) là nốt giữ: một cử chỉ nhả mọi
+     * nốt ngắn của [kept], ngắt lượt nốt giữ (nếu có) và nhấn [pressed]. Nốt ngắn chưa giữ đủ thì đợi và trả `false`.
+     */
+    private fun breakAtCap(kept: Set<Int>, holds: Set<Int>, pressed: Set<Int>, short: Set<Int>, now: Long): Boolean {
+        val shorts = kept - holds
+        val minNanos = rules.minShortHoldMs * NANOS_PER_MS
+        val lacking = shorts.associateWith { minNanos - (now - downAt[it]) }.filterValues { it > 0 }
+        if (lacking.isNotEmpty()) {
+            val wait = lacking.values.max()
+            listener(ControllerEvent.Delayed(now, ceilMs(wait), lacking.mapValues { ceilMs(it.value) }))
+            waiting = true
+            timer.schedule(wait) {
+                waiting = false
+                pump()
+            }
+            return false
+        }
+        if (shorts.isNotEmpty()) listener(ControllerEvent.EarlyRelease(now, shorts.associateWith { (now - downAt[it]) / NANOS_PER_MS }))
+        val target = holds + pressed
+        if (holds.isEmpty()) {
+            avoidThirdFinger(target, fresh = pressed, now)
+            send(planGesture(lanes, sent, target), pressed.size, fresh = pressed, short = short)
+        } else {
+            avoidThirdFinger(target, fresh = target, now)
+            send(planRunBreak(lanes, sent, target), target.size, fresh = target, short = short)
+        }
+        return true
+    }
+
+    /**
+     * Luật 300 ms cho cử chỉ đưa các làn sang [target], trong đó [fresh] đặt xuống ở chính cử chỉ này. Nhả sớm các nốt
+     * ngắn đã giữ đủ, cũ nhất trước, tới khi hết vi phạm; còn vi phạm thì báo [ControllerEvent.Unavoidable]. Trả
+     * [target] trừ các làn nhả sớm.
+     */
+    private fun avoidThirdFinger(target: Set<Int>, fresh: Set<Int>, now: Long): Set<Int> {
+        val windowNanos = rules.thirdFingerWindowMs * NANOS_PER_MS
+        val minNanos = rules.minShortHoldMs * NANOS_PER_MS
+        fun age(lane: Int) = if (lane in fresh) 0L else now - downAt[lane]
+        val inWindow = target.filterTo(HashSet()) { age(it) < windowNanos }
+        if (inWindow.size < THIRD_FINGER) return target
+        val early = LinkedHashMap<Int, Long>()
+        val oldestFirst = (inWindow - fresh).filter { kinds[it] == PressKind.SHORT }.sortedByDescending { age(it) }
+        for (lane in oldestFirst) {
+            if (inWindow.size < THIRD_FINGER || age(lane) < minNanos) break
+            early[lane] = age(lane) / NANOS_PER_MS
+            inWindow -= lane
+        }
+        if (early.isNotEmpty()) listener(ControllerEvent.EarlyRelease(now, early))
+        if (inWindow.size >= THIRD_FINGER) {
+            val lacking = (inWindow - fresh).filter { kinds[it] == PressKind.SHORT && age(it) < minNanos }
+                .associateWith { ceilMs(minNanos - age(it)) }
+            listener(ControllerEvent.Unavoidable(now, fresh, inWindow.size, lacking))
+        }
+        return target - early.keys
+    }
+
+    /**
+     * Gửi [plan]. [fresh] là các làn đặt xuống ở cử chỉ này (kể cả làn nhấn lại khi ngắt lượt); làn nào trong đó chưa giữ
+     * trước cử chỉ thì là nốt ngắn khi thuộc [short], còn lại là nốt giữ.
+     */
+    private fun send(plan: GesturePlan, pressesAfter: Int, fresh: Set<Int>, short: Set<Int>) {
         val id = nextId++
         val before = sent
         val at = clockNanos()
@@ -151,6 +272,10 @@ class MultiLaneTouchController(
         }
         listener(ControllerEvent.Sent(at, id, plan, before, accepted, pressesAfter))
         if (accepted) {
+            for (lane in fresh) {
+                if (lane !in before) kinds[lane] = if (lane in short) PressKind.SHORT else PressKind.HOLD
+                downAt[lane] = at
+            }
             sent = plan.heldAfter
             pressesInRun = pressesAfter
             inFlight[id] = epoch
@@ -165,6 +290,15 @@ class MultiLaneTouchController(
     }
 
     private class Batch(val pressed: Set<Int>, val released: Set<Int>, val short: Set<Int>)
+
+    private companion object {
+        const val NANOS_PER_MS = 1_000_000L
+
+        /** Số ngón đặt xuống trong cửa sổ của luật 300 ms thì tính là vi phạm. */
+        const val THIRD_FINGER = 3
+
+        fun ceilMs(nanos: Long) = (nanos + NANOS_PER_MS - 1) / NANOS_PER_MS
+    }
 }
 
 /** Thời lượng mỗi nét, ms. */
@@ -174,8 +308,8 @@ const val STROKE_DURATION_MS = 1L
 const val NEW_STROKE_START_IN_CONTINUATION_MS = 1L
 
 /**
- * Cử chỉ ngắt lượt chạm, đưa các làn từ [held] (không rỗng) sang [target] khi lượt hiện tại đã đủ
- * [MAX_NEW_PRESSES_PER_RUN] lần nhấn mới (issue 8, điều chỉnh 2026-12-22):
+ * Cử chỉ ngắt lượt chạm, đưa các làn từ [held] (không rỗng) sang [target]. Dùng khi chạm trần
+ * [MAX_NEW_PRESSES_PER_RUN] với một nốt giữ, và khi ngắt lượt chủ động (xem [MultiLaneTouchController]; issue 8, issue 15):
  * - mọi làn đang giữ: nối nét, bắt đầu 0 ms, dài 1 ms, không tiếp nữa, tức nhả ở mốc 1 ms;
  * - mọi làn của [target], kể cả làn giữ tiếp: nét mới, bắt đầu 1 ms, dài 1 ms, còn tiếp, tức nhấn ở mốc 1 ms.
  *

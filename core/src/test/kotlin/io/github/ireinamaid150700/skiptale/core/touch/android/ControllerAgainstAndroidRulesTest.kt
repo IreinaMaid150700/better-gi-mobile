@@ -10,9 +10,13 @@ import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
 import io.github.ireinamaid150700.skiptale.core.touch.MAX_LANES
 import io.github.ireinamaid150700.skiptale.core.touch.MAX_NEW_PRESSES_PER_RUN
 import io.github.ireinamaid150700.skiptale.core.touch.MultiLaneTouchController
+import io.github.ireinamaid150700.skiptale.core.touch.PressKind
+import io.github.ireinamaid150700.skiptale.core.touch.TouchRules
 import io.github.ireinamaid150700.skiptale.core.touch.batchChanges
+import io.github.ireinamaid150700.skiptale.core.touchtest.GAME_DEFAULT_SEED
 import io.github.ireinamaid150700.skiptale.core.touchtest.RANDOM_DEFAULT_SEED
 import io.github.ireinamaid150700.skiptale.core.touchtest.RANDOM_DURATION_MS
+import io.github.ireinamaid150700.skiptale.core.touchtest.generateGameChanges
 import io.github.ireinamaid150700.skiptale.core.touchtest.generateRandomScenario
 import org.junit.Test
 import kotlin.random.Random
@@ -227,8 +231,11 @@ class ControllerAgainstAndroidRulesTest {
 
     /**
      * Chạy [changes] qua bộ điều khiển và bộ giả, rồi kiểm: không lỗi, mã ngón không trùng và không tới 10, trần số
-     * lần nhấn mỗi lượt, trạng thái sau từng lô khớp kịch bản, lô gửi đúng hạn, thứ tự nhấn/nhả từng làn khớp kịch bản
-     * (trừ cặp UP+DOWN cùng thời điểm của cử chỉ ngắt lượt).
+     * lần nhấn mỗi lượt, trạng thái sau từng lô khớp kịch bản trừ đúng các làn mà luật né đã báo (bỏ lần nhấn, nhả sớm),
+     * lô gửi đúng hạn (cộng thời gian đợi đã báo), thứ tự nhấn/nhả từng làn khớp kịch bản (trừ nốt bị bỏ và cặp UP+DOWN
+     * cùng thời điểm của cử chỉ ngắt lượt), và trên màn không có lúc nào 3 ngón cùng đặt xuống chưa tới
+     * [TouchRules.thirdFingerWindowMs] mà bộ điều khiển không báo [ControllerEvent.Unavoidable]. Trả bộ dàn dựng để
+     * test kiểm thêm.
      */
     private fun runChanges(
         changes: List<LaneChange>,
@@ -236,14 +243,14 @@ class ControllerAgainstAndroidRulesTest {
         injectLatencyMs: Long,
         resultLatencyMs: Long,
         requireRunBreak: Boolean,
-    ) {
+    ): Rig {
         val batches: List<ChangeBatch> = batchChanges(changes)
         val rig = Rig(lanes, injectLatencyMs, resultLatencyMs)
         val base = 100L
 
         // Bộ điều khiển có thể hoãn lô khi còn cử chỉ chưa báo kết quả, nên `held` ngay sau apply không phải mốc kiểm;
         // trạng thái từng lô được kiểm qua màn hình ở cuối hàm, sau mỗi cử chỉ hoàn thành.
-        for (b in batches) rig.at(base + b.atMs) { rig.controller.apply(b.pressed, b.released) }
+        for (b in batches) rig.at(base + b.atMs) { rig.controller.apply(b) }
         rig.runTo(base + batches.last().atMs + 5_000)
 
         assertNoFailures(rig)
@@ -265,29 +272,62 @@ class ControllerAgainstAndroidRulesTest {
         assertThat(rig.fake.outcomes.map { it.id }.distinct().size).isEqualTo(rig.fake.outcomes.size)
         assertThat(rig.fake.outcomes.size).isEqualTo(rig.fake.dispatches.count { it.accepted })
 
-        // Mỗi lô ra đúng một cử chỉ. Với từng lô:
-        //  - tập ngón trên màn ngay khi cử chỉ hoàn tất (ảnh chụp, ghép theo số thứ tự) bằng tập làn giữ theo
-        //    KỊCH BẢN sau lô đó, và bằng heldAfter của cử chỉ;
-        //  - cử chỉ được gửi muộn nhất sau giờ của lô một khoảng trễ tiêm + trễ báo kết quả + SEND_SLACK_MS.
-        assertWithMessage("số cử chỉ so với số lô").that(rig.fake.dispatches.size).isEqualTo(batches.size)
-        val scriptHeld = HashSet<Int>()
-        val deadlineMs = injectLatencyMs + resultLatencyMs + SEND_SLACK_MS
-        for ((k, b) in batches.withIndex()) {
-            scriptHeld.addAll(b.pressed)
-            scriptHeld.removeAll(b.released)
-            val expected = scriptHeld.toList().sorted()
-            val d = rig.fake.dispatches[k]
+        // Mỗi cử chỉ: tập ngón trên màn ngay khi cử chỉ hoàn tất (ảnh chụp, ghép theo số thứ tự) bằng heldAfter của nó.
+        for (d in rig.fake.dispatches) {
             val c = rig.sim.completions.single { it.sequence == d.sequence }
-            val where = "$label lô $k t=${b.atMs}"
-            assertWithCtx(rig, "$where màn hình theo kịch bản", c.touchedPoints.map { laneAt(it) }.sorted(), expected)
-            assertWithCtx(rig, "$where heldAfter theo kịch bản", d.plan.heldAfter.toList().sorted(), expected)
-            assertWithMessage("$where gửi lúc ${d.timeMs - base} ms, hạn $deadlineMs ms sau giờ của lô")
-                .that(d.timeMs - (base + b.atMs)).isAtMost(deadlineMs)
+            assertWithCtx(rig, "$label cử chỉ ${d.id} màn hình", c.touchedPoints.map { laneAt(it) }.sorted(), d.plan.heldAfter.toList())
         }
         assertThat(rig.sim.completions.size).isEqualTo(rig.fake.dispatches.size)
 
-        // Thứ tự nhấn/nhả từng làn khớp kịch bản, đúng tọa độ làn. Cặp UP rồi DOWN của làn giữ tiếp tại cử chỉ ngắt
-        // lượt không có trong kịch bản: chỉ bỏ cặp mà cả hai tới và cùng thời điểm sự kiện, và số cặp phải khớp kế hoạch.
+        // Ghép từng lô với các sự kiện luật và cử chỉ của nó: bộ điều khiển xử lý xong lô này mới tới lô sau. Lô không đổi
+        // gì so với trạng thái thật (chỉ nhả làn đã nhả sớm hoặc bị bỏ) thì không có sự kiện nào. Với từng lô có xử lý:
+        //  - heldAfter bằng trạng thái thật trước lô, áp lô, trừ các làn bị bỏ và các làn nhả sớm mà bộ điều khiển báo;
+        //  - cử chỉ được gửi muộn nhất sau giờ của lô một khoảng trễ tiêm + trễ báo kết quả + SEND_SLACK_MS, cộng thời
+        //    gian đợi đã báo ([ControllerEvent.Delayed]).
+        val ruleEvents = rig.events.filter { it !is ControllerEvent.Result && it !is ControllerEvent.Reset }
+        val dispatchById = rig.fake.dispatches.associateBy { it.id }
+        val deadlineMs = injectLatencyMs + resultLatencyMs + SEND_SLACK_MS
+        val droppedNotes = IntArray(MAX_LANES)
+        val held = HashSet<Int>()
+        var next = 0
+        var sentCount = 0
+        for ((k, b) in batches.withIndex()) {
+            val target = (held - b.released) + b.pressed
+            if (target == held) continue
+            val where = "$label lô $k t=${b.atMs}"
+            var delayMs = 0L
+            var dropped = emptySet<Int>()
+            val early = HashSet<Int>()
+            var sent: ControllerEvent.Sent? = null
+            while (sent == null) {
+                assertWithMessage("$where hết sự kiện").that(next).isLessThan(ruleEvents.size)
+                when (val e = ruleEvents[next++]) {
+                    is ControllerEvent.Delayed -> delayMs += e.delayMs
+                    is ControllerEvent.Dropped -> dropped = e.lanes
+                    is ControllerEvent.EarlyRelease -> early += e.heldMs.keys
+                    is ControllerEvent.Unavoidable -> Unit
+                    is ControllerEvent.Sent -> sent = e
+                    else -> error("$where sự kiện lạ $e")
+                }
+                if (sent == null && dropped.isNotEmpty() && target - dropped == held) break
+            }
+            dropped.forEach { droppedNotes[it]++ }
+            if (sent == null) continue
+            sentCount++
+            val expected = (target - dropped - early).sorted()
+            assertWithCtx(rig, "$where heldAfter", sent.plan.heldAfter.toList(), expected)
+            val d = requireNotNull(dispatchById[sent.id])
+            assertWithMessage("$where gửi lúc ${d.timeMs - base} ms, hạn $deadlineMs ms + đợi $delayMs ms sau giờ của lô")
+                .that(d.timeMs - (base + b.atMs)).isAtMost(deadlineMs + delayMs)
+            held.clear()
+            held += expected
+        }
+        assertWithMessage("$label sự kiện chưa ghép với lô nào").that(ruleEvents.drop(next)).isEmpty()
+        assertWithMessage("số cử chỉ so với số lô có gửi").that(rig.fake.dispatches.size).isEqualTo(sentCount)
+
+        // Thứ tự nhấn/nhả từng làn khớp kịch bản (trừ nốt bị bỏ), đúng tọa độ làn. Cặp UP rồi DOWN của làn giữ tiếp tại
+        // cử chỉ ngắt lượt không có trong kịch bản: chỉ bỏ cặp mà cả hai tới và cùng thời điểm sự kiện, và số cặp phải
+        // khớp kế hoạch. Nhả sớm không đổi thứ tự của làn.
         var pairs = 0
         val onScreen = rig.sim.screen.transitions.groupBy { laneAt(Math.round(it.x) to Math.round(it.y)) }
             .mapValues { (_, list) ->
@@ -306,13 +346,33 @@ class ControllerAgainstAndroidRulesTest {
                 }
                 kept
             }
-        val scripted = changes.groupBy { it.lane }.mapValues { (_, v) -> v.map { it.down } }
+        val scripted = changes.groupBy { it.lane }
+            .mapValues { (lane, v) -> v.map { it.down }.drop(2 * droppedNotes[lane]) }
+            .filterValues { it.isNotEmpty() }
         assertThat(onScreen).isEqualTo(scripted)
         val plannedPairs = rig.fake.dispatches.filter { it.plan.breaksRun }.sumOf { d ->
             val released = d.plan.strokes.filter { !it.willContinue }.map { it.lane }.toSet()
             d.plan.strokes.filter { it.willContinue && !it.continuesPrevious && it.lane in released }.size
         }
         assertWithMessage("$label số cặp UP+DOWN").that(pairs).isEqualTo(plannedPairs)
+
+        // Luật 300 ms trên màn: mỗi lần có DOWN mà từ 3 ngón đang chạm đặt xuống chưa tới cửa sổ (ngón nhấn lại khi
+        // ngắt lượt tính là vừa đặt xuống) phải rơi vào một cử chỉ mà bộ điều khiển báo không né được.
+        val windowMs = TouchRules().thirdFingerWindowMs
+        val downAt = HashMap<Int, Long>()
+        val violations = ArrayList<Long>()
+        for (t in rig.sim.screen.transitions) {
+            if (!t.down) {
+                downAt.remove(t.pointerId)
+                continue
+            }
+            downAt[t.pointerId] = t.timeMs
+            if (downAt.values.count { t.timeMs - it < windowMs } >= 3) violations += t.timeMs
+        }
+        val unavoidableAtMs = rig.events.filterIsInstance<ControllerEvent.Unavoidable>().map { it.atNanos / 1_000_000 }
+        val unexplained = violations.filter { v -> unavoidableAtMs.none { v - it in 0..injectLatencyMs + STROKE_SLACK_MS } }
+        assertWithMessage("$label lúc có 3 ngón trong cửa sổ mà không báo").that(unexplained).isEmpty()
+        return rig
     }
 
     // ------------------------------------------------------------------ test
@@ -521,6 +581,31 @@ class ControllerAgainstAndroidRulesTest {
         )
     }
 
+    @Test
+    fun `app game scenario with the default seed keeps to the Android rules and the ColorOS avoidance rules`() {
+        val changes = generateGameChanges(GAME_DEFAULT_SEED)
+        assertThat(changes.any { it.kind == PressKind.SHORT }).isTrue()
+        val rig = runChanges(
+            changes, "bài 3 của app, seed $GAME_DEFAULT_SEED",
+            AndroidGestureSimulator.DEFAULT_LATENCY_MS, AndroidGestureSimulator.DEFAULT_LATENCY_MS,
+            requireRunBreak = true,
+        )
+        // Bài 3 có đủ các đường của luật: nhả sớm, ngắt lượt chủ động, đợi nốt ngắn lúc chạm trần.
+        assertThat(rig.events.filterIsInstance<ControllerEvent.EarlyRelease>()).isNotEmpty()
+        val proactive = rig.events.filterIsInstance<ControllerEvent.Sent>().count { s ->
+            s.plan.breaksRun && s.plan.heldAfter.size == 1 && s.heldBefore.size > 1 &&
+                s.plan.strokes.none { !it.continuesPrevious && it.lane !in s.heldBefore }
+        }
+        assertThat(proactive).isAtLeast(1)
+    }
+
+    @Test
+    fun `app game scenarios with other seeds and latencies keep to the rules`() {
+        for ((seed, latency) in listOf(7L to 5L, 123L to 10L)) {
+            runChanges(generateGameChanges(seed), "bài 3 của app, seed $seed, trễ $latency ms", latency, latency * 2, requireRunBreak = true)
+        }
+    }
+
     private companion object {
         // Ràng buộc của bài 2, dùng chung giữa bộ sinh và phần kiểm.
         const val MIN_CHANGES = 3_000
@@ -537,5 +622,8 @@ class ControllerAgainstAndroidRulesTest {
 
         /** Dung sai (ms) giữa lúc bộ điều khiển gửi lô và hạn trễ tiêm + trễ báo kết quả. */
         const val SEND_SLACK_MS = 2L
+
+        /** Độ lệch (ms) giữa lúc gửi cử chỉ cộng trễ tiêm và lúc sự kiện tới màn: nét mới bắt đầu ở 1 ms. */
+        const val STROKE_SLACK_MS = 2L
     }
 }
