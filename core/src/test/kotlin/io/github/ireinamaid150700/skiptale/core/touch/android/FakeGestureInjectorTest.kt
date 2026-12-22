@@ -5,6 +5,7 @@ import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.GesturePlan
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
 import io.github.ireinamaid150700.skiptale.core.touch.StrokePlan
+import io.github.ireinamaid150700.skiptale.core.touch.planRunBreak
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -224,7 +225,7 @@ class FakeGestureInjectorTest {
     }
 
     @Test
-    fun `twelfth finger makes InputDispatcher drop events because of duplicate id 10`() {
+    fun `two held fingers with the same pointer id 10 make InputDispatcher drop events`() {
         // 12 nét hợp lệ với Builder (≤ 20). MEI14:506-516: ngón 11 và 12 đều nhận id 10.
         // IDP14:219-221: sự kiện có hai id trùng nhau bị từ chối khi tiêm.
         send(1, *Array(12) { newStroke(it, 0, 30, false) })
@@ -343,12 +344,65 @@ class FakeGestureInjectorTest {
     }
 
     @Test
-    fun `continuing a stroke that is not willContinue is a build error`() {
+    fun `continuing a lane whose last stroke did not continue is a build error`() {
         send(1, newStroke(0, 0, 10, false))
         run(50)
-        // GD14:370-373: chỉ nét willContinue mới nối được.
+        // Nét nhả bị gỡ khỏi `last` (như bộ chuyển của app), nên không còn gì để nối. Bản thân quy tắc
+        // "chỉ nét willContinue mới nối được" (GD14:370-373) được kiểm ở test ràng buộc bên dưới.
         assertThat(send(2, contStroke(0, 0, 1, false))).isFalse()
-        assertThat(fake.dispatches.last().buildError).contains("willContinue")
+        assertThat(fake.dispatches.last().buildError).contains("chưa có nét trước")
+    }
+
+    @Test
+    fun `run break gesture releases then re-presses held lanes at the same event time and ids restart from 0`() {
+        val lanePoints = List(6) { pt(it) }
+        // Lượt đã dùng mã 0..9: làn 0 giữ suốt, làn 1 nhấn nhả 9 lần (mã 1..9), rồi làn 2 nhấn (mã 10, hợp lệ vì đơn lẻ).
+        var id = 1L
+        assertThat(send(id++, newStroke(0, 0, 1, true))).isTrue()
+        run(20)
+        repeat(9) {
+            assertThat(send(id++, contStroke(0, 0, 1, true), newStroke(1, 1, 1, true))).isTrue()
+            run(20)
+            assertThat(send(id++, contStroke(0, 0, 1, true), contStroke(1, 0, 1, false))).isTrue()
+            run(20)
+        }
+        assertThat(send(id++, contStroke(0, 0, 1, true), newStroke(2, 1, 1, true))).isTrue()
+        run(20)
+        assertThat(screen.transitions.filter { it.down }.map { it.pointerId }).containsExactly(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10).inOrder()
+        assertThat(screen.touching.keys).containsExactly(0, 10)
+
+        // Cử chỉ ngắt lượt: giữ {0, 2}, đích {0, 2, 3}.
+        val breakId = id++
+        val receivedBefore = screen.received.size
+        assertThat(fake.dispatch(breakId, planRunBreak(lanePoints, held = setOf(0, 2), target = setOf(0, 2, 3)))).isTrue()
+        run(20)
+        assertThat(outcomeOf(breakId)).containsExactly(GestureOutcome.COMPLETED)
+        val events = screen.received.drop(receivedBefore).map { it.second }
+        // MEI14:415-461: ở mốc 1 ms tạo mọi UP trước, rồi mọi DOWN; ngón cuối nhả thì bảng id xóa (MEI14:436-438).
+        assertThat(events.map { it.action }).containsExactly(
+            SimAction.POINTER_UP, SimAction.UP, SimAction.DOWN, SimAction.POINTER_DOWN, SimAction.POINTER_DOWN,
+        ).inOrder()
+        assertThat(events.map { it.eventTime }.distinct()).hasSize(1)
+        // Làn 0 và 2: UP rồi DOWN cùng thời điểm (gián đoạn 0 ms); các ngón nhấn lại nhận mã 0, 1, 2.
+        val t = events.first().eventTime
+        val tail = screen.transitions.filter { it.timeMs == t }
+        assertThat(tail.map { it.down }).containsExactly(false, false, true, true, true).inOrder()
+        assertThat(tail.filter { it.down }.map { it.pointerId }).containsExactly(0, 1, 2).inOrder()
+        assertThat(tail.filter { it.down }.map { it.x }).containsExactly(pt(0).x, pt(2).x, pt(3).x).inOrder()
+        assertThat(screen.anomalies).isEmpty()
+        assertThat(screen.dropped).isEmpty()
+        assertThat(screen.touchedPoints).containsExactly(
+            Math.round(pt(0).x) to Math.round(pt(0).y),
+            Math.round(pt(2).x) to Math.round(pt(2).y),
+            Math.round(pt(3).x) to Math.round(pt(3).y),
+        )
+
+        // Làn 0 và 2 có hai nét trong cử chỉ ngắt lượt; nét nhả không được nhớ, nên nối tiếp sau đó vẫn được nhận.
+        assertThat(send(id++, contStroke(0, 0, 1, false), contStroke(2, 0, 1, false), contStroke(3, 0, 1, false))).isTrue()
+        run(20)
+        assertThat(fake.dispatches.last().buildError).isNull()
+        assertThat(fake.outcomes.map { it.outcome }.toSet()).containsExactly(GestureOutcome.COMPLETED)
+        assertThat(screen.touching).isEmpty()
     }
 
     // ------------------------------------------------------------------ ràng buộc của StrokeDescription / Builder

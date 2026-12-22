@@ -8,8 +8,12 @@ import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
 import io.github.ireinamaid150700.skiptale.core.touch.MAX_LANES
+import io.github.ireinamaid150700.skiptale.core.touch.MAX_NEW_PRESSES_PER_RUN
 import io.github.ireinamaid150700.skiptale.core.touch.MultiLaneTouchController
 import io.github.ireinamaid150700.skiptale.core.touch.batchChanges
+import io.github.ireinamaid150700.skiptale.core.touchtest.RANDOM_DEFAULT_SEED
+import io.github.ireinamaid150700.skiptale.core.touchtest.RANDOM_DURATION_MS
+import io.github.ireinamaid150700.skiptale.core.touchtest.generateRandomScenario
 import org.junit.Test
 import kotlin.random.Random
 
@@ -216,7 +220,24 @@ class ControllerAgainstAndroidRulesTest {
         val label = "seed $seed, trễ $injectLatencyMs/$resultLatencyMs ms"
         val changes = generate(seed, durationMs)
         assertGeneratorConstraints(changes, label)
+        runChanges(changes, label, injectLatencyMs, resultLatencyMs, requireRunBreak = false)
+    }
 
+    /** Số cử chỉ ngắt lượt và `newPressesInRun` lớn nhất của một lần chạy. */
+    private data class RunStats(val runBreaks: Int, val maxNewPresses: Int)
+
+    /**
+     * Chạy [changes] qua bộ điều khiển và bộ giả, rồi kiểm: không lỗi, mã ngón không trùng và không tới 10, trần số
+     * lần nhấn mỗi lượt, trạng thái sau từng lô khớp kịch bản, lô gửi đúng hạn, thứ tự nhấn/nhả từng làn khớp kịch bản
+     * (trừ cặp UP+DOWN cùng thời điểm của cử chỉ ngắt lượt).
+     */
+    private fun runChanges(
+        changes: List<LaneChange>,
+        label: String,
+        injectLatencyMs: Long,
+        resultLatencyMs: Long,
+        requireRunBreak: Boolean,
+    ): RunStats {
         val batches: List<ChangeBatch> = batchChanges(changes)
         val rig = Rig(lanes, injectLatencyMs, resultLatencyMs)
         val base = 100L
@@ -232,6 +253,15 @@ class ControllerAgainstAndroidRulesTest {
         assertThat(rig.sim.screen.touching).isEmpty()
         assertThat(rig.controller.held).isEmpty()
         assertThat(rig.sim.injectorHeldCount).isEqualTo(0)
+        // Không mã ngón nào tới 10 (id 10 là mã cạn của Android, MEI14:506-516) và không sự kiện nào có mã trùng.
+        val maxPointerId = rig.sim.screen.received.maxOf { (_, e) -> e.pointers.maxOf { it.id } }
+        assertWithMessage("$label mã ngón lớn nhất").that(maxPointerId).isAtMost(MAX_PRESSES_PER_RUN - 1)
+        // Trần số lần nhấn mới mỗi lượt, và đường ngắt lượt có được đi qua.
+        val sents = rig.events.filterIsInstance<ControllerEvent.Sent>()
+        val maxNew = sents.maxOf { it.newPressesInRun }
+        assertWithMessage("$label newPressesInRun lớn nhất").that(maxNew).isAtMost(MAX_NEW_PRESSES_PER_RUN)
+        val runBreaks = rig.fake.dispatches.count { it.plan.breaksRun }
+        if (requireRunBreak) assertWithMessage("$label số cử chỉ ngắt lượt").that(runBreaks).isAtLeast(1)
         // Mỗi cử chỉ báo kết quả đúng một lần.
         assertThat(rig.fake.outcomes.map { it.id }.distinct().size).isEqualTo(rig.fake.outcomes.size)
         assertThat(rig.fake.outcomes.size).isEqualTo(rig.fake.dispatches.count { it.accepted })
@@ -257,11 +287,35 @@ class ControllerAgainstAndroidRulesTest {
         }
         assertThat(rig.sim.completions.size).isEqualTo(rig.fake.dispatches.size)
 
-        // Thứ tự nhấn/nhả từng làn khớp kịch bản, đúng tọa độ làn.
+        // Thứ tự nhấn/nhả từng làn khớp kịch bản, đúng tọa độ làn. Cặp UP rồi DOWN của làn giữ tiếp tại cử chỉ ngắt
+        // lượt không có trong kịch bản: chỉ bỏ cặp mà cả hai tới và cùng thời điểm sự kiện, và số cặp phải khớp kế hoạch.
+        var pairs = 0
         val onScreen = rig.sim.screen.transitions.groupBy { laneAt(Math.round(it.x) to Math.round(it.y)) }
-            .mapValues { (_, v) -> v.map { it.down } }
+            .mapValues { (_, list) ->
+                val kept = ArrayList<Boolean>()
+                var i = 0
+                while (i < list.size) {
+                    val a = list[i]
+                    val b = list.getOrNull(i + 1)
+                    if (!a.down && b != null && b.down && b.timeMs == a.timeMs) {
+                        pairs++
+                        i += 2
+                    } else {
+                        kept += a.down
+                        i++
+                    }
+                }
+                kept
+            }
         val scripted = changes.groupBy { it.lane }.mapValues { (_, v) -> v.map { it.down } }
         assertThat(onScreen).isEqualTo(scripted)
+        val plannedPairs = rig.fake.dispatches.filter { it.plan.breaksRun }.sumOf { d ->
+            val released = d.plan.strokes.filter { !it.willContinue }.map { it.lane }.toSet()
+            d.plan.strokes.filter { it.willContinue && !it.continuesPrevious && it.lane in released }.size
+        }
+        assertWithMessage("$label số cặp UP+DOWN").that(pairs).isEqualTo(plannedPairs)
+        println("STATS $label: cử chỉ ngắt lượt=$runBreaks, newPressesInRun lớn nhất=$maxNew, cử chỉ=${rig.fake.dispatches.size}")
+        return RunStats(runBreaks, maxNew)
     }
 
     // ------------------------------------------------------------------ test
@@ -445,38 +499,29 @@ class ControllerAgainstAndroidRulesTest {
     }
 
     @Test
-    fun `unlimited scenario only fails by duplicate id 10 after a run used ten ids`() {
+    fun `unlimited scenarios produce no duplicate pointer ids and break runs`() {
         for (seed in 11L..13L) {
             val changes = generate(seed, 600_000, limitPressesPerRun = false)
             assertGeneratorConstraints(changes, "seed $seed không giới hạn", limitedRuns = false)
+            // Kịch bản cố ý vượt trần 10 lần nhấn mỗi lượt để buộc bộ điều khiển ngắt lượt.
             assertThat(maxPressesPerRun(changes)).isGreaterThan(MAX_PRESSES_PER_RUN)
-            val rig = Rig(lanes)
-            for (b in batchChanges(changes)) rig.at(100 + b.atMs) { rig.controller.apply(b.pressed, b.released) }
-            rig.runTo(100 + changes.last().atMs + 5_000)
-
-            val screen = rig.sim.screen
-            // Không cử chỉ nào bị từ chối hay hủy; bộ điều khiển không đặt lại.
-            assertNoFailures(rig)
-            // Sự kiện bị bỏ chỉ vì trùng id 10 (IDP14:219-221).
-            assertThat(screen.dropped).isNotEmpty()
-            assertThat(screen.dropped.map { it.reason }.toSet()).containsExactly("Motion event has duplicate pointer id 10")
-            // Lần trùng đầu tiên: lượt chạm đó đã nhấn ≥ 10 lần, và trước đó mọi thứ khớp (không sai chỉ số, đúng tọa độ).
-            val firstDrop = screen.dropped.first().timeMs
-            assertThat(screen.anomalies.filter { it.timeMs < firstDrop }).isEmpty()
-            var touching = 0
-            var downsInRun = 0
-            for (tr in screen.transitions.filter { it.timeMs < firstDrop }) {
-                if (tr.down) {
-                    if (touching == 0) downsInRun = 0
-                    touching++
-                    downsInRun++
-                    laneAt(Math.round(tr.x) to Math.round(tr.y)) // tọa độ phải đúng một làn
-                } else {
-                    touching--
-                }
-            }
-            assertThat(downsInRun).isAtLeast(10)
+            runChanges(
+                changes, "seed $seed không giới hạn",
+                AndroidGestureSimulator.DEFAULT_LATENCY_MS, AndroidGestureSimulator.DEFAULT_LATENCY_MS,
+                requireRunBreak = true,
+            )
         }
+    }
+
+    @Test
+    fun `app random scenario with the default seed runs 10 virtual minutes without duplicate pointer ids`() {
+        val scenario = generateRandomScenario(RANDOM_DEFAULT_SEED)
+        assertThat(scenario.changes.last().atMs).isAtLeast(RANDOM_DURATION_MS - 60_000L)
+        runChanges(
+            scenario.changes, "bài 2 của app, seed $RANDOM_DEFAULT_SEED",
+            AndroidGestureSimulator.DEFAULT_LATENCY_MS, AndroidGestureSimulator.DEFAULT_LATENCY_MS,
+            requireRunBreak = true,
+        )
     }
 
     private companion object {
@@ -486,7 +531,7 @@ class ControllerAgainstAndroidRulesTest {
         const val MIN_REPRESS_MS = 30L
         const val LONG_HOLD_MIN_MS = 5_000L
         const val LONG_HOLD_MAX_MS = 10_000L
-        const val MAX_PRESSES_PER_RUN = 10 // Android chỉ cấp 10 id con trỏ mỗi lượt chạm (MEI14:436-438, 506-516)
+        const val MAX_PRESSES_PER_RUN = MAX_NEW_PRESSES_PER_RUN // Android chỉ cấp 10 id con trỏ mỗi lượt chạm (MEI14:436-438, 506-516)
         const val DENSITY_WINDOW_MS = 1_000L
         const val DENSE_TARGET_CHANGES_PER_SECOND = 30
 
