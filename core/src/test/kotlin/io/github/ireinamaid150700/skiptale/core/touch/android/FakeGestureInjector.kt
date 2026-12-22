@@ -12,8 +12,8 @@ data class DispatchRecord(
     val plan: GesturePlan,
     val accepted: Boolean,
     val buildError: String?,
-    /** Số thứ tự của `dispatchGesture` (khớp [Completion.sequence]); 0 khi không gửi được. */
-    val sequence: Int = 0,
+    /** Số thứ tự của `dispatchGesture` (khớp [Completion.sequence]); null khi không gửi được. */
+    val sequence: Int? = null,
 )
 
 /** Kết quả đã báo về bộ điều khiển. */
@@ -61,13 +61,13 @@ class FakeGestureInjector(val sim: AndroidGestureSimulator) : GestureDispatcher 
         } catch (e: IllegalArgumentException) {
             return reject(now, id, plan, e)
         }
-        val accepted = sim.dispatchGesture(description) { success ->
+        val sequence = sim.dispatchGesture(description) { success ->
             val outcome = if (success) GestureOutcome.COMPLETED else GestureOutcome.CANCELLED
             outcomes += OutcomeRecord(sim.scheduler.nowMs, id, outcome)
             resultSink(id, outcome)
         }
-        dispatches += DispatchRecord(now, id, plan, accepted, null, if (accepted) sim.lastSequence else 0)
-        if (!accepted) return false
+        dispatches += DispatchRecord(now, id, plan, accepted = sequence != null, buildError = null, sequence = sequence)
+        if (sequence == null) return false
         for ((lane, stroke) in built) last[lane] = stroke
         return true
     }

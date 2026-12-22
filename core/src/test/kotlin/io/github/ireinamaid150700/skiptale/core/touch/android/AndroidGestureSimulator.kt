@@ -13,6 +13,7 @@ import kotlin.math.min
  *   ASC = frameworks/base/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
  *   MEI = frameworks/base/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
  *   IDP = frameworks/native/services/inputflinger/dispatcher/InputDispatcher.cpp (chỉ đọc tag 14)
+ *   IH  = frameworks/native/include/input/Input.h (chỉ đọc tag 14)
  *
  * Khác biệt giữa các bản (đã diff):
  *  - GD: 12, 14, 16 giống nhau (chỉ khác một dòng readParcelableArray).
@@ -326,7 +327,7 @@ class ScreenModel {
     }
 
     companion object {
-        /** Input.h (frameworks/native/include/input/Input.h): MAX_POINTERS = 16, MAX_POINTER_ID = 31. */
+        /** IH14:165 `MAX_POINTERS = 16` và IH14:177 `MAX_POINTER_ID 31`. */
         const val MAX_POINTERS = 16
         const val MAX_POINTER_ID = 31
     }
@@ -340,7 +341,7 @@ class ScreenModel {
  * Lúc injector báo cử chỉ [sequence] hoàn thành (MEI14:176-177), kèm các điểm đang chạm trên màn ngay lúc đó,
  * trước độ trễ báo kết quả. Cử chỉ sau (nếu có) chưa tiêm sự kiện nào vì sự kiện của nó xếp sau trong hàng đợi.
  */
-data class Completion(val timeMs: Long, val sequence: Int, val touchedPoints: List<Pair<Int, Int>>)
+data class Completion(val sequence: Int, val touchedPoints: List<Pair<Int, Int>>)
 
 /**
  * Chỗ luồng sự kiện không nhất quán với trạng thái màn. Đây là kiểm tra CHẶT HƠN Android 14: InputDispatcher
@@ -380,16 +381,12 @@ sealed interface ScreenAnomaly {
 class AndroidGestureSimulator(
     val scheduler: VirtualScheduler = VirtualScheduler(),
     val sampleTimeMs: Int = 16,
-    val injectLatencyMs: Long = 1,
-    val resultLatencyMs: Long = 1,
+    val injectLatencyMs: Long = DEFAULT_LATENCY_MS,
+    val resultLatencyMs: Long = DEFAULT_LATENCY_MS,
 ) {
     internal var nextStrokeId = 0
     val screen = ScreenModel()
     val completions = ArrayList<Completion>()
-
-    /** Số thứ tự của lần `dispatchGesture` gần nhất được nhận (AS14:1229). */
-    var lastSequence = 0
-        private set
 
     /** `false` mô phỏng dịch vụ chưa kết nối: AS14:1221-1222 trả `false`. */
     var connected = true
@@ -417,19 +414,19 @@ class AndroidGestureSimulator(
         GestureDescription.Builder().also { b -> strokes.forEach { b.addStroke(it) } }.build()
 
     /**
-     * AS14:1216-1250 (`dispatchGesture`): dựng bước, tăng số thứ tự, gọi qua dịch vụ. Trả `false` khi chưa kết nối.
+     * AS14:1216-1250 (`dispatchGesture`): dựng bước, tăng số thứ tự (AS14:1229), gọi qua dịch vụ.
+     * Trả số thứ tự của cử chỉ, hoặc `null` khi chưa kết nối (Android trả `false`).
      * [callback] được gọi một lần với `true` (onCompleted) hoặc `false` (onCancelled), sau độ trễ.
      * Ném lỗi ở khâu dựng (`Builder`, `StrokeDescription`) xảy ra trước hàm này, ở phía người gọi.
      */
-    fun dispatchGesture(gesture: GestureDescription, callback: ((Boolean) -> Unit)?): Boolean {
-        if (!connected) return false
+    fun dispatchGesture(gesture: GestureDescription, callback: ((Boolean) -> Unit)?): Int? {
+        if (!connected) return null
         val steps = gesture.toSteps(sampleTimeMs)
         val sequence = ++callbackSequence
-        lastSequence = sequence
         if (callback != null) callbacks[sequence] = callback
         // ASC14:456-481: tới injectEvents; injectEvents đặt message vào Handler (MEI14:107-115).
         scheduler.postAt(scheduler.nowMs + injectLatencyMs) { injectEventsMainThread(steps, sequence) }
-        return true
+        return sequence
     }
 
     /**
@@ -568,7 +565,7 @@ class AndroidGestureSimulator(
 
     /** MEI14:349-356 rồi AS14:1271-1300, qua binder và Handler của app. */
     private fun notifyService(sequence: Int, success: Boolean) {
-        if (success) completions += Completion(scheduler.nowMs, sequence, screen.touchedPoints)
+        if (success) completions += Completion(sequence, screen.touchedPoints)
         scheduler.postAt(scheduler.nowMs + resultLatencyMs) {
             callbacks.remove(sequence)?.invoke(success)
         }
@@ -681,5 +678,10 @@ class AndroidGestureSimulator(
             if (pointerId >= maxPointerId) return maxPointerId
         }
         return pointerId
+    }
+
+    companion object {
+        /** Độ trễ mặc định (ms) của tiêm và của báo kết quả. */
+        const val DEFAULT_LATENCY_MS = 1L
     }
 }
