@@ -71,7 +71,7 @@
     <string name="touch_test_card_body">Kiểm tra app chạm nhiều ngón qua Trợ năng có chính xác trên máy này không. Không cần mở\u00A0game.</string>
     <string name="touch_test_open">Mở Thử chạm</string>
     <string name="touch_test_intro">Bấm Bắt đầu, đặt máy xuống và không chạm vào màn hình trong khoảng 15 phút. App sẽ tự chạm vào 6 làn bên dưới.</string>
-    <string name="touch_test_intro_game">Bấm Bắt đầu, đặt máy xuống và không chạm vào màn hình trong khoảng 5 phút. App sẽ tự chạm vào 6 làn bên dưới như khi chơi game: nốt ngắn, nốt giữ và hợp âm.</string>
+    <string name="touch_test_intro_game">Bấm Bắt đầu, đặt máy xuống và không chạm vào màn hình trong khoảng 5 phút. App tự chạm 6 làn như khi chơi game.</string>
     <string name="touch_test_mode_taps_random">Bài 1 và 2</string>
     <string name="touch_test_mode_game">Bài 3 kiểu game, khoảng 5 phút</string>
     <string name="touch_test_start">Bắt đầu</string>

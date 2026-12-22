@@ -7,9 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -122,70 +123,73 @@ internal fun TouchTestScreen(
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
-                StatusText(current, mode)
-                if (current is TouchTestState.Idle || current is TouchTestState.Finished) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        for (m in TouchTestMode.entries) {
-                            FilterChip(
-                                selected = mode == m,
-                                onClick = { onMode(m) },
-                                label = { Text(stringResource(modeLabel(m))) },
-                            )
-                        }
-                    }
-                }
-                when (block) {
-                    StartBlock.ACCESSIBILITY -> InlineMessage(stringResource(R.string.touch_test_need_a11y))
-                    StartBlock.AUTOSKIP -> InlineMessage(stringResource(R.string.touch_test_autoskip_busy))
-                    null -> Unit
-                }
-            }
-            Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                val running = current is TouchTestState.Starting || current is TouchTestState.Running
-                when {
-                    running -> AppButton(
-                        stringResource(R.string.touch_test_stop),
-                        onStop,
-                        modifier = Modifier.onGloballyPositioned { c ->
-                            val loc = IntArray(2).also { view.getLocationOnScreen(it) }
-                            onStopButton(c.boundsInRoot().translate(loc[0].toFloat(), loc[1].toFloat()))
-                        },
-                        kind = ButtonKind.OUTLINED,
-                    )
-                    current is TouchTestState.Scoring -> AppButton(stringResource(R.string.touch_test_scoring), {}, loading = true)
-                    else -> {
-                        AppButton(
-                            stringResource(if (current is TouchTestState.Finished) R.string.touch_test_again else R.string.touch_test_start),
-                            onStart,
-                        )
-                        if (block == StartBlock.ACCESSIBILITY) {
-                            AppButton(stringResource(R.string.touch_test_need_a11y_action), onOpenAccessibility, kind = ButtonKind.TEXT)
-                        }
-                        AppButton(stringResource(R.string.touch_test_close), onClose, kind = ButtonKind.TEXT)
-                    }
-                }
-            }
-        }
-        val finished = current as? TouchTestState.Finished
-        if (finished != null) {
-            Surface(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(0.7f)
-                    .fillMaxHeight(0.62f)
-                    .padding(bottom = Spacing.lg),
-                shape = MaterialTheme.shapes.large,
-                tonalElevation = 3.dp,
-                shadowElevation = 3.dp,
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
+                verticalAlignment = Alignment.Top,
             ) {
-                ResultPanel(finished)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
+                    StatusText(current, mode)
+                    if (current is TouchTestState.Idle || current is TouchTestState.Finished) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            for (m in TouchTestMode.entries) {
+                                FilterChip(
+                                    selected = mode == m,
+                                    onClick = { onMode(m) },
+                                    label = { Text(stringResource(modeLabel(m))) },
+                                )
+                            }
+                        }
+                    }
+                    when (block) {
+                        StartBlock.ACCESSIBILITY -> InlineMessage(stringResource(R.string.touch_test_need_a11y))
+                        StartBlock.AUTOSKIP -> InlineMessage(stringResource(R.string.touch_test_autoskip_busy))
+                        null -> Unit
+                    }
+                }
+                Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    val running = current is TouchTestState.Starting || current is TouchTestState.Running
+                    when {
+                        running -> AppButton(
+                            stringResource(R.string.touch_test_stop),
+                            onStop,
+                            modifier = Modifier.onGloballyPositioned { c ->
+                                val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+                                onStopButton(c.boundsInRoot().translate(loc[0].toFloat(), loc[1].toFloat()))
+                            },
+                            kind = ButtonKind.OUTLINED,
+                        )
+                        current is TouchTestState.Scoring -> AppButton(stringResource(R.string.touch_test_scoring), {}, loading = true)
+                        else -> {
+                            AppButton(
+                                stringResource(if (current is TouchTestState.Finished) R.string.touch_test_again else R.string.touch_test_start),
+                                onStart,
+                            )
+                            if (block == StartBlock.ACCESSIBILITY) {
+                                AppButton(stringResource(R.string.touch_test_need_a11y_action), onOpenAccessibility, kind = ButtonKind.TEXT)
+                            }
+                            AppButton(stringResource(R.string.touch_test_close), onClose, kind = ButtonKind.TEXT)
+                        }
+                    }
+                }
+            }
+            val finished = current as? TouchTestState.Finished
+            if (finished != null) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(0.7f)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 16.dp),
+                    shape = MaterialTheme.shapes.large,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 3.dp,
+                ) {
+                    ResultPanel(finished)
+                }
             }
         }
     }
