@@ -56,7 +56,7 @@ class TouchPatternSummaryTest {
         // Nốt giữ làn 0 từ 0 đến 100; nốt chạm làn 1 ở đúng 100: nhả trước nhấn nên lúc đó chỉ 1 ngón, 2 lượt riêng.
         val a = touchPattern(listOf(NoteSpan(0, 0, 100), tap(1, 100)))
         assertThat(a.maxNewPressesInRun).isEqualTo(1)
-        // Nốt giữ làn 0 từ 0 đến 1000, nốt mới cùng làn ở 200: nốt giữ nhả ở 200 rồi nhấn lại, luôn 1 ngón → 1 lượt, 2 lần nhấn.
+        // Nốt giữ làn 0 từ 0 đến 1000, nốt mới cùng làn ở 200: nốt giữ nhả ở 200 (số ngón về 0) rồi nhấn lại → 2 lượt, mỗi lượt 1 lần nhấn.
         val b = touchPattern(listOf(NoteSpan(0, 0, 1000), tap(0, 200)))
         assertThat(b.maxNewPressesInRun).isEqualTo(1)
     }
