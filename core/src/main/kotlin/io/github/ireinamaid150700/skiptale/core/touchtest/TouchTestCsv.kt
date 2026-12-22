@@ -33,6 +33,8 @@ data class RefreshRateSample(val phase: RefreshPhase, val atNanos: Long, val hz:
  * - `taps_level,mức giữ ms,số lần nhấn cần nhận,số lần nhận đủ DOWN và UP` (một dòng mỗi mức giữ của bài 1)
  * - `criterion,mã,bài,trạng thái,đo được,ngưỡng,đơn vị`
  * - `system_canceled_events,số sự kiện hủy có cờ FLAG_CANCELED` (mọi bài; lớn hơn 0 nghĩa là hệ thống đã giành chạm)
+ * - `dodge,trạng thái,số sự kiện hủy bài 3,số không giải thích được` (luật né của Bài 3, chỉ khi Bài 3 được lên kế
+ *   hoạch; trạng thái là `PASSED`, `FAILED` hoặc `NOT_RUN`)
  * - `verdict,kết luận,lý do không hợp lệ,nanos`
  *
  * Ô có dấu phẩy, ngoặc kép hoặc xuống dòng được bọc ngoặc kép, ngoặc kép bên trong nhân đôi. Ô trống là `null`.
@@ -95,6 +97,7 @@ fun writeTouchTestCsv(
         row("criterion", it.code, it.part, it.status, it.measured?.let(::num), it.threshold?.let(::num), it.unit)
     }
     row("system_canceled_events", report.systemCanceledEvents)
+    report.dodge?.let { row("dodge", it.status, it.cancelEvents, it.unexplainedCancels) }
     row("verdict", report.verdict, report.invalidReason, report.invalidAtNanos)
 }
 

@@ -46,7 +46,9 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.Criterion
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionUnit
+import io.github.ireinamaid150700.skiptale.core.touchtest.DodgeSummary
 import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
+import io.github.ireinamaid150700.skiptale.core.touchtest.PartStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.TAP_COUNT
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
 import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
@@ -262,11 +264,35 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        report.dodge?.let { DodgeLines(it) }
         report.criteria.forEach { CriterionRow(it) }
         Text(
             stringResource(if (finished.logFile != null) R.string.touch_test_log_saved else R.string.touch_test_log_failed),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Hai dòng tóm tắt luật né của Bài 3: kết quả và số lần hủy do hệ thống. */
+@Composable
+private fun DodgeLines(dodge: DodgeSummary) {
+    val style = MaterialTheme.typography.bodyMedium
+    val verdict = when (dodge.status) {
+        PartStatus.PASSED -> R.string.touch_test_dodge_passed
+        PartStatus.FAILED -> R.string.touch_test_dodge_failed
+        PartStatus.NOT_RUN -> R.string.touch_test_dodge_not_run
+    }
+    Text(stringResource(verdict), style = style, fontWeight = FontWeight.SemiBold)
+    if (dodge.status == PartStatus.NOT_RUN) return
+    when {
+        dodge.cancelEvents == 0 -> Text(stringResource(R.string.touch_test_dodge_cancels_none), style = style)
+        dodge.unexplainedCancels == 0 ->
+            Text(stringResource(R.string.touch_test_dodge_cancels_explained, dodge.cancelEvents), style = style)
+        else -> Text(
+            stringResource(R.string.touch_test_dodge_cancels_unexplained, dodge.cancelEvents, dodge.unexplainedCancels),
+            style = style,
+            color = MaterialTheme.colorScheme.error,
         )
     }
 }
@@ -341,6 +367,9 @@ internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.ANOMALY_EXTRA_POINTERS -> R.string.crit_extra_pointers
     CriterionCode.ANOMALY_UNEXPECTED_DOWN -> R.string.crit_unexpected_down
     CriterionCode.RANDOM_DROPPED -> R.string.crit_random_dropped
+    CriterionCode.GAME_UNEXPLAINED_CANCELS -> R.string.crit_game_unexplained_cancels
+    CriterionCode.GAME_REJECTED_GESTURES -> R.string.crit_game_rejected
+    CriterionCode.GAME_MAX_POINTER_ID -> R.string.crit_game_max_pointer_id
     CriterionCode.GAME_NO_CANCELLED_GESTURES -> R.string.crit_game_cancelled
     CriterionCode.GAME_NO_CANCEL_EVENTS -> R.string.crit_game_cancel_events
     CriterionCode.GAME_ORDER_MATCHES -> R.string.crit_game_order

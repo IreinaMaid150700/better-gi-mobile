@@ -33,4 +33,10 @@ class TouchTestLabelsTest {
         assertThat(label(CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE, null))
             .isEqualTo(R.string.crit_system_cancels_without_unavoidable)
     }
+
+    @Test fun `new part three criteria use their own labels`() {
+        assertThat(label(CriterionCode.GAME_UNEXPLAINED_CANCELS, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_unexplained_cancels)
+        assertThat(label(CriterionCode.GAME_REJECTED_GESTURES, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_rejected)
+        assertThat(label(CriterionCode.GAME_MAX_POINTER_ID, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_max_pointer_id)
+    }
 }

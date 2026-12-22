@@ -85,10 +85,22 @@ enum class CriterionCode {
     /** Bài 2, tham khảo: số lần nhấn bị bỏ vì chạm trần khi giữ từ 2 nốt giữ (số làn bị bỏ, cộng mọi lần). */
     RANDOM_DROPPED,
 
-    /** Bài 3: số cử chỉ bị hủy hoặc bị từ chối (phải bằng 0). */
+    /**
+     * Bài 3: số sự kiện hủy không giải thích được (phải bằng 0): không có dòng UNAVOIDABLE của Bài 3 trong
+     * [UNAVOIDABLE_LOOKBACK_MS] ngay trước, tức hệ thống hủy ở chỗ bộ điều khiển tưởng là né được.
+     */
+    GAME_UNEXPLAINED_CANCELS,
+
+    /** Bài 3: số cử chỉ bị từ chối (phải bằng 0). */
+    GAME_REJECTED_GESTURES,
+
+    /** Bài 3: `pointerId` lớn nhất trong các cú chạm không phải tay người (phải không quá [MAX_POINTER_ID]). */
+    GAME_MAX_POINTER_ID,
+
+    /** Bài 3, tham khảo: số cử chỉ bị hủy (không tính cử chỉ bị từ chối). */
     GAME_NO_CANCELLED_GESTURES,
 
-    /** Bài 3: số sự kiện CANCEL màn thử nhận được (phải bằng 0). */
+    /** Bài 3, tham khảo: tổng số sự kiện CANCEL màn thử nhận được, mỗi sự kiện tính một lần. */
     GAME_NO_CANCEL_EVENTS,
 
     /** Bài 3: số chỗ thứ tự nhấn/nhả lệch kịch bản (phải bằng 0). Lần nhấn bị bỏ có ghi nhận không tính là lệch. */
@@ -121,6 +133,19 @@ enum class CriterionCode {
     /** Một bài đã lên kế hoạch mà chưa chạy, khi lần chạy không bị gián đoạn; `part` là bài đó. */
     PART_NOT_RUN,
 }
+
+/**
+ * Tóm tắt luật né của Bài 3.
+ *
+ * @property status kết quả của Bài 3 ([TouchTestReport.partStatus]).
+ * @property cancelEvents tổng số sự kiện hủy của Bài 3.
+ * @property unexplainedCancels số sự kiện hủy đó không giải thích được (xem [CriterionCode.GAME_UNEXPLAINED_CANCELS]).
+ */
+data class DodgeSummary(
+    val status: PartStatus,
+    val cancelEvents: Int,
+    val unexplainedCancels: Int,
+)
 
 /** Trạng thái một tiêu chí. */
 enum class CriterionStatus {
@@ -216,6 +241,9 @@ data class MinuteCancels(val minute: Int, val count: Int)
  *   lần dù có nhiều con trỏ. Lớn hơn 0 nghĩa là hệ thống Android đã giành chạm.
  * @property gameHoldDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản ở Bài 3, chỉ tính nốt giữ
  *   ([io.github.ireinamaid150700.skiptale.core.touch.PressKind.HOLD]); `null` khi Bài 3 chưa chạy.
+ * @property dodge tóm tắt luật né của Bài 3; `null` khi Bài 3 không được lên kế hoạch.
+ * @property systemCancelsWithoutUnavoidable cùng giá trị với tiêu chí [CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE];
+ *   `null` khi chưa bài nào chạy.
  * @property partStatus kết quả của các bài đã lên kế hoạch ([TouchTestInput.scenarios]); bài không có trong đó không chạy.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
  */
@@ -240,6 +268,8 @@ data class TouchTestReport(
     val cancelEventsByMinute: List<MinuteCancelEvents>,
     val systemCanceledEvents: Int,
     val gameHoldDeviation: LatencyStats?,
+    val dodge: DodgeSummary?,
+    val systemCancelsWithoutUnavoidable: Int?,
 ) {
     /** Các tiêu chí trượt. */
     val failedCriteria: List<Criterion> get() = criteria.filter { it.status == CriterionStatus.FAILED }

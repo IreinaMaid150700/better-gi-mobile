@@ -97,6 +97,12 @@
     <string name="touch_test_log_saved">Log đã lưu. Gửi bằng nút Xuất log ở mục Chẩn đoán.</string>
     <string name="touch_test_log_failed">Không lưu được log của lần thử này.</string>
     <string name="touch_test_not_run">chưa chạy</string>
+    <string name="touch_test_dodge_passed">Luật né: Đạt</string>
+    <string name="touch_test_dodge_failed">Luật né: Không đạt</string>
+    <string name="touch_test_dodge_not_run">Luật né: chưa chạy</string>
+    <string name="touch_test_dodge_cancels_none">Hủy do hệ thống: không có</string>
+    <string name="touch_test_dodge_cancels_explained">Hủy do hệ thống: %1$d lần, đều ngay sau lần không né được</string>
+    <string name="touch_test_dodge_cancels_unexplained">Hủy do hệ thống: %1$d lần, trong đó %2$d lần ở chỗ app tưởng là né được</string>
     <string name="touch_test_info">tham khảo</string>
     <string name="touch_test_limit">ngưỡng ≤ %1$s</string>
     <string name="touch_test_value_ms">%1$s ms</string>
@@ -128,7 +134,10 @@
     <string name="crit_random_hold_p95">Bài 2 · lệch thời gian giữ, p95</string>
     <string name="crit_random_hold_max">Bài 2 · lệch thời gian giữ, lớn nhất</string>
     <string name="crit_random_dropped">Bài 2 · số lần nhấn bị bỏ vì chạm trần</string>
-    <string name="crit_game_cancelled">Bài 3 · số cử chỉ bị hủy hoặc từ chối</string>
+    <string name="crit_game_cancelled">Bài 3 · số cử chỉ bị hủy</string>
+    <string name="crit_game_unexplained_cancels">Bài 3 · số lần hủy ở chỗ app tưởng là né được</string>
+    <string name="crit_game_rejected">Bài 3 · số cử chỉ bị từ chối</string>
+    <string name="crit_game_max_pointer_id">Bài 3 · mã ngón lớn nhất</string>
     <string name="crit_game_cancel_events">Bài 3 · số sự kiện hủy màn thử nhận</string>
     <string name="crit_game_order">Bài 3 · số chỗ sai thứ tự nhấn, nhả</string>
     <string name="crit_game_early_releases">Bài 3 · số lần nhả sớm nốt ngắn</string>

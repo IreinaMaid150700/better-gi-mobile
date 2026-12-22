@@ -47,6 +47,9 @@ data class TouchTestInput(
  */
 const val UNAVOIDABLE_LOOKBACK_MS = 50L
 
+/** Bài 3: `pointerId` lớn nhất cho phép của một cú chạm (Android cấp mã ngón từ 0 tới 9). */
+const val MAX_POINTER_ID = 9
+
 /** Độ lệch tối đa so với điểm của làn, px. */
 const val MAX_LANE_OFFSET_PX = 20f
 
@@ -150,7 +153,11 @@ object TouchTestScorer {
     /** Kết quả của một bài so thứ tự (bài 2 hoặc bài 3). */
     private class OrderedPartResult(
         val lost: Int,
+        val rejected: Int,
+        val cancelled: Int,
         val cancelEvents: Int,
+        val unexplainedCancels: Int,
+        val maxPointerId: Int,
         val order: OrderResult,
         val rules: RuleStats,
         val cancelsByMinute: List<MinuteCancels>,
@@ -242,6 +249,12 @@ object TouchTestScorer {
             cancelEventsPerMinute = if (randomRun) random.cancelEventsPerMinute else null,
             cancelEventsByMinute = if (randomRun) random.cancelEventsByMinute else emptyList(),
             systemCanceledEvents = systemCancels.size,
+            dodge = if (TouchTestPart.GAME in planned) {
+                DodgeSummary(
+                    partStatus.getValue(TouchTestPart.GAME), game.cancelEvents, game.unexplainedCancels,
+                )
+            } else null,
+            systemCancelsWithoutUnavoidable = cancelsWithoutUnavoidable,
         )
     }
 
@@ -535,7 +548,8 @@ object TouchTestScorer {
         laneCount: Int,
     ): OrderedPartResult {
         val gestures = input.gestures.filter { it.part == part }
-        val cancelEventTimes = cancelEventTimes(touches) { it.part == part }
+        val cancelEventRecords = cancelEvents(touches) { it.part == part }
+        val cancelEventTimes = cancelEventRecords.map { it.eventNanos }
         val start = input.partStartNanos[part]
         val rules = input.rules.filter { it.part == part }
         val order = checkOrder(
@@ -553,7 +567,13 @@ object TouchTestScorer {
             cancelEventCounts = countTimesByMinute(cancelEventTimes, start, end)
         }
         return OrderedPartResult(
-            gestures.count { it.isLost() }, cancelEventTimes.size, order, ruleStats(rules, gestures),
+            gestures.count { it.isLost() },
+            gestures.count { it.outcome == GestureOutcome.REJECTED },
+            gestures.count { it.outcome == GestureOutcome.CANCELLED },
+            cancelEventRecords.size,
+            cancelEventRecords.count { !isExplained(it, rules) },
+            touches.filter { it.part == part }.maxOfOrNull { it.pointerId } ?: 0,
+            order, ruleStats(rules, gestures),
             cancels.mapIndexed { i, n -> MinuteCancels(i + 1, n) },
             if (elapsedMinutes > 0) cancels.sum() / elapsedMinutes else null,
             breaks.mapIndexed { i, n -> MinuteBreaks(i + 1, n) },
@@ -577,22 +597,22 @@ object TouchTestScorer {
     private fun cancelEvents(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): List<TouchRecord> =
         touches.filter { it.action == TouchAction.CANCEL && match(it) }.distinctBy { it.eventNanos }
 
-    /** Giờ của các sự kiện hủy thỏa [match], xem [cancelEvents]. */
-    private fun cancelEventTimes(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): List<Long> =
-        cancelEvents(touches, match).map { it.eventNanos }
-
     /** Các sự kiện hủy mang cờ [FLAG_CANCELED] và thuộc một bài: hệ thống Android đã giành chạm. */
     private fun systemCancelRecords(touches: List<TouchRecord>): List<TouchRecord> =
         cancelEvents(touches) { it.part != null && it.flags and FLAG_CANCELED != 0 }
 
+    /**
+     * Sự kiện hủy [e] đã được báo trước: có dòng UNAVOIDABLE cùng bài trong [rules] với giờ nằm trong
+     * `[eventNanos − UNAVOIDABLE_LOOKBACK_MS, eventNanos]`.
+     */
+    private fun isExplained(e: TouchRecord, rules: List<RuleRecord>): Boolean = rules.any {
+        it.kind == RuleKind.UNAVOIDABLE && it.part == e.part &&
+            it.atNanos in (e.eventNanos - UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS)..e.eventNanos
+    }
+
     /** Số sự kiện hủy của hệ thống mà ngay trước đó (trong [UNAVOIDABLE_LOOKBACK_MS]) không có dòng UNAVOIDABLE cùng bài. */
     private fun countSystemCancelsWithoutUnavoidable(systemCancels: List<TouchRecord>, rules: List<RuleRecord>): Int =
-        systemCancels.count { e ->
-            rules.none {
-                it.kind == RuleKind.UNAVOIDABLE && it.part == e.part &&
-                    it.atNanos in (e.eventNanos - UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS)..e.eventNanos
-            }
-        }
+        systemCancels.count { !isExplained(it, rules) }
 
     /** Số cử chỉ thỏa [match] của từng phút đã chạy, từ [startNanos] tới [endNanos]. */
     private fun countByMinute(gestures: List<GestureRecord>, startNanos: Long, endNanos: Long, match: (GestureRecord) -> Boolean): List<Int> =
@@ -793,9 +813,12 @@ object TouchTestScorer {
         if (TouchTestPart.GAME in planned) {
             val gp = TouchTestPart.GAME
             val r = game.rules
-            b.limit(CriterionCode.GAME_NO_CANCELLED_GESTURES, gp, gameRun, game.lost.toDouble(), 0.0, CriterionUnit.COUNT)
-            b.limit(CriterionCode.GAME_NO_CANCEL_EVENTS, gp, gameRun, game.cancelEvents.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.limit(CriterionCode.GAME_UNEXPLAINED_CANCELS, gp, gameRun, game.unexplainedCancels.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.limit(CriterionCode.GAME_REJECTED_GESTURES, gp, gameRun, game.rejected.toDouble(), 0.0, CriterionUnit.COUNT)
             b.limit(CriterionCode.GAME_ORDER_MATCHES, gp, gameRun, game.order.mismatches.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.limit(CriterionCode.GAME_MAX_POINTER_ID, gp, gameRun, game.maxPointerId.toDouble(), MAX_POINTER_ID.toDouble(), CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_NO_CANCELLED_GESTURES, gp, gameRun, game.cancelled.toDouble(), CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_NO_CANCEL_EVENTS, gp, gameRun, game.cancelEvents.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_EARLY_RELEASES, gp, gameRun, r.earlyReleases.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_UNAVOIDABLE, gp, gameRun, r.unavoidable.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_DROPPED, gp, gameRun, r.dropped.toDouble(), CriterionUnit.COUNT)
