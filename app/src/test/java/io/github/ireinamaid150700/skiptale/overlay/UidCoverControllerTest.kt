@@ -162,14 +162,31 @@ class UidCoverControllerTest {
 
     @Test fun `keeps the cover with the keyboard open`() {
         playing()
-        env.windows = listOf(keyboard(), game())
+        env.windows = listOf(bubble(), keyboard(), game())
         event()
         assertThat(shown()).isTrue()
     }
 
     @Test fun `keeps the cover under a permission dialog`() {
         playing()
-        env.windows = listOf(permissionDialog())
+        env.windows = listOf(bubble(), permissionDialog())
+        env.active = null
+        event()
+        idle(2_500)
+        assertThat(shown()).isTrue()
+    }
+
+    @Test fun `keeps the cover under a permission dialog whose package is readable`() {
+        playing()
+        env.windows = listOf(namedPermissionDialog())
+        event()
+        assertThat(shown()).isTrue()
+    }
+
+    @Test fun `keeps the cover while quick settings closes and the game is active before it is listed again`() {
+        playing()
+        env.windows = listOf(bubble(), systemToast(), notificationShade(active = false))
+        env.active = GamePackages.GLOBAL
         event()
         assertThat(shown()).isTrue()
     }
@@ -211,6 +228,13 @@ class UidCoverControllerTest {
     @Test fun `hides on the home screen`() {
         playing()
         env.windows = listOf(launcher())
+        event()
+        assertThat(shown()).isFalse()
+    }
+
+    @Test fun `hides in recents`() {
+        playing()
+        env.windows = listOf(game(left = 258, top = 173, right = 1889, bottom = 907, active = false), launcher())
         event()
         assertThat(shown()).isFalse()
     }
@@ -423,12 +447,18 @@ class UidCoverControllerTest {
     }
 
     // --- dữ liệu: danh sách cửa sổ ---
+    // "máy ảo": lấy từ log `uid cover windows` trên máy ảo Android 17 (API 37), màn 2400x1080 khi ngang, app giả mang gói
+    // của Genshin. "tự đặt": chưa có log thật. Kích thước theo màn của [env].
 
-    /** Tự đặt. */
+    /** Máy ảo. */
     private fun game(left: Int = 0, top: Int = 0, right: Int = env.width, bottom: Int = env.height, active: Boolean = true) =
         ScreenWindow(GamePackages.GLOBAL, WindowKind.APPLICATION, left, top, right, bottom, active)
 
-    /** Tự đặt. */
+    /** Máy ảo: nút nổi của SkipTale. Mảng che không có trong danh sách vì không nhận chạm. */
+    private fun bubble() =
+        ScreenWindow("io.github.ireinamaid150700.skiptale", WindowKind.ACCESSIBILITY_OVERLAY, 2253, 466, 2400, 613)
+
+    /** Máy ảo: màn hình chính và màn Đa nhiệm của Pixel. */
     private fun launcher(active: Boolean = true) =
         ScreenWindow("com.google.android.apps.nexuslauncher", WindowKind.APPLICATION, 0, 0, env.width, env.height, active)
 
@@ -440,17 +470,23 @@ class UidCoverControllerTest {
     private fun floatingApp(active: Boolean) =
         ScreenWindow("com.example.chat", WindowKind.APPLICATION, 1500, 100, 2200, 700, active)
 
-    /** Tự đặt. */
+    /** Máy ảo: Gboard chiếm cả màn khi ngang, game vẫn active. */
     private fun keyboard() =
-        ScreenWindow("com.google.android.inputmethod.latin", WindowKind.INPUT_METHOD, 0, 600, env.width, env.height)
+        ScreenWindow("com.google.android.inputmethod.latin", WindowKind.INPUT_METHOD, 0, 0, env.width, env.height)
 
-    /** Tự đặt. */
-    private fun permissionDialog() =
+    /** Máy ảo: hộp thoại quyền Camera; Android không cho đọc gói, cửa sổ active cũng đọc ra null. */
+    private fun permissionDialog() = ScreenWindow(null, WindowKind.APPLICATION, 420, 56, 1979, 1024)
+
+    /** Tự đặt: máy cho đọc gói của hộp thoại quyền. */
+    private fun namedPermissionDialog() =
         ScreenWindow("com.google.android.permissioncontroller", WindowKind.APPLICATION, 0, 0, env.width, env.height, active = true)
 
-    /** Tự đặt. */
-    private fun notificationShade() =
-        ScreenWindow("com.android.systemui", WindowKind.SYSTEM, 0, 0, env.width, env.height, active = true)
+    /** Máy ảo: thanh thông báo hoặc cài đặt nhanh kéo xuống hết; game rời danh sách. */
+    private fun notificationShade(active: Boolean = true) =
+        ScreenWindow("com.android.systemui", WindowKind.SYSTEM, 0, 0, env.width, env.height, active)
+
+    /** Máy ảo: cửa sổ nhỏ của systemui hiện lúc mở cài đặt nhanh. */
+    private fun systemToast() = ScreenWindow("com.android.systemui", WindowKind.APPLICATION, 1847, 873, 2358, 1002)
 
     /** Tự đặt. */
     private fun keyguard() =

@@ -71,7 +71,9 @@ object UidCoverRule {
         val game = windows.firstOrNull { it.kind == WindowKind.APPLICATION && GamePackages.isGame(it.packageName) }
         if (game != null) return fillsScreen(game, screenWidth, screenHeight)
         if (activePackage == null) return showing
-        return showing && activePackage in KEEP_ACTIVE_PACKAGES
+        // Game đã active lại nhưng chưa trở lại danh sách, như lúc thanh cài đặt nhanh đang thu lên (log máy ảo API 37):
+        // ẩn lúc này làm lộ số một nhịp.
+        return showing && (activePackage in KEEP_ACTIVE_PACKAGES || GamePackages.isGame(activePackage))
     }
 
     private fun fillsScreen(w: ScreenWindow, screenWidth: Int, screenHeight: Int): Boolean =
