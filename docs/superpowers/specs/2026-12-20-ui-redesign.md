@@ -57,7 +57,7 @@ Ngày: 2026-12-20. Chốt qua phiên grill-me. Đây là bản thiết kế đ�
 - `NONE`: không chạm lựa chọn nào, kể cả chấm than và chữ cam, và không chạm tua khi lựa chọn đang hiện (Review Focus 4, giữ nguyên).
 - Thứ tự chọn vẫn là chấm than → chữ cam → cài đặt.
 - Bỏ `withTuaOnly` và mọi chỗ dùng `tuaOnly`. Runner đọc `settings()` trực tiếp.
-- Global Constraint "chỉ có 3 cài đặt" vẫn đúng: vẫn là 3 cài đặt (optionStrategy, delayBeforeChooseMs, quickSkip).
+- Global Constraint "chỉ có 3 cài đặt" của bản này vẫn đúng với phần AutoSkip (optionStrategy, delayBeforeChooseMs, quickSkip). Từ issue 5 có thêm công tắc Che UID, mặc định tắt, ở thẻ riêng cuối trang Cài đặt.
 
 ## 4. Không đổi
 

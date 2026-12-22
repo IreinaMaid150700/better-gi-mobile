@@ -14,7 +14,7 @@
     <string name="overlay_waiting">SkipTale: đang chờ bạn chọn câu trả lời. Chạm để tắt tự tua, giữ để mở app.</string>
     <string name="export_logs">Xuất log</string>
     <string name="export_failed">Không xuất được log. Thử lại.</string>
-    <string name="a11y_description">SkipTale dùng Trợ năng để chạm thay bạn trong Genshin Impact và để biết ứng dụng nào đang mở (chỉ đọc tên gói). SkipTale không đọc nội dung màn hình của ứng dụng khác.</string>
+    <string name="a11y_description">SkipTale dùng Trợ năng để chạm thay bạn trong Genshin Impact, để biết ứng dụng nào đang mở (chỉ đọc tên gói), và để che UID khi bạn bật Che UID. SkipTale không đọc nội dung màn hình của ứng dụng khác.</string>
     <string name="setup_title">Thiết lập</string>
     <string name="setup_notifications">Thông báo</string>
     <string name="setup_a11y">Bật Trợ năng</string>
@@ -79,6 +79,13 @@
     <string name="delay_zero">Không chờ</string>
     <string name="delay_seconds">%1$s giây</string>
     <string name="quick_skip_label">Tua nhanh hội thoại</string>
+    <string name="hide_uid_title">Che UID</string>
+    <string name="hide_uid_label">Che UID ở góc dưới bên phải</string>
+    <string name="hide_uid_description">Phủ một mảng màu đặc khi Genshin đang mở, kể cả lúc tự tua tắt.</string>
+    <string name="hide_uid_limits">Chưa che UID trong menu Paimon và các màn khác của game, người xem vẫn đọc được số ở đó. Khi quay hoặc phát, hãy chọn chia sẻ toàn màn hình.</string>
+    <string name="hide_uid_warning_off">Chưa che được vì Trợ năng chưa bật.</string>
+    <string name="hide_uid_warning_not_responding">Chưa che được vì Trợ năng không phản hồi.</string>
+    <string name="hide_uid_open_setup">Mở Thiết lập</string>
     <string name="about_title">Giới thiệu</string>
     <string name="about_version">Phiên bản %1$s</string>
     <string name="about_credit">Dựa trên BetterGI (better-genshin-impact), mã nguồn mở GPL-3.0.</string>
