@@ -88,7 +88,7 @@
     <string name="touch_test_total_remaining">Tổng thời gian còn lại: khoảng %1$d phút</string>
     <string name="touch_test_scoring">Đang chấm kết quả…</string>
     <string name="touch_test_passed">Đạt trên màn thử</string>
-    <string name="touch_test_passed_body">Chạm qua Trợ năng chạy được trên máy này. Còn phải kiểm trong game ở giai đoạn 2.</string>
+    <string name="touch_test_passed_body">Chạm qua Trợ năng chạy được trên máy này. Còn phải kiểm trong game ở giai đoạn 2.</string>
     <string name="touch_test_failed">Không đạt</string>
     <string name="touch_test_failed_body">Các tiêu chí trượt được đánh dấu bên dưới.</string>
     <string name="touch_test_invalid">Không hợp lệ</string>
