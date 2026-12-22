@@ -89,6 +89,17 @@ class GameScenarioTest {
         }
     }
 
+    @Test fun `short hold is a parameter, with 60 ms every short note holds 60 ms and the old invariants stay`() {
+        for (seed in seeds) {
+            val changes = generateGameChanges(seed, shortHoldMs = 60L)
+            val notes = notesOf(changes)
+            assertThat(notes.filter { it.kind == PressKind.SHORT }.map { it.holdMs }.toSet()).containsExactly(60L)
+            assertThat(changes.filter { !it.down }.maxOf { it.atMs }).isLessThan(299_500L)
+            for ((_, list) in notes.groupBy { it.lane }) list.zipWithNext { a, b -> assertThat(b.at - a.releaseAt).isAtLeast(40L) }
+            assertThat(generateGameChanges(seed, 50L)).isEqualTo(generateGameChanges(seed))
+        }
+    }
+
     @Test fun `a lane is retriggered at least 40 ms after its release`() {
         for (seed in seeds) {
             for ((_, list) in notesOf(generateGameChanges(seed)).groupBy { it.lane }) {

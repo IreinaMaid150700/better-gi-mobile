@@ -8,7 +8,7 @@ import kotlin.random.Random
 /** Độ dài Bài 3, ms. Mọi làn đã nhả trước mốc này. */
 const val GAME_DURATION_MS = 300_000L
 
-/** Thời gian giữ nốt ngắn của Bài 3, ms (mặc định của luật né, issue #13). */
+/** Thời gian giữ nốt ngắn mặc định của Bài 3, ms (mặc định của luật né, issue #13); đổi được qua tham số `shortHoldMs`. */
 const val GAME_SHORT_HOLD_MS = 50L
 
 /** Seed mặc định của Bài 3. */
@@ -64,8 +64,17 @@ private val QUICK_SHORTS_FIRST_MS = 50L..250L
 /** Hai nốt ngắn cách nhau dưới 30 ms: nốt đầu chưa giữ đủ 30 ms khi nốt sau tới. */
 private val QUICK_SHORTS_FAST_GAP_MS = 20L..29L
 
-/** Hai nốt ngắn cách nhau 32–45 ms: nốt đầu đã giữ đủ 30 ms nhưng chưa nhả (giữ 50 ms), nên phải nhả sớm. */
-private val QUICK_SHORTS_SLOW_GAP_MS = 32L..45L
+/** Khoảng cách nhỏ nhất của kiểu chậm, ms: nốt đầu đã giữ đủ 30 ms khi nốt sau tới. */
+private const val QUICK_SHORTS_SLOW_GAP_MIN_MS = 32L
+
+/** Nốt đầu của kiểu chậm còn giữ thêm ít nhất bấy nhiêu ms nữa khi nốt sau tới, ms. */
+private const val QUICK_SHORTS_SLOW_GAP_MARGIN_MS = 5L
+
+/**
+ * Hai nốt ngắn cách nhau từ 32 ms tới `shortHoldMs - 5` ms (32–45 ms với nốt ngắn giữ 50 ms): nốt đầu đã giữ đủ 30 ms
+ * nhưng chưa nhả, nên phải nhả sớm.
+ */
+private fun slowGapMs(shortHoldMs: Long) = QUICK_SHORTS_SLOW_GAP_MIN_MS..(shortHoldMs - QUICK_SHORTS_SLOW_GAP_MARGIN_MS)
 private val QUICK_SHORTS_BETWEEN_MS = 150L..299L
 
 // Chạm trần: khoảng cách giữa hai đoạn, kiểu nhả sớm và kiểu đợi xen kẽ.
@@ -104,28 +113,32 @@ private val GAME_CYCLE = listOf(
  *    1,5–2 s; 400 ms sau đó có 11 nốt ngắn liên tiếp, xoay vòng qua 5 làn còn lại, cách nhau 32–45 ms ở một lần và
  *    20–29 ms ở lần kế. Lần nhấn mới thứ 11 của lượt chạm trần khi nốt giữ cùng một nốt ngắn đang giữ: kiểu 32–45 ms đi
  *    đường nhả sớm nốt ngắn rồi ngắt lượt nốt giữ, kiểu 20–29 ms đi đường đợi nốt ngắn đủ 30 ms. Xoay qua 5 làn chứ
- *    không 2 làn vì nốt ngắn giữ 50 ms: 2 làn thì một làn bị nhấn lại chưa tới 40 ms sau khi nhả, hoặc trước khi nhả.
+ *    không 2 làn vì nốt ngắn giữ [shortHoldMs] (50 ms mặc định): 2 làn thì một làn bị nhấn lại chưa tới 40 ms sau khi nhả, hoặc trước khi nhả.
  *
- * Nốt ngắn giữ đúng [GAME_SHORT_HOLD_MS] và mang [PressKind.SHORT]; nốt giữ mang [PressKind.HOLD], dài
+ * Nốt ngắn giữ đúng [shortHoldMs] (mặc định [GAME_SHORT_HOLD_MS]) và mang [PressKind.SHORT]; nốt giữ mang [PressKind.HOLD], dài
  * 1 000–5 000 ms. Cùng một làn nhả rồi nhấn lại cách nhau ít nhất 40 ms. Các đoạn không chồng nhau: đoạn sau bắt đầu
- * khi mọi làn đã nhả. Lần nhấn đầu ở 500 ms, mọi làn nhả trước `GAME_DURATION_MS - 500`. Cùng [seed] ra cùng kết quả.
+ * khi mọi làn đã nhả. Lần nhấn đầu ở 500 ms, mọi làn nhả trước `GAME_DURATION_MS - 500`. Cùng [seed] và [shortHoldMs] ra
+ * cùng kết quả. Khoảng cách 32–45 ms của kiểu chậm là 32 tới `shortHoldMs - 5` ms (nốt đầu chưa nhả khi nốt sau tới).
  */
-fun generateGameChanges(seed: Long = GAME_DEFAULT_SEED): List<LaneChange> = GameBuilder(Random(seed)).build()
+fun generateGameChanges(seed: Long = GAME_DEFAULT_SEED, shortHoldMs: Long = GAME_SHORT_HOLD_MS): List<LaneChange> =
+    GameBuilder(Random(seed), shortHoldMs).build()
 
 /** Bài 3 với [seed]: kịch bản [TouchTestPart.GAME] gồm các lần đổi của [generateGameChanges]. Cùng [seed] ra cùng kết quả. */
 fun generateGameScenario(seed: Long = GAME_DEFAULT_SEED): Scenario = Scenario(TouchTestPart.GAME, seed, generateGameChanges(seed))
 
-private class GameBuilder(private val rnd: Random) {
+private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long) {
+    private val slowGap = slowGapMs(shortHoldMs)
+
     private val changes = ArrayList<LaneChange>(GAME_EXPECTED_CHANGES)
 
     /** Lúc mỗi làn được nhấn lại (sau lần nhả gần nhất cộng [GAME_RETRIGGER_GAP_MS]). */
     private val freeAt = LongArray(MAX_LANES)
 
     /**
-     * Lần nhấn muộn nhất của một nốt ngắn: nhả sau [GAME_SHORT_HOLD_MS] vẫn trước `GAME_DURATION_MS - 500`, trừ thêm
+     * Lần nhấn muộn nhất của một nốt ngắn: nhả sau [shortHoldMs] vẫn trước `GAME_DURATION_MS - 500`, trừ thêm
      * [GAME_RETRIGGER_GAP_MS] cho dư.
      */
-    private val limit = GAME_DURATION_MS - GAME_END_MARGIN_MS - GAME_SHORT_HOLD_MS - GAME_RETRIGGER_GAP_MS
+    private val limit = GAME_DURATION_MS - GAME_END_MARGIN_MS - shortHoldMs - GAME_RETRIGGER_GAP_MS
 
     private fun LongRange.pick(): Long = rnd.nextLong(first, last + 1)
 
@@ -135,7 +148,7 @@ private class GameBuilder(private val rnd: Random) {
         freeAt[lane] = at + holdMs + GAME_RETRIGGER_GAP_MS
     }
 
-    private fun short(lane: Int, at: Long) = press(lane, at, GAME_SHORT_HOLD_MS, PressKind.SHORT)
+    private fun short(lane: Int, at: Long) = press(lane, at, shortHoldMs, PressKind.SHORT)
 
     private fun hold(lane: Int, at: Long, holdMs: Long) = press(lane, at, holdMs, PressKind.HOLD)
 
@@ -166,7 +179,7 @@ private class GameBuilder(private val rnd: Random) {
                 continue
             }
             if (t >= nextCap) {
-                val end = capRun(t, if (capSlow) QUICK_SHORTS_SLOW_GAP_MS else QUICK_SHORTS_FAST_GAP_MS)
+                val end = capRun(t, if (capSlow) slowGap else QUICK_SHORTS_FAST_GAP_MS)
                 capSlow = !capSlow
                 t = maxOf(end, freeAt.max()) + GAME_SEGMENT_GAP_MS.pick()
                 nextCap = t + CAP_EVERY_MS.pick()
@@ -177,7 +190,7 @@ private class GameBuilder(private val rnd: Random) {
                 GameSegment.HOLD_TOUCH -> holdTouch(t)
                 GameSegment.DOUBLE_HOLD -> doubleHold(t)
                 GameSegment.QUICK_SHORTS_FAST -> holdWithTwoQuickShorts(t, QUICK_SHORTS_FAST_GAP_MS)
-                GameSegment.QUICK_SHORTS_SLOW -> holdWithTwoQuickShorts(t, QUICK_SHORTS_SLOW_GAP_MS)
+                GameSegment.QUICK_SHORTS_SLOW -> holdWithTwoQuickShorts(t, slowGap)
             }
             t = maxOf(end, freeAt.max()) + GAME_SEGMENT_GAP_MS.pick()
         }
