@@ -142,12 +142,41 @@ class GameScoringTest {
         touches += touches[1].copy(action = TouchAction.CANCEL, flags = flags, eventNanos = g0 + atMs * NS_PER_MS)
     }
 
-    private fun unavoidableAt(atMs: Long, part: TouchTestPart = TouchTestPart.GAME) =
-        RuleRecord(part, g0 + atMs * NS_PER_MS, RuleKind.UNAVOIDABLE, setOf(1), laneMs = mapOf(2 to 10L), fingersInWindow = 3)
+    /** Dòng UNAVOIDABLE ở [atMs] sau đầu bài với [fingers] ngón trong cửa sổ. */
+    private fun unavoidableAt(atMs: Long, fingers: Int? = 3, part: TouchTestPart = TouchTestPart.GAME) =
+        RuleRecord(part, g0 + atMs * NS_PER_MS, RuleKind.UNAVOIDABLE, setOf(1), laneMs = mapOf(2 to 10L), fingersInWindow = fingers)
 
-    private fun dodgeOf(status: PartStatus, cancelEvents: Int, unexplained: Int) = Triple(status, cancelEvents, unexplained)
+    /** [DodgeSummary] mong đợi của Bài 3 đã chạy; [three] và [fourPlus] là (số lần không né được, số lần bị hủy). */
+    private fun expectedDodge(
+        status: PartStatus, cancelEvents: Int, unexplained: Int,
+        three: Pair<Int, Int> = 0 to 0, fourPlus: Pair<Int, Int> = 0 to 0,
+    ) = DodgeSummary(
+        status, cancelEvents, unexplained,
+        listOf(
+            UnavoidableCancels(FingerGroup.THREE, three.first, three.second),
+            UnavoidableCancels(FingerGroup.FOUR_PLUS, fourPlus.first, fourPlus.second),
+        ),
+    )
 
-    private fun DodgeSummary?.triple() = this!!.let { Triple(it.status, it.cancelEvents, it.unexplainedCancels) }
+    /** Chỉ Bài 1 được lên kế hoạch và chạy (Bài 3 không có trong kế hoạch). */
+    private fun tapsOnlyReport(): Pair<FakeLog, TouchTestReport> {
+        val taps = FakeLog(GENERATED_TAPS, g0)
+        val report = TouchTestScorer.score(
+            TouchTestInput(
+                LANE_POINTS, mapOf(TouchTestPart.TAPS to GENERATED_TAPS), taps.gestures, taps.touches, emptyList(),
+                mapOf(TouchTestPart.TAPS to g0), emptyMap(), true,
+            ),
+        )
+        return taps to report
+    }
+
+    /** Bài 3 được lên kế hoạch nhưng không có cử chỉ nào. */
+    private fun gameNotRunReport() = TouchTestScorer.score(
+        TouchTestInput(
+            LANE_POINTS, mapOf(TouchTestPart.GAME to SMALL_GAME), emptyList(), emptyList(), emptyList(),
+            emptyMap(), emptyMap(), true,
+        ),
+    )
 
     private fun TouchTestReport.status(code: CriterionCode) = criteria.single { it.code == code }.status
 
@@ -191,7 +220,7 @@ class GameScoringTest {
         assertThat(r.measured(CriterionCode.GAME_NO_CANCEL_EVENTS)).isEqualTo(1.0)
         assertThat(r.status(CriterionCode.GAME_NO_CANCEL_EVENTS)).isEqualTo(CriterionStatus.INFO)
         assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
-        assertThat(r.dodge.triple()).isEqualTo(dodgeOf(PartStatus.PASSED, 1, 0))
+        assertThat(r.dodge).isEqualTo(expectedDodge(PartStatus.PASSED, 1, 0, three = 1 to 1))
         assertThat(r.systemCanceledEvents).isEqualTo(1)
         assertThat(r.systemCancelsWithoutUnavoidable).isEqualTo(0)
     }
@@ -202,13 +231,13 @@ class GameScoringTest {
         val r = score(log, listOf(unavoidableAt(600)))
         assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(1.0)
         assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.FAILED)
-        assertThat(r.dodge.triple()).isEqualTo(dodgeOf(PartStatus.FAILED, 1, 1))
+        assertThat(r.dodge).isEqualTo(expectedDodge(PartStatus.FAILED, 1, 1, three = 1 to 0))
     }
 
     @Test fun `an unavoidable record of part two does not explain a part three cancel event`() {
         val log = FakeLog(SMALL_GAME, g0)
         log.cancelAt(610)
-        val r = score(log, listOf(unavoidableAt(600, TouchTestPart.RANDOM)))
+        val r = score(log, listOf(unavoidableAt(600, part = TouchTestPart.RANDOM)))
         assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(1.0)
         assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.FAILED)
     }
@@ -218,13 +247,13 @@ class GameScoringTest {
         log.cancelAt(610, flags = 0)
         val r = score(log, listOf(unavoidableAt(600)))
         assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(0.0)
-        assertThat(r.dodge.triple()).isEqualTo(dodgeOf(PartStatus.PASSED, 1, 0))
+        assertThat(r.dodge).isEqualTo(expectedDodge(PartStatus.PASSED, 1, 0, three = 1 to 1))
     }
 
     @Test fun `a cancel event without the system flag and without an unavoidable record is unexplained`() {
         val log = FakeLog(SMALL_GAME, g0)
         log.cancelAt(610, flags = 0)
-        assertThat(score(log).dodge.triple()).isEqualTo(dodgeOf(PartStatus.FAILED, 1, 1))
+        assertThat(score(log).dodge).isEqualTo(expectedDodge(PartStatus.FAILED, 1, 1))
     }
 
     @Test fun `pointer id 10 fails part three and 9 passes`() {
@@ -252,24 +281,15 @@ class GameScoringTest {
     }
 
     @Test fun `the csv has no dodge row when part three is not planned`() {
-        val taps = FakeLog(GENERATED_TAPS, g0)
-        val report = TouchTestScorer.score(
-            TouchTestInput(
-                LANE_POINTS, mapOf(TouchTestPart.TAPS to GENERATED_TAPS), taps.gestures, taps.touches, emptyList(),
-                mapOf(TouchTestPart.TAPS to g0), emptyMap(), true,
-            ),
-        )
+        val (taps, report) = tapsOnlyReport()
         val sb = StringBuilder()
         writeTouchTestCsv(sb, emptyList(), emptyList(), taps.gestures, taps.touches, emptyList(), report)
         assertThat(sb.toString()).doesNotContain("\ndodge,")
     }
 
-    private fun unavoidableFingers(atMs: Long, fingers: Int?) =
-        RuleRecord(TouchTestPart.GAME, g0 + atMs * NS_PER_MS, RuleKind.UNAVOIDABLE, setOf(1), laneMs = mapOf(2 to 10L), fingersInWindow = fingers)
-
     private val fingerRules = listOf(
-        unavoidableFingers(100, 3), unavoidableFingers(300, 3), unavoidableFingers(500, 4), unavoidableFingers(700, 5),
-        unavoidableFingers(800, 2), unavoidableFingers(900, null),
+        unavoidableAt(100, 3), unavoidableAt(300, 3), unavoidableAt(500, 4), unavoidableAt(700, 5),
+        unavoidableAt(800, 2), unavoidableAt(900, null),
     )
 
     @Test fun `cancel rates after an unavoidable press are grouped by finger count`() {
@@ -286,14 +306,14 @@ class GameScoringTest {
     @Test fun `one cancel event inside the window of two unavoidable presses cancels both`() {
         val log = FakeLog(SMALL_GAME, g0)
         log.cancelAt(130)
-        val r = score(log, listOf(unavoidableFingers(100, 3), unavoidableFingers(120, 3)))
+        val r = score(log, listOf(unavoidableAt(100, 3), unavoidableAt(120, 3)))
         assertThat(r.dodge!!.unavoidableCancels[0]).isEqualTo(UnavoidableCancels(FingerGroup.THREE, 2, 2))
     }
 
     @Test fun `a cancel event before the unavoidable press does not count for it`() {
         val log = FakeLog(SMALL_GAME, g0)
         log.cancelAt(90)
-        val r = score(log, listOf(unavoidableFingers(100, 3)))
+        val r = score(log, listOf(unavoidableAt(100, 3)))
         assertThat(r.dodge!!.unavoidableCancels[0]).isEqualTo(UnavoidableCancels(FingerGroup.THREE, 1, 0))
     }
 
@@ -301,13 +321,7 @@ class GameScoringTest {
         assertThat(score(FakeLog(SMALL_GAME, g0)).dodge!!.unavoidableCancels).containsExactly(
             UnavoidableCancels(FingerGroup.THREE, 0, 0), UnavoidableCancels(FingerGroup.FOUR_PLUS, 0, 0),
         ).inOrder()
-        val notRun = TouchTestScorer.score(
-            TouchTestInput(
-                LANE_POINTS, mapOf(TouchTestPart.GAME to SMALL_GAME), emptyList(), emptyList(), emptyList(),
-                emptyMap(), emptyMap(), true,
-            ),
-        )
-        assertThat(notRun.dodge!!.unavoidableCancels).isEmpty()
+        assertThat(gameNotRunReport().dodge!!.unavoidableCancels).isEmpty()
     }
 
     @Test fun `the csv has unavoidable_cancels rows after the dodge row`() {
@@ -403,24 +417,11 @@ class GameScoringTest {
     }
 
     @Test fun `dodge is null when part three is not planned`() {
-        val taps = FakeLog(GENERATED_TAPS, g0)
-        val r = TouchTestScorer.score(
-            TouchTestInput(
-                LANE_POINTS, mapOf(TouchTestPart.TAPS to GENERATED_TAPS), taps.gestures, taps.touches, emptyList(),
-                mapOf(TouchTestPart.TAPS to g0), emptyMap(), true,
-            ),
-        )
-        assertThat(r.dodge).isNull()
+        assertThat(tapsOnlyReport().second.dodge).isNull()
     }
 
     @Test fun `dodge is not run when part three is planned but has no gestures`() {
-        val r = TouchTestScorer.score(
-            TouchTestInput(
-                LANE_POINTS, mapOf(TouchTestPart.GAME to SMALL_GAME), emptyList(), emptyList(), emptyList(),
-                emptyMap(), emptyMap(), true,
-            ),
-        )
-        assertThat(r.dodge!!.status).isEqualTo(PartStatus.NOT_RUN)
+        assertThat(gameNotRunReport().dodge!!.status).isEqualTo(PartStatus.NOT_RUN)
     }
 
     @Test fun `unavoidable and delayed records fill the reference criteria`() {
