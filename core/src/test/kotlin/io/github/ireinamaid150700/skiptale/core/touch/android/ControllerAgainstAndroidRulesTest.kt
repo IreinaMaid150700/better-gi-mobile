@@ -616,7 +616,8 @@ class ControllerAgainstAndroidRulesTest {
     /**
      * Bài 3 đi qua cả hai đường chạm trần (nhả sớm rồi ngắt lượt, và đợi nốt ngắn): có cử chỉ ngắt lúc chạm trần và có
      * lần đợi. Mỗi cử chỉ ngắt lượt chỉ đặt xuống 2 ngón khi chạm trần (nốt giữ nhấn lại và làn mới) và 1 ngón khi ngắt
-     * chủ động.
+     * chủ động. Đúng 4 lần ngắt lúc chạm trần mỗi kịch bản, ít nhất 2 lần đợi, lần đợi dài nhất ít nhất 15 ms, và không có
+     * dòng Unavoidable nào trong 100 ms sau một cử chỉ ngắt lúc chạm trần.
      */
     private fun assertCapPaths(rig: Rig, label: String) {
         val breaks = rig.events.filterIsInstance<ControllerEvent.Sent>().filter { it.plan.breaksRun }
@@ -624,6 +625,14 @@ class ControllerAgainstAndroidRulesTest {
         assertWithMessage("$label số lần ngắt lúc chạm trần").that(capBreaks.size).isGreaterThan(0)
         assertWithMessage("$label số lần đợi").that(rig.events.count { it is ControllerEvent.Delayed }).isGreaterThan(0)
         for (s in capBreaks) assertWithMessage("$label cử chỉ ${s.id}").that(s.plan.changes().count { it.down }).isEqualTo(2)
+        assertWithMessage("$label số lần ngắt lúc chạm trần").that(capBreaks.size).isEqualTo(4)
+        val delays = rig.events.filterIsInstance<ControllerEvent.Delayed>()
+        assertWithMessage("$label số lần đợi").that(delays.size).isAtLeast(2)
+        assertWithMessage("$label lần đợi dài nhất").that(delays.maxOf { it.delayMs }).isAtLeast(15L)
+        for (s in capBreaks) {
+            val after = rig.events.filter { it.atNanos >= s.atNanos && it.atNanos <= s.atNanos + CAP_AFTER_WINDOW_MS * NS_PER_MS }
+            assertWithMessage("$label không Unavoidable sau cử chỉ ${s.id}").that(after.filterIsInstance<ControllerEvent.Unavoidable>()).isEmpty()
+        }
         for (s in proactive) assertWithMessage("$label cử chỉ ${s.id}").that(s.plan.changes().count { it.down }).isEqualTo(1)
     }
 
@@ -743,6 +752,9 @@ class ControllerAgainstAndroidRulesTest {
         /** Giờ bắt đầu kịch bản trên đồng hồ ảo, ms. */
         const val BASE_MS = 100L
         const val NS_PER_MS = 1_000_000L
+
+        /** Khoảng sau cử chỉ ngắt lúc chạm trần không được có dòng Unavoidable, ms. */
+        const val CAP_AFTER_WINDOW_MS = 100L
 
         /** Màn thử xử lý sự kiện sau giờ sự kiện bấy nhiêu ms. */
         const val HANDLE_MS = 3L

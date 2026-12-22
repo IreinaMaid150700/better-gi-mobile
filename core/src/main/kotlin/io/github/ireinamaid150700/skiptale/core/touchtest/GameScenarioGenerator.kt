@@ -96,6 +96,21 @@ private const val CAP_G10_INDEX = 8
 /** Vị trí đầu và cuối của `g6..g9` trong danh sách khoảng cách `g2..g11`. */
 private val CAP_G6_TO_G9_INDICES = 4..7
 
+/** Vị trí của `g11` (khoảng cách nốt ngắn thứ 10 tới thứ 11) trong danh sách khoảng cách `g2..g11`. */
+private const val CAP_G11_INDEX = 9
+
+/** `g11` nhỏ nhất, ms. */
+private const val CAP_AFTER_MIN_MS = 45L
+
+/** `g11` lớn nhất, ms. */
+private const val CAP_AFTER_MAX_MS = 60L
+
+/** Nốt ngắn tối thiểu phải giữ trước khi nhả sớm được, ms (luật né ColorOS). */
+private const val CAP_MIN_SHORT_HOLD_MS = 30L
+
+/** Dư thêm cho nốt ngắn thứ 10 trước khi nốt thứ 11 tới, ms. */
+private const val CAP_AFTER_SPARE_MS = 5L
+
 /** Số làn xoay vòng của đoạn chạm trần: hai nốt cùng làn cách nhau 5 nốt. */
 private const val CAP_ROTATION_LANES = 5
 
@@ -130,7 +145,12 @@ private val GAME_CYCLE = listOf(
  *    20–29 ms ở lần kế. Hai đoạn nhanh của kịch bản luân phiên nhau: đoạn thứ nhất có `g10` (khoảng cách nốt ngắn thứ 9 tới
  *    thứ 10) 8–14 ms nên bộ điều khiển đợi 16–22 ms (`30 - g10`) rồi mới ngắt lượt, đoạn thứ hai có `g10` 20–29 ms như
  *    các khoảng khác nên đợi 1–10 ms. Khi `g10` ngắn, `g6..g9` lấy từ 21 ms trở lên (với nốt ngắn giữ 50 ms) để nốt thứ 10
- *    vẫn cách nốt thứ 5 cùng làn ít nhất `shortHoldMs + 40` ms. Lần nhấn mới thứ 11 của lượt chạm trần khi nốt giữ cùng một nốt ngắn đang giữ: kiểu 32–45 ms đi
+ *    vẫn cách nốt thứ 5 cùng làn ít nhất `shortHoldMs + 40` ms. Nốt ngắn thứ 11 (nốt sau nốt chạm
+ *    trần) tới `g11` ∈ [max(45, w + 35), 60] ms sau nốt thứ 10, với `w` là thời gian đợi của đoạn (`30 - g10` khi `g10 < 30`,
+ *    ngược lại 0). Lý do có `w + 35`: khi phải đợi, nốt thứ 10 chỉ thật sự được nhấn ở `s10 + w`; nó cần giữ đủ 30 ms (cộng
+ *    5 ms dư) trước khi nốt thứ 11 tới thì mới nhả sớm được. Nếu `g11` chỉ 45–60 ms thì lần đợi 22 ms vẫn khiến nốt thứ 11
+ *    tới lúc nốt thứ 10 mới giữ 23 ms, nên phải đặt xuống ngón thứ ba (và nốt giữ vừa nhấn lại cũng tính là vừa đặt xuống).
+ *    Lần nhấn mới thứ 11 của lượt chạm trần khi nốt giữ cùng một nốt ngắn đang giữ: kiểu 32–45 ms đi
  *    đường nhả sớm nốt ngắn rồi ngắt lượt nốt giữ, kiểu 20–29 ms đi đường đợi nốt ngắn đủ 30 ms. Xoay qua 5 làn chứ
  *    không 2 làn vì nốt ngắn giữ [shortHoldMs] (50 ms mặc định): 2 làn thì một làn bị nhấn lại chưa tới 40 ms sau khi nhả, hoặc trước khi nhả.
  *
@@ -265,7 +285,8 @@ private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long
 
     /**
      * Khoảng cách `g2..g11` giữa [CAP_SHORTS] nốt ngắn của đoạn chạm trần kiểu [kind]. Kiểu [CapKind.FAST_LONG_WAIT] lấy
-     * `g10` trong [CAP_FAST_WAIT_G10_MS], các đoạn nhanh còn lại lấy `g10` như mọi khoảng khác; để làn vẫn được nhấn lại ít nhất [GAME_RETRIGGER_GAP_MS] sau khi nhả (hai nốt
+     * `g10` trong [CAP_FAST_WAIT_G10_MS], `g11` trong `[max(45, w + 35), 60]` ms với `w` là thời gian đợi (`30 - g10` khi
+     * `g10 < 30`, ngược lại 0), các đoạn nhanh còn lại lấy `g10` như mọi khoảng khác; để làn vẫn được nhấn lại ít nhất [GAME_RETRIGGER_GAP_MS] sau khi nhả (hai nốt
      * cùng làn cách nhau [CAP_ROTATION_LANES] nốt, tức tổng 5 khoảng liên tiếp phải đủ `shortHoldMs + 40`), `g6..g9` lấy từ
      * mức đủ lớn khi `g10` nhỏ nhất.
      */
@@ -283,6 +304,9 @@ private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long
             )
             for (i in CAP_G6_TO_G9_INDICES) gaps[i] = (low..base.last).pick()
         }
+        // g11: nốt thứ 10 chỉ thật sự được nhấn ở s10 + w nên phải còn đủ thời gian giữ trước khi nốt thứ 11 tới.
+        val wait = if (gaps[CAP_G10_INDEX] < CAP_MIN_SHORT_HOLD_MS) CAP_MIN_SHORT_HOLD_MS - gaps[CAP_G10_INDEX] else 0L
+        gaps[CAP_G11_INDEX] = (maxOf(CAP_AFTER_MIN_MS, wait + CAP_MIN_SHORT_HOLD_MS + CAP_AFTER_SPARE_MS)..CAP_AFTER_MAX_MS).pick()
         return gaps
     }
 
