@@ -5,7 +5,7 @@ enum class WindowKind { APPLICATION, INPUT_METHOD, SYSTEM, ACCESSIBILITY_OVERLAY
 
 /**
  * Một cửa sổ trong danh sách cửa sổ Android báo cho dịch vụ Trợ năng. Chỉ có tên gói, loại và vị trí trên màn hình
- * thật (cạnh phải, dưới là biên mở); không có nội dung. [packageName] null khi không đọc được.
+ * thật (cạnh phải, dưới là biên mở); không có nội dung. [packageName] null khi không đọc được, và với cửa sổ không phải cửa sổ ứng dụng (luật không cần).
  */
 data class ScreenWindow(
     val packageName: String?,
@@ -16,6 +16,9 @@ data class ScreenWindow(
     val bottom: Int,
     val active: Boolean = false,
 )
+
+/** Màn hình thật theo hướng xoay hiện tại, gồm cả tai thỏ. [rotation] là `Surface.ROTATION_*`. */
+data class ScreenShape(val width: Int, val height: Int, val rotation: Int = 0)
 
 /** Mảng che UID có được hiện ở lần kiểm này không. */
 object UidCoverRule {
@@ -45,37 +48,66 @@ object UidCoverRule {
         "com.coloros.screenrecorder",
     )
 
-    /** Cửa sổ game phải phủ ít nhất phần này của mỗi chiều màn hình; nhỏ hơn là nửa màn hình hoặc cửa sổ nổi. */
+    /** Cửa sổ phải phủ ít nhất phần này của mỗi chiều màn hình mới tính là toàn màn hình. */
     const val FULL_SCREEN_FRACTION = 0.9
 
     /**
-     * @param screenWidth chiều rộng màn hình thật theo hướng xoay hiện tại.
+     * Game vẫn là cửa sổ active nhưng đã rời danh sách cửa sổ: giữ mảng che tối đa chừng này mili giây, tính từ lần kiểm
+     * đầu tiên không thấy game. Đủ cho lúc thanh cài đặt nhanh thu lên (khoảng 160 ms trên máy ảo API 37), không đủ để
+     * mảng che kẹt trên màn hình chính khi focus chưa rời game.
+     */
+    const val GAME_ACTIVE_GRACE_MS = 1_000L
+
+    /**
+     * Chỉ gọi khi công tắc bật và dịch vụ Trợ năng đang kết nối; hai điều kiện đó do người gọi lo.
+     *
+     * @param locked máy đang khóa hoặc màn hình tắt.
      * @param windows danh sách cửa sổ; `null` hoặc rỗng là không đọc được.
      * @param activePackage gói của cửa sổ active; `null` là không đọc được.
      * @param showing mảng che đang hiện sau lần kiểm trước.
+     * @param gameMissingForMs game đã vắng khỏi danh sách bao lâu; `null` khi game đang có trong danh sách hoặc chưa từng có.
      */
     fun shouldShow(
-        enabled: Boolean,
-        accessibilityConnected: Boolean,
         locked: Boolean,
-        screenWidth: Int,
-        screenHeight: Int,
+        screen: ScreenShape,
         windows: List<ScreenWindow>?,
         activePackage: String?,
         showing: Boolean,
+        gameMissingForMs: Long? = null,
     ): Boolean {
-        if (!enabled || !accessibilityConnected || locked) return false
+        if (locked) return false
         // Chỉ tính khi màn hình đang ngang; mở game từ màn dọc thì chờ xoay xong.
-        if (screenWidth <= screenHeight) return false
+        if (screen.width <= screen.height) return false
         if (windows.isNullOrEmpty()) return showing
-        val game = windows.firstOrNull { it.kind == WindowKind.APPLICATION && GamePackages.isGame(it.packageName) }
-        if (game != null) return fillsScreen(game, screenWidth, screenHeight)
-        if (activePackage == null) return showing
-        // Game đã active lại nhưng chưa trở lại danh sách, như lúc thanh cài đặt nhanh đang thu lên (log máy ảo API 37):
-        // ẩn lúc này làm lộ số một nhịp.
-        return showing && (activePackage in KEEP_ACTIVE_PACKAGES || GamePackages.isGame(activePackage))
+        val games = windows.filter { isGameWindow(it) }
+        if (games.isNotEmpty()) return gameListed(games, windows, screen, showing)
+        if (activePackage == null || !showing) return showing
+        // Game đã active lại nhưng chưa trở lại danh sách, như lúc thanh cài đặt nhanh đang thu lên: ẩn lúc này làm lộ số.
+        if (GamePackages.isGame(activePackage)) return gameMissingForMs != null && gameMissingForMs <= GAME_ACTIVE_GRACE_MS
+        if (activePackage !in KEEP_ACTIVE_PACKAGES) return false
+        // Gói trong danh sách giữ mà mở một màn toàn màn hình (Play Store, trợ lý game) thì game không còn hiện: ẩn.
+        val activeWindow = windows.firstOrNull { it.active } ?: return true
+        return !(activeWindow.kind == WindowKind.APPLICATION && fillsScreen(activeWindow, screen))
     }
 
-    private fun fillsScreen(w: ScreenWindow, screenWidth: Int, screenHeight: Int): Boolean =
-        w.right - w.left >= screenWidth * FULL_SCREEN_FRACTION && w.bottom - w.top >= screenHeight * FULL_SCREEN_FRACTION
+    /**
+     * Game có trong danh sách. Một cửa sổ game toàn màn hình là đủ để hiện: game có thể mở thêm cửa sổ con nhỏ ở trên,
+     * như ô nhập chữ nằm trên bàn phím. Không cửa sổ game nào toàn màn hình mà có app khác hoặc thanh chia đôi màn hình:
+     * game ở nửa màn hình, cửa sổ nổi hoặc màn Đa nhiệm, nên ẩn. Chỉ còn cửa sổ con của game: cửa sổ chính bị cửa sổ con
+     * chặn chạm nên Android bỏ khỏi danh sách, nhưng vẫn hiện trên màn hình, nên giữ trạng thái cũ.
+     */
+    private fun gameListed(games: List<ScreenWindow>, windows: List<ScreenWindow>, screen: ScreenShape, showing: Boolean): Boolean {
+        if (games.any { fillsScreen(it, screen) }) return true
+        val otherApp = windows.any {
+            it.kind == WindowKind.SPLIT_SCREEN_DIVIDER ||
+                (it.kind == WindowKind.APPLICATION && it.packageName != null && !GamePackages.isGame(it.packageName))
+        }
+        return if (otherApp) false else showing
+    }
+
+    /** Cửa sổ ứng dụng của game, tính cả cửa sổ con. */
+    fun isGameWindow(w: ScreenWindow): Boolean = w.kind == WindowKind.APPLICATION && GamePackages.isGame(w.packageName)
+
+    private fun fillsScreen(w: ScreenWindow, screen: ScreenShape): Boolean =
+        w.right - w.left >= screen.width * FULL_SCREEN_FRACTION && w.bottom - w.top >= screen.height * FULL_SCREEN_FRACTION
 }

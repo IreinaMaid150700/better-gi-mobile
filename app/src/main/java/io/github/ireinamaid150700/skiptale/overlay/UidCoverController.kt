@@ -18,6 +18,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import io.github.ireinamaid150700.skiptale.core.diag.UidMask
+import io.github.ireinamaid150700.skiptale.core.game.ScreenShape
 import io.github.ireinamaid150700.skiptale.core.game.ScreenWindow
 import io.github.ireinamaid150700.skiptale.core.game.UidCoverRule
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -37,13 +38,13 @@ interface CoverEnvironment {
     fun activePackage(): String?
 
     /** Máy đang khóa hoặc màn hình tắt. */
-    fun isLocked(): Boolean
+    fun isLockedOrScreenOff(): Boolean
 
     /** Màn hình đang sáng: chỉ khi đó mới kiểm lại theo chu kỳ. */
     fun isScreenOn(): Boolean
 
-    /** Kích thước màn hình thật theo hướng xoay hiện tại, gồm cả tai thỏ: (rộng, cao). */
-    fun screenSize(): Pair<Int, Int>
+    /** Màn hình thật theo hướng xoay hiện tại, gồm cả tai thỏ. */
+    fun screen(): ScreenShape
 }
 
 /**
@@ -82,14 +83,16 @@ class UidCoverController(
     private var showing = false
     private var polling = false
 
-    /** Kích thước màn hình mà vị trí hiện tại tính theo; `null` khi chưa đặt. */
-    private var placedFor: Pair<Int, Int>? = null
+    /** Màn hình (kích thước và hướng xoay) mà vị trí hiện tại tính theo; `null` khi chưa đặt. */
+    private var placedFor: ScreenShape? = null
 
-    /** Độ lệch đã học được giữa vị trí xin và vị trí thật, theo kích thước màn hình. */
-    private val corrections = HashMap<Pair<Int, Int>, Pair<Int, Int>>()
+    /** Độ lệch đã học được giữa vị trí xin và vị trí thật, theo kích thước và hướng xoay của màn hình. */
+    private val corrections = HashMap<ScreenShape, Pair<Int, Int>>()
     private var verify = Verify.DONE
     private var verifyRequestedAt = 0L
-    private var lastWindowsLog: String? = null
+
+    /** Lúc ([SystemClock.uptimeMillis]) lần kiểm đầu tiên không thấy game sau khi game có trong danh sách; `null` khi game đang có. */
+    private var gameMissingSince: Long? = null
 
     private enum class Verify { FIRST, AFTER_CORRECTION, DONE }
 
@@ -100,6 +103,9 @@ class UidCoverController(
             if (polling) handler.postDelayed(this, POLL_MS)
         }
     }
+
+    /** Kiểm lại đúng lúc hết thời gian giữ của điều kiện "game vẫn active", không chờ vòng 500 ms. */
+    private val graceCheck = Runnable { check() }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -139,6 +145,7 @@ class UidCoverController(
         runCatching { context.unregisterReceiver(screenReceiver) }
         context.getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         stopPolling()
+        handler.removeCallbacks(graceCheck)
         removeWindow()
         on = false
     }
@@ -154,6 +161,7 @@ class UidCoverController(
             startPolling()
         } else {
             stopPolling()
+            handler.removeCallbacks(graceCheck)
             removeWindow()
             AppLog.i("uid cover off")
         }
@@ -161,22 +169,31 @@ class UidCoverController(
 
     private fun check() {
         if (!on) return
-        val (w, h) = environment.screenSize()
+        val screen = environment.screen()
         val windows = environment.windows()
         val active = environment.activePackage()
-        logWindows(windows, active)
+        val now = SystemClock.uptimeMillis()
+        val games = windows.orEmpty().filter { UidCoverRule.isGameWindow(it) }
+        if (games.isNotEmpty()) {
+            gameMissingSince = null
+        } else if (!windows.isNullOrEmpty() && showing && gameMissingSince == null) {
+            gameMissingSince = now
+        }
+        val missingFor = gameMissingSince?.let { now - it }
         val show = UidCoverRule.shouldShow(
-            enabled = true,
-            accessibilityConnected = true,
-            locked = environment.isLocked(),
-            screenWidth = w,
-            screenHeight = h,
+            locked = environment.isLockedOrScreenOff(),
+            screen = screen,
             windows = windows,
             activePackage = active,
             showing = showing,
+            gameMissingForMs = missingFor,
         )
-        if (show) place(w, h)
-        setShowing(show, active)
+        if (show) place(screen)
+        setShowing(show, active, games)
+        handler.removeCallbacks(graceCheck)
+        if (show && missingFor != null && missingFor <= UidCoverRule.GAME_ACTIVE_GRACE_MS) {
+            handler.postDelayed(graceCheck, UidCoverRule.GAME_ACTIVE_GRACE_MS - missingFor + 1)
+        }
     }
 
     private fun startPolling() {
@@ -245,21 +262,20 @@ class UidCoverController(
         }
     }
 
-    /** Đặt mảng che vào vùng UID của màn hình [w] × [h], cộng độ lệch đã học; đổi màn hình thì kiểm lại vị trí. */
-    private fun place(w: Int, h: Int) {
-        val size = w to h
-        applyPosition(size)
-        if (placedFor != size) {
-            placedFor = size
+    /** Đặt mảng che vào vùng UID của [screen], cộng độ lệch đã học; đổi màn hình thì kiểm lại vị trí. */
+    private fun place(screen: ScreenShape) {
+        applyPosition(screen)
+        if (placedFor != screen) {
+            placedFor = screen
             requestVerify()
         }
     }
 
-    private fun applyPosition(size: Pair<Int, Int>) {
+    private fun applyPosition(screen: ScreenShape) {
         val v = view ?: return
         val lp = params ?: return
-        val r = UidMask.region(size.first, size.second)
-        val (cx, cy) = corrections[size] ?: (0 to 0)
+        val r = UidMask.region(screen.width, screen.height)
+        val (cx, cy) = corrections[screen] ?: (0 to 0)
         if (lp.x == r.x + cx && lp.y == r.y + cy && lp.width == r.w && lp.height == r.h) return
         lp.x = r.x + cx
         lp.y = r.y + cy
@@ -268,16 +284,27 @@ class UidCoverController(
         windowManager.updateViewLayout(v, lp)
     }
 
-    private fun setShowing(show: Boolean, active: String?) {
+    /**
+     * Đổi hiện hoặc ẩn và ghi một dòng log khi trạng thái đổi. Log chỉ có gói active và các cửa sổ của game (loại,
+     * khung), không có tên gói của app khác đang mở.
+     */
+    private fun setShowing(show: Boolean, active: String?, games: List<ScreenWindow>) {
         if (show == showing) return
         showing = show
         view?.visibility = if (show) View.VISIBLE else View.GONE
+        val gameText = games.joinToString(prefix = "[", postfix = "]") {
+            "${it.packageName}:${it.right - it.left}x${it.bottom - it.top}@${it.left},${it.top}"
+        }
         if (show) {
             val lp = params
-            AppLog.i("uid cover shown at ${lp?.x},${lp?.y} ${lp?.width}x${lp?.height} screen=${placedFor?.first}x${placedFor?.second}")
+            val s = placedFor
+            AppLog.i(
+                "uid cover shown at ${lp?.x},${lp?.y} ${lp?.width}x${lp?.height} " +
+                    "screen=${s?.width}x${s?.height} rot=${s?.rotation} active=$active game=$gameText",
+            )
             requestVerify()
         } else {
-            AppLog.i("uid cover hidden: active=$active locked=${environment.isLocked()}")
+            AppLog.i("uid cover hidden: active=$active locked=${environment.isLockedOrScreenOff()} game=$gameText")
         }
     }
 
@@ -305,13 +332,13 @@ class UidCoverController(
         val v = view ?: return
         val size = placedFor ?: return
         if (!showing || verify == Verify.DONE) return
-        val r = UidMask.region(size.first, size.second)
+        val r = UidMask.region(size.width, size.height)
         val loc = locate(v)
         val dx = r.x - loc[0]
         val dy = r.y - loc[1]
         if (abs(dx) <= POSITION_SLACK_PX && abs(dy) <= POSITION_SLACK_PX) {
             verify = Verify.DONE
-            AppLog.i("uid cover at ${loc[0]},${loc[1]} ${r.w}x${r.h} screen=${size.first}x${size.second}")
+            AppLog.i("uid cover at ${loc[0]},${loc[1]} ${r.w}x${r.h} screen=${size.width}x${size.height}")
             return
         }
         if (verify == Verify.FIRST) {
@@ -325,17 +352,6 @@ class UidCoverController(
             verify = Verify.DONE
             AppLog.e("uid cover still off by $dx,$dy at ${loc[0]},${loc[1]}, expected ${r.x},${r.y}")
         }
-    }
-
-    /** Ghi danh sách cửa sổ khi nó đổi, để bổ sung danh sách giữ từ máy thật. Chỉ có tên gói, loại và kích thước. */
-    private fun logWindows(windows: List<ScreenWindow>?, active: String?) {
-        val text = windows?.joinToString(prefix = "[", postfix = "]") {
-            "${it.packageName}:${it.kind}:${it.right - it.left}x${it.bottom - it.top}@${it.left},${it.top}"
-        }
-        val line = "active=$active windows=$text"
-        if (line == lastWindowsLog) return
-        lastWindowsLog = line
-        AppLog.i("uid cover windows $line")
     }
 
     companion object {

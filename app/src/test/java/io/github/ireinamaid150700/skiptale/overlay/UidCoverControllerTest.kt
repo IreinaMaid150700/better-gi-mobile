@@ -14,6 +14,7 @@ import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
 import io.github.ireinamaid150700.skiptale.core.game.GamePackages
+import io.github.ireinamaid150700.skiptale.core.game.ScreenShape
 import io.github.ireinamaid150700.skiptale.core.game.ScreenWindow
 import io.github.ireinamaid150700.skiptale.core.game.WindowKind
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
@@ -74,7 +75,7 @@ class UidCoverControllerTest {
         val lp = v.layoutParams as WindowManager.LayoutParams
         if (shiftIgnoresCorrection) {
             // Máy đặt cửa sổ ở vị trí cố định lệch so với vùng UID, mặc kệ lần chỉnh.
-            val (w, h) = env.screenSize()
+            val (w, h) = env.width to env.height
             return intArrayOf(w - lp.width + platformShift.first, h - lp.height + platformShift.second)
         }
         return intArrayOf(lp.x + platformShift.first, lp.y + platformShift.second)
@@ -167,6 +168,28 @@ class UidCoverControllerTest {
         assertThat(shown()).isTrue()
     }
 
+    @Test fun `keeps the cover when the game opens a short input window above the keyboard`() {
+        playing()
+        env.windows = listOf(bubble(), keyboard(), gameInput(), game(active = false))
+        event()
+        assertThat(shown()).isTrue()
+    }
+
+    @Test fun `keeps the cover when only the game's input window is listed`() {
+        playing()
+        env.windows = listOf(bubble(), keyboard(), gameInput())
+        event()
+        idle(2_000)
+        assertThat(shown()).isTrue()
+    }
+
+    @Test fun `keeps the cover under a small game assistant panel`() {
+        playing()
+        env.windows = listOf(bubble(), assistantPanel())
+        event()
+        assertThat(shown()).isTrue()
+    }
+
     @Test fun `keeps the cover under a permission dialog`() {
         playing()
         env.windows = listOf(bubble(), permissionDialog())
@@ -230,6 +253,47 @@ class UidCoverControllerTest {
         env.windows = listOf(launcher())
         event()
         assertThat(shown()).isFalse()
+    }
+
+    @Test fun `hides when Play Store opens full screen from the notification shade`() {
+        playing()
+        env.windows = listOf(bubble(), notificationShade())
+        event()
+        env.windows = listOf(bubble(), fullScreenApp("com.android.vending"))
+        event()
+        assertThat(shown()).isFalse()
+    }
+
+    @Test fun `hides when the game assistant opens full screen`() {
+        playing()
+        env.windows = listOf(bubble(), fullScreenApp("com.oplus.games"))
+        event()
+        assertThat(shown()).isFalse()
+    }
+
+    @Test fun `game still active after it left the window list keeps the cover for at most 1 second`() {
+        playing()
+        env.windows = listOf(launcher(active = false))
+        env.active = GamePackages.GLOBAL
+        event()
+        idle(990)
+        assertThat(shown()).isTrue()
+        idle(20)
+        assertThat(shown()).isFalse()
+    }
+
+    @Test fun `the 1 second limit starts again each time the game comes back to the list`() {
+        playing()
+        env.windows = listOf(launcher(active = false))
+        env.active = GamePackages.GLOBAL
+        event()
+        idle(700)
+        env.windows = listOf(game()); env.active = null
+        event()
+        env.windows = listOf(launcher(active = false)); env.active = GamePackages.GLOBAL
+        event()
+        idle(700)
+        assertThat(shown()).isTrue()
     }
 
     @Test fun `hides in recents`() {
@@ -351,6 +415,28 @@ class UidCoverControllerTest {
         }
     }
 
+    @Test fun `a 180 degree turn reads the position again and keeps corrections per rotation`() {
+        env.rotation = 1
+        platformShift = 120 to 0
+        playing()
+        repeat(2) { idle(UidCoverController.POLL_MS) }
+        assertThat(cover().lp.x).isEqualTo(1996 - 120)
+
+        // Xoay ngược: tai thỏ sang bên kia, máy không còn lệch.
+        env.rotation = 3
+        platformShift = 0 to 0
+        repeat(2) { idle(UidCoverController.POLL_MS) }
+        assertThat(fakeLocate(cover()).toList()).isEqualTo(listOf(1996, 1016))
+        assertThat(cover().lp.x).isEqualTo(1996)
+
+        // Xoay lại: dùng lại độ chỉnh đã học cho hướng này.
+        env.rotation = 1
+        platformShift = 120 to 0
+        repeat(2) { idle(UidCoverController.POLL_MS) }
+        assertThat(fakeLocate(cover()).toList()).isEqualTo(listOf(1996, 1016))
+        assertThat(logs().count { it.contains("correcting") }).isEqualTo(1)
+    }
+
     @Test fun `still shifted after one correction keeps the cover and logs an error`() {
         platformShift = 120 to 0
         shiftIgnoresCorrection = true
@@ -401,6 +487,27 @@ class UidCoverControllerTest {
         assertThat(text.any { it.startsWith("uid cover hidden") }).isTrue()
         assertThat(text.any { it.startsWith("uid cover at 1996,1016") }).isTrue()
         text.forEach { assertThat(it).doesNotContainMatch("[0-9]{9}") }
+    }
+
+    @Test fun `logs name only the game and the active package, and only when the cover changes`() {
+        env.windows = listOf(bubble(), floatingApp(active = false), game())
+        enabled.value = true
+        start()
+        env.windows = listOf(bubble(), keyboard(), game())
+        event()
+        env.windows = listOf(bubble(), floatingApp(active = true), game(active = false))
+        event()
+        env.windows = listOf(otherApp())
+        event()
+        val coverLines = logs().filter { it.startsWith("uid cover") }
+        coverLines.forEach {
+            assertThat(it).doesNotContain("com.example.chat")
+            assertThat(it).doesNotContain("com.google.android.inputmethod.latin")
+            assertThat(it).doesNotContain("io.github.ireinamaid150700.skiptale")
+        }
+        assertThat(coverLines.filter { it.contains("windows") }).isEmpty()
+        assertThat(coverLines.single { it.startsWith("uid cover shown") }).contains(GamePackages.GLOBAL)
+        assertThat(coverLines.single { it.startsWith("uid cover hidden") }).contains("active=com.example.video")
     }
 
     // --- nút nổi ---
@@ -477,9 +584,21 @@ class UidCoverControllerTest {
     /** Máy ảo: hộp thoại quyền Camera; Android không cho đọc gói, cửa sổ active cũng đọc ra null. */
     private fun permissionDialog() = ScreenWindow(null, WindowKind.APPLICATION, 420, 56, 1979, 1024)
 
-    /** Tự đặt: máy cho đọc gói của hộp thoại quyền. */
+    /** Tự đặt: máy cho đọc gói của hộp thoại quyền; khung lấy theo máy ảo. */
     private fun namedPermissionDialog() =
-        ScreenWindow("com.google.android.permissioncontroller", WindowKind.APPLICATION, 0, 0, env.width, env.height, active = true)
+        ScreenWindow("com.google.android.permissioncontroller", WindowKind.APPLICATION, 420, 56, 1979, 1024, active = true)
+
+    /** Tự đặt: ô nhập chữ của game là cửa sổ riêng, rộng hết màn, thấp, nằm trên bàn phím (Unity thường làm vậy). */
+    private fun gameInput() =
+        ScreenWindow(GamePackages.GLOBAL, WindowKind.APPLICATION, 0, 950, env.width, env.height, active = true)
+
+    /** Tự đặt: một app toàn màn hình thuộc danh sách giữ (Play Store, trợ lý game). */
+    private fun fullScreenApp(pkg: String) =
+        ScreenWindow(pkg, WindowKind.APPLICATION, 0, 0, env.width, env.height, active = true)
+
+    /** Tự đặt: bảng nhỏ của trợ lý game OPPO trượt ra từ cạnh phải. */
+    private fun assistantPanel() =
+        ScreenWindow("com.oplus.games", WindowKind.APPLICATION, env.width - 600, 0, env.width, env.height, active = true)
 
     /** Máy ảo: thanh thông báo hoặc cài đặt nhanh kéo xuống hết; game rời danh sách. */
     private fun notificationShade(active: Boolean = true) =
@@ -501,12 +620,13 @@ class UidCoverControllerTest {
         var height = 1080
         var windows: List<ScreenWindow>? = emptyList()
         var active: String? = null
+        var rotation = 1
         var locked = false
         var screenOn = true
         override fun windows(): List<ScreenWindow>? = windows
         override fun isScreenOn(): Boolean = screenOn
         override fun activePackage(): String? = active ?: windows?.firstOrNull { it.active }?.packageName
-        override fun isLocked(): Boolean = locked
-        override fun screenSize(): Pair<Int, Int> = width to height
+        override fun isLockedOrScreenOff(): Boolean = locked
+        override fun screen(): ScreenShape = ScreenShape(width, height, rotation)
     }
 }

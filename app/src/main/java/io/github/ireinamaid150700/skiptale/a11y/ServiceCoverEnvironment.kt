@@ -3,10 +3,13 @@ package io.github.ireinamaid150700.skiptale.a11y
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.PowerManager
+import android.view.Display
 import android.view.accessibility.AccessibilityWindowInfo
 import io.github.ireinamaid150700.skiptale.capture.ScreenMetrics
+import io.github.ireinamaid150700.skiptale.core.game.ScreenShape
 import io.github.ireinamaid150700.skiptale.core.game.ScreenWindow
 import io.github.ireinamaid150700.skiptale.core.game.WindowKind
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -14,7 +17,8 @@ import io.github.ireinamaid150700.skiptale.overlay.CoverEnvironment
 
 /**
  * Những gì mảng che UID đọc từ hệ thống, lấy qua dịch vụ Trợ năng.
- * Mỗi cửa sổ chỉ lấy tên gói, loại, khung trên màn hình và cờ active; không đọc nội dung bên trong.
+ * Mỗi cửa sổ chỉ lấy loại, khung trên màn hình và cờ active; tên gói chỉ đọc cho cửa sổ ứng dụng, vì luật chỉ cần ở đó.
+ * Không đọc nội dung bên trong cửa sổ.
  */
 class ServiceCoverEnvironment(
     private val service: AccessibilityService,
@@ -23,6 +27,7 @@ class ServiceCoverEnvironment(
 
     private val keyguard = service.getSystemService(KeyguardManager::class.java)
     private val power = service.getSystemService(PowerManager::class.java)
+    private val displays = service.getSystemService(DisplayManager::class.java)
 
     override fun windows(): List<ScreenWindow>? = try {
         service.windows.map { it.toScreenWindow() }
@@ -33,20 +38,30 @@ class ServiceCoverEnvironment(
 
     override fun activePackage(): String? = active()
 
-    override fun isLocked(): Boolean = keyguard.isKeyguardLocked || !power.isInteractive
+    override fun isLockedOrScreenOff(): Boolean = keyguard.isKeyguardLocked || !power.isInteractive
 
     override fun isScreenOn(): Boolean = power.isInteractive
 
-    override fun screenSize(): Pair<Int, Int> = ScreenMetrics.realSize(service)
+    override fun screen(): ScreenShape {
+        val (w, h) = ScreenMetrics.realSize(service)
+        return ScreenShape(w, h, displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: 0)
+    }
 }
 
+/** Đọc gốc cửa sổ (một lần gọi IPC) chỉ khi là cửa sổ ứng dụng; loại khác để tên gói `null`. */
 internal fun AccessibilityWindowInfo.toScreenWindow(): ScreenWindow {
     val bounds = Rect().also { getBoundsInScreen(it) }
-    val node = root
-    val pkg = node?.packageName?.toString()
-    @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) node?.recycle()
-    return ScreenWindow(pkg, windowKind(type), bounds.left, bounds.top, bounds.right, bounds.bottom, isActive)
+    val kind = windowKind(type)
+    val pkg = if (kind == WindowKind.APPLICATION) {
+        val node = root
+        node?.packageName?.toString().also {
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) node?.recycle()
+        }
+    } else {
+        null
+    }
+    return ScreenWindow(pkg, kind, bounds.left, bounds.top, bounds.right, bounds.bottom, isActive)
 }
 
 internal fun windowKind(type: Int): WindowKind = when (type) {

@@ -33,7 +33,7 @@ class ServiceCoverEnvironmentTest {
             if (pkg != null) shadowOf(w).setRoot(AccessibilityNodeInfo.obtain().apply { packageName = pkg })
         }
 
-    @Test fun `reads package, kind, bounds and active flag of each window`() {
+    @Test fun `reads kind, bounds and active flag of each window, and the package of application windows only`() {
         shadowOf(service).setWindows(
             listOf(
                 window("com.google.android.inputmethod.latin", AccessibilityWindowInfo.TYPE_INPUT_METHOD, Rect(0, 600, 2376, 1080)),
@@ -45,11 +45,11 @@ class ServiceCoverEnvironmentTest {
             ),
         )
         assertThat(env.windows()).containsExactly(
-            ScreenWindow("com.google.android.inputmethod.latin", WindowKind.INPUT_METHOD, 0, 600, 2376, 1080),
+            ScreenWindow(null, WindowKind.INPUT_METHOD, 0, 600, 2376, 1080),
             ScreenWindow(GamePackages.GLOBAL, WindowKind.APPLICATION, 0, 0, 2376, 1080, active = true),
-            ScreenWindow("com.android.systemui", WindowKind.SYSTEM, 0, 0, 2376, 80),
-            ScreenWindow(service.packageName, WindowKind.ACCESSIBILITY_OVERLAY, 2200, 500, 2376, 676),
-            ScreenWindow("com.android.systemui", WindowKind.SPLIT_SCREEN_DIVIDER, 1170, 0, 1206, 1080),
+            ScreenWindow(null, WindowKind.SYSTEM, 0, 0, 2376, 80),
+            ScreenWindow(null, WindowKind.ACCESSIBILITY_OVERLAY, 2200, 500, 2376, 676),
+            ScreenWindow(null, WindowKind.SPLIT_SCREEN_DIVIDER, 1170, 0, 1206, 1080),
             ScreenWindow(null, WindowKind.OTHER, 0, 0, 10, 10),
         ).inOrder()
     }
@@ -66,20 +66,20 @@ class ServiceCoverEnvironmentTest {
         val keyguard = shadowOf(service.getSystemService(KeyguardManager::class.java))
         power.setIsInteractive(true)
         keyguard.setKeyguardLocked(false)
-        assertThat(env.isLocked()).isFalse()
+        assertThat(env.isLockedOrScreenOff()).isFalse()
         assertThat(env.isScreenOn()).isTrue()
 
         keyguard.setKeyguardLocked(true)
-        assertThat(env.isLocked()).isTrue()
+        assertThat(env.isLockedOrScreenOff()).isTrue()
 
         keyguard.setKeyguardLocked(false)
         power.setIsInteractive(false)
-        assertThat(env.isLocked()).isTrue()
+        assertThat(env.isLockedOrScreenOff()).isTrue()
         assertThat(env.isScreenOn()).isFalse()
     }
 
     @Test fun `screen size is the real landscape size`() {
-        val (w, h) = env.screenSize()
-        assertThat(w).isGreaterThan(h)
+        val screen = env.screen()
+        assertThat(screen.width).isGreaterThan(screen.height)
     }
 }
