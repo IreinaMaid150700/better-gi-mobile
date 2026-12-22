@@ -51,6 +51,9 @@ object TouchTestSession {
 
     private var run: TouchTestRun? = null
 
+    /** Lần chạy hiện tại đã bị [stop] ghi log rồi; để dòng log chỉ ghi một lần cho mỗi lần chạy. */
+    private var stopLogged = false
+
     /** Đang có lần chạy chưa kết thúc (đếm ngược, đang chạy, hoặc đang chấm). */
     val active: Boolean get() = run != null
 
@@ -101,16 +104,23 @@ object TouchTestSession {
             },
         )
         run = created
+        stopLogged = false
         SkipTaleAccessibilityService.instance?.setBubbleVisible(false)
         AppLog.i("touch test start autoskip=$autoSkipState lanes=${lanes.size}")
         _state.value = TouchTestState.Starting(android.os.SystemClock.uptimeMillis() + LEAD_MS)
         created.start(LEAD_MS)
     }
 
-    /** Dừng lần chạy đang dở vì [reason]; không có lần chạy thì không làm gì. */
+    /**
+     * Dừng lần chạy đang dở vì [reason]; không có lần chạy thì không làm gì. Dòng log chỉ ghi ở lần dừng đầu tiên của
+     * lần chạy, dù nhiều sự kiện chạm tay liên tiếp cùng gọi hàm này.
+     */
     fun stop(reason: InvalidReason) {
         val current = run ?: return
-        AppLog.w("touch test interrupted: $reason")
+        if (!stopLogged) {
+            stopLogged = true
+            AppLog.w("touch test interrupted: $reason")
+        }
         current.interrupt(reason)
     }
 
