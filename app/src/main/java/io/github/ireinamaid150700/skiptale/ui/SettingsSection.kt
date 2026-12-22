@@ -115,7 +115,7 @@ private fun HideUidCard(
         NoteText(stringResource(R.string.hide_uid_limits))
         if (hideUid && warning != null) {
             InlineMessage(stringResource(warning), LocalSkipTaleColors.current.warning)
-            AppButton(stringResource(R.string.hide_uid_open_setup), onOpenSetup, kind = ButtonKind.OUTLINED)
+            AppButton(stringResource(R.string.open_setup), onOpenSetup, kind = ButtonKind.TEXT)
         }
     }
 }

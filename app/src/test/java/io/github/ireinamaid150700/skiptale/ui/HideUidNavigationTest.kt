@@ -21,7 +21,7 @@ class HideUidNavigationTest : UiTestBase() {
         try {
             launch {
                 compose.onNode(isTab and hasText("AutoSkip")).performClick()
-                compose.onNodeWithText("Che UID ở góc dưới bên phải").performScrollTo().performClick()
+                compose.onNodeWithText("Che UID ở góc dưới bên\u00A0phải").performScrollTo().performClick()
                 compose.onNodeWithText("Mở Thiết lập").performScrollTo().performClick()
                 compose.onNode(isTab and hasText("Thiết lập")).assertIsSelected()
             }

@@ -1,5 +1,6 @@
 package io.github.ireinamaid150700.skiptale.ui
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
@@ -22,9 +24,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
@@ -45,11 +50,11 @@ class SettingsSectionTest : UiTestBase() {
         initial: AutoSkipSettings = AutoSkipSettings(),
         hideUidOn: Boolean = false,
         accessibility: AccessibilityState = AccessibilityState.CONNECTED,
-    ) {
+    ): ActivityScenario<ComponentActivity> {
         settings = initial
         hideUid = hideUidOn
         openedSetup = 0
-        show {
+        return show {
             SkipTaleTheme {
                 SettingsSection(
                     settings = settings,
@@ -124,7 +129,7 @@ class SettingsSectionTest : UiTestBase() {
         assertNoClippedText()
     }
 
-    private val hideUidLabel = "Che UID ở góc dưới bên phải"
+    private val hideUidLabel = "Che UID ở góc dưới bên\u00A0phải"
     private val limits = "Chưa che UID trong menu Paimon và các màn khác của game, người xem vẫn đọc được số ở đó. " +
         "Khi quay hoặc phát, hãy chọn chia sẻ toàn màn hình."
     private val warningOff = "Chưa che được vì Trợ năng chưa bật."
@@ -190,7 +195,7 @@ class SettingsSectionTest : UiTestBase() {
         compose.onNodeWithText(limits).assertExists()
         showSettings(hideUidOn = true)
         compose.onNodeWithText(limits).assertExists()
-        compose.onNodeWithText("Phủ một mảng màu đặc khi Genshin đang mở, kể cả lúc tự tua tắt.").assertExists()
+        compose.onNodeWithText("Phủ một mảng màu đặc khi Genshin đang mở, kể cả lúc tự\u00A0tua\u00A0tắt.").assertExists()
     }
 
     @Test fun `open setup button calls back`() {
@@ -227,5 +232,27 @@ class SettingsSectionTest : UiTestBase() {
         }
         repository.setDelayBeforeChooseMs(before.delayBeforeChooseMs)
         repository.setHideUid(hideUidBefore)
+    }
+
+    /** Ảnh thẻ Che UID khi có cảnh báo, ở cỡ chữ thường, 130% và 200%; nền sáng. */
+    @Test fun `warning shots`() {
+        fun shootWarning(name: String, accessibility: AccessibilityState, fontScale: Float) {
+            RuntimeEnvironment.setFontScale(fontScale)
+            try {
+                val scenario = showSettings(hideUidOn = true, accessibility = accessibility)
+                compose.onNodeWithText("Mở Thiết lập").performScrollTo()
+                compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+                shoot(scenario, name)
+            } finally {
+                RuntimeEnvironment.setFontScale(1f)
+            }
+        }
+        val off = AccessibilityState.OFF
+        val dead = AccessibilityState.NOT_RESPONDING
+        shootWarning("settings-hide-uid-warning-off-bottom-light", off, 1f)
+        shootWarning("settings-hide-uid-warning-off-bottom-font130", off, 1.3f)
+        shootWarning("settings-hide-uid-warning-not-responding-light", dead, 1f)
+        shootWarning("settings-hide-uid-warning-not-responding-font130", dead, 1.3f)
+        shootWarning("settings-hide-uid-warning-font200", off, 2f)
     }
 }
