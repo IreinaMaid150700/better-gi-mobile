@@ -7,15 +7,15 @@ import org.junit.Test
 
 class TouchTestCsvTest {
     private fun write(header: List<Pair<String, String>>): List<String> {
-        val taps = FakeLog(TAPS, 0)
-        val random = FakeLog(SMALL_RANDOM, 2_000_000L * MS)
+        val taps = FakeLog(GENERATED_TAPS, 0)
+        val random = FakeLog(SMALL_RANDOM, 2_000_000L * NS_PER_MS)
         val gestures = (taps.gestures.take(2) + random.gestures.take(1)).toMutableList()
         gestures[0] = gestures[0].copy(
             changes = listOf(PlannedChange(0, true, 1), PlannedChange(2, false, 31)), outcome = GestureOutcome.CANCELLED,
         )
         val touches = taps.touches.take(3) + random.touches.take(1)
         val report = TouchTestScorer.score(
-            TouchTestInput(LANE_POINTS, TAPS, SMALL_RANDOM, taps.gestures + random.gestures, taps.touches + random.touches,
+            TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, taps.gestures + random.gestures, taps.touches + random.touches,
                 emptyList(), true),
         )
         val sb = StringBuilder()
@@ -39,7 +39,15 @@ class TouchTestCsvTest {
         assertThat(rows.kind("gesture")).hasSize(3)
         assertThat(rows.kind("touch")).hasSize(4)
         assertThat(rows.kind("interruption")).containsExactly("interruption,SCREEN_OFF,99")
+        assertThat(rows.kind("cancels_per_minute")).isNotEmpty()
+        assertThat(rows.kind("latency").map { it.split(',')[1] })
+            .containsAtLeast("all", "press", "release", "hold_30_press", "hold_80_release", "send_to_inject", "inject_to_handled")
         assertThat(rows.kind("verdict").single()).isEqualTo("verdict,PASSED_ON_TEST_SCREEN,,")
+    }
+
+    @Test fun `one cancels_per_minute row for each minute of part two`() {
+        val rows = write(emptyList()).kind("cancels_per_minute")
+        assertThat(rows).containsExactly("cancels_per_minute,1,0")
     }
 
     @Test fun `gesture row carries changes outcome and result`() {
@@ -56,7 +64,7 @@ class TouchTestCsvTest {
 
     @Test fun `criterion rows summarise the report`() {
         val c = write(emptyList()).kind("criterion")
-        assertThat(c).contains("criterion,TAPS_P95,TAPS,PASSED,5,40,MS")
+        assertThat(c).contains("criterion,TAPS_PRESS_P95,TAPS,PASSED,5,40,MS")
         assertThat(c).contains("criterion,ANOMALY_OFF_LANE,,PASSED,0,0,COUNT")
     }
 
@@ -66,7 +74,7 @@ class TouchTestCsvTest {
         val sb = StringBuilder()
         // Dòng có xuống dòng nằm trong ngoặc kép nên cắt theo '\n' không đủ; kiểm trực tiếp.
         writeTouchTestCsv(sb, listOf("x" to "l1\nl2"), emptyList(), emptyList(), emptyList(), emptyList(),
-            TouchTestScorer.score(TouchTestInput(LANE_POINTS, TAPS, SMALL_RANDOM, emptyList(), emptyList(), emptyList(), true)))
+            TouchTestScorer.score(TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, emptyList(), emptyList(), emptyList(), true)))
         assertThat(sb.toString()).startsWith("header,x,\"l1\nl2\"\n")
     }
 }

@@ -19,8 +19,10 @@ data class RefreshRateSample(val phase: RefreshPhase, val atNanos: Long, val hz:
  * - `touch,bài,eventNanos,handledNanos,action,pointerId,pointerCount,x,y,lane,distancePx,deviceId,toolType,flags,pressure`
  *   (cờ ghi thập phân)
  * - `interruption,lý do,nanos`
- * - `cancels_per_minute,số` (trống khi bài 2 chưa chạy)
- * - `latency,phạm vi,số mẫu,p50,p95,p99,max` (ms; phạm vi: `all`, `hold_<ms>`, `send_to_inject`, `inject_to_handled`)
+ * - `cancels_per_minute,phút,số lần hủy` (một dòng cho mỗi phút của bài 2, phút tính từ 1; không có dòng nào khi bài 2
+ *   chưa chạy; trung bình nằm ở dòng `criterion` của `RANDOM_CANCELS_PER_MINUTE`)
+ * - `latency,phạm vi,số mẫu,p50,p95,p99,max` (ms; phạm vi: `all` gộp, `press`, `release`, `hold_<ms>_press`,
+ *   `hold_<ms>_release`, `send_to_inject`, `inject_to_handled`)
  * - `criterion,mã,bài,trạng thái,đo được,ngưỡng,đơn vị`
  * - `verdict,kết luận,lý do không hợp lệ,nanos`
  *
@@ -55,12 +57,17 @@ fun writeTouchTestCsv(
         )
     }
     interruptions.forEach { row("interruption", it.reason, it.atNanos) }
-    row("cancels_per_minute", report.cancelsPerMinute?.let(::num))
+    report.cancelsByMinute.forEach { row("cancels_per_minute", it.minute, it.count) }
     fun latency(scope: String, s: LatencyStats?) {
         if (s != null) row("latency", scope, s.count, s.p50Ms?.let(::num), s.p95Ms?.let(::num), s.p99Ms?.let(::num), s.maxMs?.let(::num))
     }
     latency("all", report.tapLatency)
-    report.tapLevels.forEach { latency("hold_${it.holdMs}", it.latency) }
+    latency("press", report.tapPress)
+    latency("release", report.tapRelease)
+    report.tapLevels.forEach {
+        latency("hold_${it.holdMs}_press", it.press)
+        latency("hold_${it.holdMs}_release", it.release)
+    }
     latency("send_to_inject", report.sendToInject)
     latency("inject_to_handled", report.injectToHandled)
     report.criteria.forEach {

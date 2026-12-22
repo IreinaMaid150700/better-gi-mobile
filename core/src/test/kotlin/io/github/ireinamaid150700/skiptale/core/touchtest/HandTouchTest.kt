@@ -25,4 +25,11 @@ class HandTouchTest {
         assertThat(isHandTouch(clean.copy(flags = 0), false)).isFalse()
         assertThat(isHandTouch(clean.copy(flags = FLAG_IS_ACCESSIBILITY_EVENT or 0x1), true)).isFalse()
     }
+
+    @Test fun `cancel is never a hand touch`() {
+        val cancel = clean.copy(action = TouchAction.CANCEL, deviceId = 7, toolType = TOOL_TYPE_FINGER, flags = 0)
+        assertThat(isHandTouch(cancel, true)).isFalse()
+        assertThat(isHandTouch(cancel.copy(action = TouchAction.MOVE), true)).isTrue()
+        assertThat(isHandTouch(cancel.copy(action = TouchAction.UP), true)).isTrue()
+    }
 }

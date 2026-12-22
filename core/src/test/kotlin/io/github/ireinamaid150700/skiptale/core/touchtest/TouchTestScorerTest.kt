@@ -6,9 +6,9 @@ import org.junit.Test
 
 class TouchTestScorerTest {
     private val t0 = 1_000_000_000_000L
-    private val r0 = t0 + 1_000_000L * MS
+    private val r0 = t0 + 1_000_000L * NS_PER_MS
 
-    private fun tapsLog(inject: Long = 2, handle: Long = 3) = FakeLog(TAPS, t0, inject, handle)
+    private fun tapsLog(inject: Long = 2, handle: Long = 3) = FakeLog(GENERATED_TAPS, t0, inject, handle)
     private fun randomLog() = FakeLog(SMALL_RANDOM, r0)
 
     private fun input(
@@ -18,7 +18,7 @@ class TouchTestScorerTest {
         interruptions: List<Interruption> = emptyList(),
         supported: Boolean = true,
     ) = TouchTestInput(
-        LANE_POINTS, TAPS, SMALL_RANDOM,
+        LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM,
         (taps?.gestures.orEmpty() + random?.gestures.orEmpty()),
         (taps?.touches.orEmpty() + random?.touches.orEmpty() + extraTouches).sortedBy { it.eventNanos },
         interruptions, supported,
@@ -43,34 +43,36 @@ class TouchTestScorerTest {
         assertThat(r.tapLatency!!.count).isEqualTo(2000)
         assertThat(r.sendToInject!!.p50Ms).isEqualTo(2.0)
         assertThat(r.injectToHandled!!.p50Ms).isEqualTo(3.0)
-        assertThat(r.tapLevels.all { it.latency.p50Ms == 5.0 }).isTrue()
+        assertThat(r.tapLevels.all { it.press.p50Ms == 5.0 && it.release.p50Ms == 5.0 }).isTrue()
     }
 
     @Test fun `percentiles are nearest rank`() {
         // 2000 mẫu: 6% chậm hơn 10 ms; p95 là mẫu thứ 1900 nên rơi vào nhóm chậm.
         val log = tapsLog()
-        for (i in log.touches.indices) if (i % 16 == 0) log.touches[i] = log.touches[i].let { it.copy(handledNanos = it.handledNanos + 10 * MS) }
+        for (i in log.touches.indices) if (i % 16 == 0) log.touches[i] = log.touches[i].let { it.copy(handledNanos = it.handledNanos + 10 * NS_PER_MS) }
         val r = TouchTestScorer.score(input(taps = log))
         assertThat(r.tapLatency!!.p50Ms).isEqualTo(5.0)
         assertThat(r.tapLatency!!.p95Ms).isEqualTo(15.0)
+        assertThat(r.tapPress!!.p95Ms).isEqualTo(15.0)
+        assertThat(r.tapRelease!!.p95Ms).isEqualTo(5.0)
         assertThat(r.tapLatency!!.maxMs).isEqualTo(15.0)
         assertThat(r.measured(CriterionCode.TAPS_SLOW_COUNT)).isEqualTo(0.0)
     }
 
     @Test fun `p95 minus p50 above 8 ms fails`() {
         val log = tapsLog()
-        for (i in log.touches.indices) if (i % 16 == 0) log.touches[i] = log.touches[i].let { it.copy(handledNanos = it.handledNanos + 10 * MS) }
+        for (i in log.touches.indices) if (i % 16 == 0) log.touches[i] = log.touches[i].let { it.copy(handledNanos = it.handledNanos + 10 * NS_PER_MS) }
         val r = TouchTestScorer.score(input(taps = log))
         assertThat(r.verdict).isEqualTo(Verdict.FAILED)
-        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_P95_MINUS_P50)
-        assertThat(r.measured(CriterionCode.TAPS_P95_MINUS_P50)).isEqualTo(10.0)
+        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_PRESS_P95_MINUS_P50)
+        assertThat(r.measured(CriterionCode.TAPS_PRESS_P95_MINUS_P50)).isEqualTo(10.0)
     }
 
     @Test fun `p99 minus p50 above 20 ms fails and slow count is reported`() {
         val log = tapsLog()
-        for (i in log.touches.indices) if (i % 50 == 0) log.touches[i] = log.touches[i].let { it.copy(handledNanos = it.handledNanos + 60 * MS) }
+        for (i in log.touches.indices) if (i % 50 == 0) log.touches[i] = log.touches[i].let { it.copy(handledNanos = it.handledNanos + 60 * NS_PER_MS) }
         val r = TouchTestScorer.score(input(taps = log))
-        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_P99_MINUS_P50)
+        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_PRESS_P99_MINUS_P50)
         assertThat(r.measured(CriterionCode.TAPS_SLOW_COUNT)).isEqualTo(40.0)
         assertThat(r.measured(CriterionCode.TAPS_MAX_LATENCY)).isEqualTo(65.0)
         assertThat(r.criteria.single { it.code == CriterionCode.TAPS_SLOW_COUNT }.status).isEqualTo(CriterionStatus.INFO)
@@ -78,8 +80,8 @@ class TouchTestScorerTest {
 
     @Test fun `p95 above 40 ms fails`() {
         val r = TouchTestScorer.score(input(taps = tapsLog(inject = 20, handle = 25)))
-        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_P95)
-        assertThat(r.measured(CriterionCode.TAPS_P95)).isEqualTo(45.0)
+        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_PRESS_P95, CriterionCode.TAPS_RELEASE_P95)
+        assertThat(r.measured(CriterionCode.TAPS_PRESS_P95)).isEqualTo(45.0)
     }
 
     @Test fun `a 30 ms tap that never arrives fails`() {
@@ -104,8 +106,6 @@ class TouchTestScorerTest {
     private fun laneEnd(log: FakeLog, i: Int): Long = log.scenario.changes[i + laneNext(log, i)].atMs - log.scenario.changes[i].atMs
 
     // ---- Không hợp lệ
-
-    private fun hand(base: TouchRecord) = base
 
     private val someEvent get() = tapsLog().touches[100]
 
@@ -138,13 +138,13 @@ class TouchTestScorerTest {
     @Test fun `gesture cancelled within 100 ms of a hand touch is invalid`() {
         val taps = tapsLog()
         val g = taps.gestures[10]
-        taps.gestures[10] = g.copy(outcome = GestureOutcome.CANCELLED, resultNanos = g.sentNanos + 5 * MS)
-        val handEvent = taps.touches[10].copy(toolType = TOOL_TYPE_FINGER, eventNanos = g.sentNanos + 100 * MS)
+        taps.gestures[10] = g.copy(outcome = GestureOutcome.CANCELLED, resultNanos = g.sentNanos + 5 * NS_PER_MS)
+        val handEvent = taps.touches[10].copy(toolType = TOOL_TYPE_FINGER, eventNanos = g.sentNanos + 100 * NS_PER_MS)
         val r = TouchTestScorer.score(input(taps = taps, extraTouches = listOf(handEvent)))
         assertThat(r.verdict).isEqualTo(Verdict.INVALID)
         assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
         // Cử chỉ bị hủy sớm hơn chạm tay nên lý do đầu tiên theo thời gian là lúc bị hủy.
-        assertThat(r.invalidAtNanos).isEqualTo(g.sentNanos + 5 * MS)
+        assertThat(r.invalidAtNanos).isEqualTo(g.sentNanos + 5 * NS_PER_MS)
     }
 
     @Test fun `interruption is invalid with its reason, first in time wins`() {
@@ -152,12 +152,12 @@ class TouchTestScorerTest {
         val r = TouchTestScorer.score(
             input(
                 extraTouches = listOf(e.copy(toolType = TOOL_TYPE_FINGER)),
-                interruptions = listOf(Interruption(InvalidReason.ACCESSIBILITY_OFF, e.eventNanos - 5 * MS)),
+                interruptions = listOf(Interruption(InvalidReason.ACCESSIBILITY_OFF, e.eventNanos - 5 * NS_PER_MS)),
             ),
         )
         assertThat(r.verdict).isEqualTo(Verdict.INVALID)
         assertThat(r.invalidReason).isEqualTo(InvalidReason.ACCESSIBILITY_OFF)
-        assertThat(r.invalidAtNanos).isEqualTo(e.eventNanos - 5 * MS)
+        assertThat(r.invalidAtNanos).isEqualTo(e.eventNanos - 5 * NS_PER_MS)
     }
 
     // ---- Bất thường trên sự kiện Trợ năng
@@ -188,7 +188,7 @@ class TouchTestScorerTest {
     @Test fun `lane touched with no pending press command fails`() {
         val taps = tapsLog()
         val last = taps.touches.last()
-        val extra = last.copy(action = TouchAction.DOWN, eventNanos = last.eventNanos + 500 * MS, handledNanos = last.handledNanos + 500 * MS, pointerCount = 1)
+        val extra = last.copy(action = TouchAction.DOWN, eventNanos = last.eventNanos + 500 * NS_PER_MS, handledNanos = last.handledNanos + 500 * NS_PER_MS, pointerCount = 1)
         val r = TouchTestScorer.score(input(taps = taps, extraTouches = listOf(extra)))
         assertThat(r.verdict).isEqualTo(Verdict.FAILED)
         assertThat(r.failedCodes()).contains(CriterionCode.ANOMALY_UNEXPECTED_DOWN)
@@ -217,7 +217,7 @@ class TouchTestScorerTest {
     @Test fun `random CANCEL event fails`() {
         val random = randomLog()
         val e = random.touches[1]
-        val cancel = e.copy(action = TouchAction.CANCEL, eventNanos = e.eventNanos + 50 * MS, handledNanos = e.handledNanos + 50 * MS)
+        val cancel = e.copy(action = TouchAction.CANCEL, eventNanos = e.eventNanos + 50 * NS_PER_MS, handledNanos = e.handledNanos + 50 * NS_PER_MS)
         val r = TouchTestScorer.score(input(random = random, extraTouches = listOf(cancel)))
         assertThat(r.failedCodes()).contains(CriterionCode.RANDOM_NO_CANCEL_EVENTS)
         assertThat(r.measured(CriterionCode.RANDOM_NO_CANCEL_EVENTS)).isEqualTo(1.0)
@@ -234,7 +234,7 @@ class TouchTestScorerTest {
     @Test fun `random double press fails the order`() {
         val random = randomLog()
         val e = random.touches[0]
-        val dup = e.copy(eventNanos = e.eventNanos + 10 * MS, handledNanos = e.handledNanos + 10 * MS)
+        val dup = e.copy(eventNanos = e.eventNanos + 10 * NS_PER_MS, handledNanos = e.handledNanos + 10 * NS_PER_MS)
         val r = TouchTestScorer.score(input(random = random, extraTouches = listOf(dup)))
         assertThat(r.failedCodes()).contains(CriterionCode.RANDOM_ORDER_MATCHES)
     }
@@ -242,7 +242,7 @@ class TouchTestScorerTest {
     /** Cử chỉ nhấn làn 1 bị hủy ở 200 ms: hai làn đang giữ mất, lệnh nhả của chúng không bao giờ gửi. */
     private fun cancelledMidway(): FakeLog {
         val random = randomLog()
-        random.gestures[1] = random.gestures[1].copy(outcome = GestureOutcome.CANCELLED, resultNanos = r0 + 200 * MS)
+        random.gestures[1] = random.gestures[1].copy(outcome = GestureOutcome.CANCELLED, resultNanos = r0 + 200 * NS_PER_MS)
         random.gestures.removeAt(3); random.gestures.removeAt(2) // nhả làn 1 rồi làn 0
         random.touches.removeAt(3); random.touches.removeAt(2)
         return random
@@ -257,7 +257,7 @@ class TouchTestScorerTest {
     @Test fun `after the skip the lane is compared normally again`() {
         val random = cancelledMidway()
         val last = random.touches.last()
-        val dup = last.copy(action = TouchAction.UP, eventNanos = last.eventNanos + 10 * MS, handledNanos = last.handledNanos + 10 * MS, pointerCount = 1)
+        val dup = last.copy(action = TouchAction.UP, eventNanos = last.eventNanos + 10 * NS_PER_MS, handledNanos = last.handledNanos + 10 * NS_PER_MS, pointerCount = 1)
         val r = TouchTestScorer.score(input(random = random, extraTouches = listOf(dup)))
         assertThat(r.failedCodes()).contains(CriterionCode.RANDOM_ORDER_MATCHES)
     }
@@ -271,12 +271,12 @@ class TouchTestScorerTest {
     @Test fun `hold deviation is reported from received down to up`() {
         val random = randomLog()
         // UP của làn 0 (lần giữ 400 ms) đến muộn 7 ms.
-        random.touches[3] = random.touches[3].let { it.copy(eventNanos = it.eventNanos + 7 * MS, handledNanos = it.handledNanos + 7 * MS) }
+        random.touches[3] = random.touches[3].let { it.copy(eventNanos = it.eventNanos + 7 * NS_PER_MS, handledNanos = it.handledNanos + 7 * NS_PER_MS) }
         val r = TouchTestScorer.score(input(random = random))
         assertThat(r.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
-        assertThat(r.holdDeviation!!.maxMs).isEqualTo(7.0)
+        assertThat(r.holdDeviation!!.maxMs).isEqualTo(8.0)
         assertThat(r.holdDeviation!!.count).isEqualTo(3)
-        assertThat(r.holdDeviation!!.p50Ms).isEqualTo(0.0)
+        assertThat(r.holdDeviation!!.p50Ms).isAtMost(1.0)
     }
 
     // ---- Chỉ có bài 1
@@ -286,14 +286,15 @@ class TouchTestScorerTest {
         assertThat(r.partStatus[TouchTestPart.TAPS]).isEqualTo(PartStatus.PASSED)
         assertThat(r.partStatus[TouchTestPart.RANDOM]).isEqualTo(PartStatus.NOT_RUN)
         assertThat(r.verdict).isEqualTo(Verdict.FAILED)
-        assertThat(r.failedCriteria).isEmpty()
         assertThat(r.cancelsPerMinute).isNull()
+        assertThat(r.cancelsByMinute).isEmpty()
         val rc = r.criteria.filter { it.part == TouchTestPart.RANDOM }
-        assertThat(rc.map { it.status }.toSet()).containsExactly(CriterionStatus.NOT_RUN)
+        assertThat(rc.filter { it.code != CriterionCode.PART_NOT_RUN }.map { it.status }.toSet())
+            .containsExactly(CriterionStatus.NOT_RUN)
     }
 
     @Test fun `interrupted stop with only part one is invalid`() {
-        val r = TouchTestScorer.score(input(random = null, interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, t0 + 5L * MS))))
+        val r = TouchTestScorer.score(input(random = null, interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, t0 + 5L * NS_PER_MS))))
         assertThat(r.verdict).isEqualTo(Verdict.INVALID)
         assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
     }
@@ -303,11 +304,137 @@ class TouchTestScorerTest {
         val random = FakeLog(scenario, r0)
         val taps = tapsLog()
         val r = TouchTestScorer.score(
-            TouchTestInput(LANE_POINTS, TAPS, scenario, taps.gestures + random.gestures,
+            TouchTestInput(LANE_POINTS, GENERATED_TAPS, scenario, taps.gestures + random.gestures,
                 (taps.touches + random.touches).sortedBy { it.eventNanos }, emptyList(), true),
         )
         assertThat(r.failedCriteria).isEmpty()
         assertThat(r.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
-        assertThat(r.holdDeviation!!.maxMs).isEqualTo(0.0)
+        // Nhấn đầu (offset 0) sớm hơn 1 ms so với nhả (offset 1), nên lệch tối đa 1 ms.
+        assertThat(r.holdDeviation!!.maxMs).isAtMost(1.0)
+    }
+
+    // ---- Ghép theo thời gian, mức giữ theo lệnh, nhấn/nhả tách riêng
+
+    /** Chỉ số (trong kịch bản bài 1) của lần nhấn thứ [nth] của [lane] có mức giữ [hold], và chỉ số lần nhả của nó. */
+    private fun tapOf(log: FakeLog, hold: Long, nth: Int, lane: Int? = null): Pair<Int, Int> {
+        val ch = log.scenario.changes
+        val downs = ch.indices.filter { ch[it].down && (lane == null || ch[it].lane == lane) }
+            .filter { i -> val u = (i + 1 until ch.size).first { ch[it].lane == ch[i].lane }; ch[u].atMs - ch[i].atMs == hold }
+        val d = downs[nth]
+        return d to (d + 1 until ch.size).first { ch[it].lane == ch[d].lane }
+    }
+
+    @Test fun `mixed offsets zero and one still give exact latency`() {
+        val log = tapsLog()
+        assertThat(log.gestures.map { it.changes.single().offsetMs }.toSet()).containsExactly(0L, 1L)
+        val r = TouchTestScorer.score(input(taps = log))
+        assertThat(r.tapPress!!.p50Ms).isEqualTo(5.0)
+        assertThat(r.tapPress!!.maxMs).isEqualTo(5.0)
+        assertThat(r.tapRelease!!.maxMs).isEqualTo(5.0)
+        assertThat(r.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
+    }
+
+    @Test fun `steady 5 ms press and 14 ms release passes`() {
+        val r = TouchTestScorer.score(input(taps = FakeLog(GENERATED_TAPS, t0, injectMs = 2, handleMs = 3, releaseInjectMs = 11)))
+        assertThat(r.tapPress!!.p50Ms).isEqualTo(5.0)
+        assertThat(r.tapRelease!!.p50Ms).isEqualTo(14.0)
+        assertThat(r.tapLatency!!.p95Ms).isEqualTo(14.0)
+        assertThat(r.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
+    }
+
+    @Test fun `release spread alone fails the release criteria`() {
+        val log = tapsLog()
+        for (i in log.touches.indices) if (i % 16 == 1) log.touches[i] = log.touches[i].let { it.copy(handledNanos = it.handledNanos + 10 * NS_PER_MS) }
+        val r = TouchTestScorer.score(input(taps = log))
+        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_RELEASE_P95_MINUS_P50)
+    }
+
+    @Test fun `a cancelled release in part one does not shift later matches`() {
+        val log = tapsLog()
+        val (_, up) = tapOf(log, 50, 3)
+        val cancelled = log.touches[up]
+        log.gestures[up] = log.gestures[up].copy(outcome = GestureOutcome.CANCELLED)
+        log.touches[up] = cancelled.copy(action = TouchAction.CANCEL)
+        val r = TouchTestScorer.score(input(taps = log))
+        assertThat(r.verdict).isEqualTo(Verdict.FAILED)
+        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_ALL_RECEIVED)
+        assertThat(r.measured(CriterionCode.TAPS_ALL_RECEIVED)).isEqualTo(1.0)
+        assertThat(r.tapRelease!!.maxMs).isEqualTo(5.0)
+        assertThat(r.tapPress!!.maxMs).isEqualTo(5.0)
+        assertThat(r.tapLevels.single { it.holdMs == 50L }.let { it.expected - it.received }).isEqualTo(1)
+    }
+
+    @Test fun `a lost press in the middle of a lane fails only its level`() {
+        val log = tapsLog()
+        val (down, up) = tapOf(log, 30, 2, lane = 0)
+        val gone = setOf(log.touches[down], log.touches[up])
+        log.touches.removeAll { it in gone }
+        val r = TouchTestScorer.score(input(taps = log))
+        assertThat(r.failedCodes()).containsExactly(CriterionCode.TAPS_ALL_RECEIVED)
+        assertThat(r.tapLevels.map { it.expected - it.received }).containsExactly(1, 0, 0).inOrder()
+        assertThat(r.tapPress!!.maxMs).isEqualTo(5.0)
+    }
+
+    @Test fun `a lost release alone counts the tap as missing at its level`() {
+        val log = tapsLog()
+        val (_, up) = tapOf(log, 80, 5)
+        val gone = log.touches[up]
+        log.touches.remove(gone)
+        val r = TouchTestScorer.score(input(taps = log))
+        assertThat(r.failedCodes()).contains(CriterionCode.TAPS_ALL_RECEIVED)
+        assertThat(r.measured(CriterionCode.TAPS_ALL_RECEIVED)).isEqualTo(1.0)
+        assertThat(r.tapLevels.map { it.expected - it.received }).containsExactly(0, 0, 1).inOrder()
+    }
+
+    @Test fun `a rejected press does not shift the levels of later taps`() {
+        val log = tapsLog()
+        val (down, up) = tapOf(log, 50, 4, lane = 1)
+        log.gestures[down] = log.gestures[down].copy(outcome = GestureOutcome.REJECTED)
+        val gone = setOf(log.touches[down], log.touches[up])
+        val goneGestures = setOf(log.gestures[up])
+        log.touches.removeAll { it in gone }
+        log.gestures.removeAll { it in goneGestures }
+        val r = TouchTestScorer.score(input(taps = log))
+        assertThat(r.measured(CriterionCode.TAPS_ALL_RECEIVED)).isEqualTo(1.0)
+        assertThat(r.tapLevels.map { it.expected - it.received }).containsExactly(0, 1, 0).inOrder()
+        assertThat(r.tapPress!!.maxMs).isEqualTo(5.0)
+        assertThat(r.tapRelease!!.maxMs).isEqualTo(5.0)
+        assertThat(r.failedCodes()).doesNotContain(CriterionCode.ANOMALY_UNEXPECTED_DOWN)
+    }
+
+    @Test fun `cancels are counted for every minute of part two`() {
+        val scenario = Scenario(
+            TouchTestPart.RANDOM, 1,
+            listOf(
+                io.github.ireinamaid150700.skiptale.core.touch.LaneChange(0, 0, true),
+                io.github.ireinamaid150700.skiptale.core.touch.LaneChange(100, 0, false),
+                io.github.ireinamaid150700.skiptale.core.touch.LaneChange(150_000, 0, true),
+                io.github.ireinamaid150700.skiptale.core.touch.LaneChange(150_100, 0, false),
+            ),
+        )
+        val log = FakeLog(scenario, r0)
+        log.gestures[1] = log.gestures[1].copy(outcome = GestureOutcome.CANCELLED)
+        log.gestures[3] = log.gestures[3].copy(outcome = GestureOutcome.CANCELLED)
+        val r = TouchTestScorer.score(
+            TouchTestInput(LANE_POINTS, GENERATED_TAPS, scenario, tapsLog().gestures + log.gestures, emptyList(), emptyList(), true),
+        )
+        assertThat(r.cancelsByMinute).containsExactly(MinuteCancels(1, 1), MinuteCancels(2, 0), MinuteCancels(3, 1)).inOrder()
+        assertThat(r.cancelsPerMinute).isWithin(1e-9).of(2 / (150_100 / 60_000.0))
+    }
+
+    @Test fun `a part that did not run is a failed criterion unless the run is invalid`() {
+        val r = TouchTestScorer.score(input(random = null))
+        assertThat(r.failedCriteria.map { it.code to it.part }).containsExactly(CriterionCode.PART_NOT_RUN to TouchTestPart.RANDOM)
+        val invalid = TouchTestScorer.score(input(random = null, interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, 1))))
+        assertThat(invalid.failedCriteria).isEmpty()
+    }
+
+    @Test fun `system CANCEL event with a foreign device id is not a hand touch`() {
+        val random = randomLog()
+        val e = random.touches[1]
+        val cancel = e.copy(action = TouchAction.CANCEL, deviceId = 4, flags = 0, eventNanos = e.eventNanos + 50 * NS_PER_MS, handledNanos = e.handledNanos + 50 * NS_PER_MS)
+        val r = TouchTestScorer.score(input(random = random, extraTouches = listOf(cancel)))
+        assertThat(r.verdict).isEqualTo(Verdict.FAILED)
+        assertThat(r.failedCodes()).contains(CriterionCode.RANDOM_NO_CANCEL_EVENTS)
     }
 }

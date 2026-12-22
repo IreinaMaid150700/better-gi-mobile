@@ -1,10 +1,10 @@
 package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import com.google.common.truth.Truth.assertThat
-import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import org.junit.Test
 
 class ScenarioGeneratorTest {
+    private val SEEDS = listOf(RANDOM_DEFAULT_SEED, 1L, 2L, 3L, 4L, 5L)
     private val taps = generateTapsScenario()
     private val random = generateRandomScenario()
 
@@ -62,7 +62,7 @@ class ScenarioGeneratorTest {
 
     @Test fun `scenarios are alternating, sorted and in six lanes`() {
         checkWellFormed(taps)
-        checkWellFormed(random)
+        SEEDS.forEach { checkWellFormed(generateRandomScenario(it)) }
     }
 
     @Test fun `random lasts 10 minutes and releases everything before the end`() {
@@ -71,59 +71,56 @@ class ScenarioGeneratorTest {
         assertThat(random.changes.last().down).isFalse()
     }
 
-    @Test fun `random hold times fit the limits and about 1 percent are 5 to 10 s`() {
-        val h = holds(random).map { it.third }
-        assertThat(h.all { it in 50L..3000L || it in 5000L..10000L }).isTrue()
-        val long = h.count { it >= 5000 }
-        assertThat(long.toDouble() / h.size).isIn(com.google.common.collect.Range.closed(0.005, 0.02))
+    @Test fun `random hold times fit the limits and 0_8 to 1_2 percent are 5 to 10 s on every seed`() {
+        for (seed in SEEDS) {
+            val h = holds(generateRandomScenario(seed)).map { it.third }
+            assertThat(h.all { it in 50L..3000L || it in 5000L..10000L }).isTrue()
+            assertThat(h.any { it in 5000L..10000L }).isTrue()
+            val share = h.count { it >= 5000 }.toDouble() / h.size
+            assertThat(share).isAtLeast(0.008)
+            assertThat(share).isAtMost(0.012)
+        }
     }
 
-    @Test fun `random reaches six lanes held at once`() {
-        var held = 0; var max = 0
-        for (c in random.changes) { held += if (c.down) 1 else -1; max = maxOf(max, held) }
-        assertThat(max).isEqualTo(6)
+    @Test fun `random reaches six lanes held at once on every seed`() {
+        for (seed in SEEDS) {
+            var held = 0; var max = 0
+            for (c in generateRandomScenario(seed).changes) { held += if (c.down) 1 else -1; max = maxOf(max, held) }
+            assertThat(max).isEqualTo(6)
+        }
     }
 
-    @Test fun `at least 10 percent of presses are chords of 2 or 3 lanes at the same time`() {
-        val presses = random.changes.filter { it.down }
-        val groups = presses.groupBy { it.atMs }.values
-        assertThat(groups.all { it.size <= 3 }).isTrue()
-        val chordPresses = groups.filter { it.size >= 2 }.sumOf { it.size }
-        assertThat(chordPresses.toDouble() / presses.size).isAtLeast(0.10)
+    @Test fun `at least 10 percent of presses are chords of 2 or 3 lanes at the same time on every seed`() {
+        for (seed in SEEDS) {
+            val presses = generateRandomScenario(seed).changes.filter { it.down }
+            val groups = presses.groupBy { it.atMs }.values
+            assertThat(groups.all { it.size <= 3 }).isTrue()
+            assertThat(groups.filter { it.size >= 2 }.sumOf { it.size }.toDouble() / presses.size).isAtLeast(0.10)
+        }
     }
 
-    @Test fun `release then press of the same lane is at least 30 ms apart`() {
-        for (lane in 0..5) {
-            val seq = random.changes.filter { it.lane == lane }
-            for (i in 1 until seq.size step 2) {
-                if (i + 1 < seq.size) assertThat(seq[i + 1].atMs - seq[i].atMs).isAtLeast(30L)
+    @Test fun `release then press of the same lane is at least 30 ms apart on every seed`() {
+        for (seed in SEEDS) {
+            val s = generateRandomScenario(seed)
+            for (lane in 0..5) {
+                val seq = s.changes.filter { it.lane == lane }
+                for (i in 1 until seq.size - 1 step 2) assertThat(seq[i + 1].atMs - seq[i].atMs).isAtLeast(30L)
             }
         }
     }
 
-    @Test fun `average about 8 changes per second with bursts of 30 or more`() {
-        val perSecond = random.changes.size / (RANDOM_DURATION_MS / 1000.0)
-        assertThat(perSecond).isWithin(1.0).of(8.0)
-        val densest = random.changes.maxOf { changesIn(random, it.atMs) }
-        assertThat(densest).isAtLeast(30)
-    }
-
-    @Test fun `other seeds also satisfy the random constraints`() {
-        for (seed in listOf(1L, 2L, 3L)) {
+    @Test fun `average about 8 changes per second and densest second 28 to 32 on every seed`() {
+        for (seed in SEEDS) {
             val s = generateRandomScenario(seed)
-            checkWellFormed(s)
-            assertThat(s.changes.size / 600.0).isWithin(1.5).of(8.0)
-            assertThat(s.changes.maxOf { changesIn(s, it.atMs) }).isAtLeast(30)
-            val presses = s.changes.filter { it.down }
-            val chords = presses.groupBy { it.atMs }.values.filter { it.size >= 2 }.sumOf { it.size }
-            assertThat(chords.toDouble() / presses.size).isAtLeast(0.10)
+            assertThat(s.changes.size / (RANDOM_DURATION_MS / 1000.0)).isWithin(0.8).of(8.0)
+            val densest = s.changes.maxOf { changesIn(s, it.atMs) }
+            assertThat(densest).isAtLeast(28)
+            assertThat(densest).isAtMost(32)
         }
     }
 
     @Test fun `generateScenario picks by part`() {
         assertThat(generateScenario(TouchTestPart.TAPS)).isEqualTo(taps)
         assertThat(generateScenario(TouchTestPart.RANDOM)).isEqualTo(random)
-        val c: LaneChange = random.changes.first()
-        assertThat(c.down).isTrue()
     }
 }

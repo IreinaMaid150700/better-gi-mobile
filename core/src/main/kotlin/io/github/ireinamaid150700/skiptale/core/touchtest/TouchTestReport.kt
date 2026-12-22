@@ -2,20 +2,73 @@ package io.github.ireinamaid150700.skiptale.core.touchtest
 
 /** Mã tiêu chí. Giao diện tự dịch mã sang chữ. */
 enum class CriterionCode {
-    // Bài 1
-    TAPS_ALL_RECEIVED, TAPS_P95_MINUS_P50, TAPS_P99_MINUS_P50, TAPS_P95,
-    TAPS_MAX_LATENCY, TAPS_SLOW_COUNT,
+    /** Bài 1: số lần nhấn thiếu DOWN hoặc thiếu UP (phải bằng 0). */
+    TAPS_ALL_RECEIVED,
 
-    // Bài 2
-    RANDOM_NO_CANCELLED_GESTURES, RANDOM_NO_CANCEL_EVENTS, RANDOM_ORDER_MATCHES,
-    RANDOM_CANCELS_PER_MINUTE, RANDOM_HOLD_DEVIATION_P50, RANDOM_HOLD_DEVIATION_P95, RANDOM_HOLD_DEVIATION_MAX,
+    /** Bài 1, độ trễ lúc nhấn: p95 − p50. */
+    TAPS_PRESS_P95_MINUS_P50,
 
-    // Bất thường trên sự kiện Trợ năng (chung cho hai bài)
-    ANOMALY_OFF_LANE, ANOMALY_EXTRA_POINTERS, ANOMALY_UNEXPECTED_DOWN,
+    /** Bài 1, độ trễ lúc nhấn: p99 − p50. */
+    TAPS_PRESS_P99_MINUS_P50,
+
+    /** Bài 1, độ trễ lúc nhấn: p95. */
+    TAPS_PRESS_P95,
+
+    /** Bài 1, độ trễ lúc nhả: p95 − p50. */
+    TAPS_RELEASE_P95_MINUS_P50,
+
+    /** Bài 1, độ trễ lúc nhả: p99 − p50. */
+    TAPS_RELEASE_P99_MINUS_P50,
+
+    /** Bài 1, độ trễ lúc nhả: p95. */
+    TAPS_RELEASE_P95,
+
+    /** Bài 1, tham khảo: độ trễ lớn nhất (nhấn và nhả gộp). */
+    TAPS_MAX_LATENCY,
+
+    /** Bài 1, tham khảo: số lần chậm hơn p50 quá 50 ms (tính riêng nhấn và nhả rồi cộng). */
+    TAPS_SLOW_COUNT,
+
+    /** Bài 2: số cử chỉ bị hủy hoặc bị từ chối (phải bằng 0). */
+    RANDOM_NO_CANCELLED_GESTURES,
+
+    /** Bài 2: số sự kiện CANCEL màn thử nhận được (phải bằng 0). */
+    RANDOM_NO_CANCEL_EVENTS,
+
+    /** Bài 2: số chỗ thứ tự nhấn/nhả lệch kịch bản (phải bằng 0). */
+    RANDOM_ORDER_MATCHES,
+
+    /** Bài 2, tham khảo: số lần hủy mỗi phút, trung bình. Từng phút nằm ở [TouchTestReport.cancelsByMinute]. */
+    RANDOM_CANCELS_PER_MINUTE,
+
+    /** Bài 2, tham khảo: độ lệch thời gian giữ so với kịch bản, p50. */
+    RANDOM_HOLD_DEVIATION_P50,
+
+    /** Bài 2, tham khảo: độ lệch thời gian giữ so với kịch bản, p95. */
+    RANDOM_HOLD_DEVIATION_P95,
+
+    /** Bài 2, tham khảo: độ lệch thời gian giữ so với kịch bản, lớn nhất. */
+    RANDOM_HOLD_DEVIATION_MAX,
+
+    /** Chung: số sự kiện Trợ năng lệch quá 20 px so với điểm của làn. */
+    ANOMALY_OFF_LANE,
+
+    /** Chung: số sự kiện có nhiều con trỏ hơn số làn đang giữ theo lệnh. */
+    ANOMALY_EXTRA_POINTERS,
+
+    /** Chung: số lần làn nhận DOWN khi không có lệnh nhấn nào chưa ghép. */
+    ANOMALY_UNEXPECTED_DOWN,
+
+    /** Một bài chưa chạy mà lần chạy không bị gián đoạn; `part` là bài đó. */
+    PART_NOT_RUN,
 }
 
+/** Trạng thái một tiêu chí. */
 enum class CriterionStatus {
+    /** Đạt. */
     PASSED,
+
+    /** Trượt. */
     FAILED,
 
     /** Chỉ để tham khảo, không tính vào Đạt. */
@@ -25,6 +78,7 @@ enum class CriterionStatus {
     NOT_RUN,
 }
 
+/** Đơn vị của giá trị đo và ngưỡng. */
 enum class CriterionUnit { MS, COUNT, PER_MINUTE }
 
 /**
@@ -43,6 +97,7 @@ data class Criterion(
     val unit: CriterionUnit,
 )
 
+/** Kết quả của một bài. */
 enum class PartStatus { NOT_RUN, PASSED, FAILED }
 
 /** Số liệu của một tập độ trễ, ms. Phân vị theo nearest-rank. Các giá trị `null` khi [count] = 0. */
@@ -54,8 +109,23 @@ data class LatencyStats(
     val maxMs: Double?,
 )
 
-/** Số liệu bài 1 của một mức giữ: số lần nhấn kịch bản đòi, số lần nhận được, độ trễ (nhấn và nhả gộp). */
-data class HoldLevelStats(val holdMs: Long, val expected: Int, val received: Int, val latency: LatencyStats)
+/**
+ * Số liệu bài 1 của một mức giữ.
+ *
+ * @property expected số lần nhấn kịch bản đòi ở mức này.
+ * @property received số lần nhấn nhận đủ cả DOWN lẫn UP.
+ * @property press độ trễ lúc nhấn; [release] độ trễ lúc nhả.
+ */
+data class HoldLevelStats(
+    val holdMs: Long,
+    val expected: Int,
+    val received: Int,
+    val press: LatencyStats,
+    val release: LatencyStats,
+)
+
+/** Số cử chỉ bị hủy ở phút thứ [minute] (từ 1) của bài 2. */
+data class MinuteCancels(val minute: Int, val count: Int)
 
 /**
  * Kết quả chấm một lần chạy.
@@ -63,10 +133,12 @@ data class HoldLevelStats(val holdMs: Long, val expected: Int, val received: Int
  * @property invalidReason lý do đầu tiên theo thời gian khi [verdict] là INVALID, ngược lại `null`.
  * @property invalidAtNanos thời điểm của lý do đó.
  * @property criteria danh sách tiêu chí để hiện, kể cả tiêu chí chỉ tham khảo.
- * @property tapLatency độ trễ chung bài 1 (gửi → nhận, nhấn và nhả gộp); `null` khi bài 1 chưa chạy.
+ * @property tapLatency độ trễ gộp nhấn và nhả của bài 1 (chỉ tham khảo); `null` khi bài 1 chưa chạy.
+ * @property tapPress độ trễ lúc nhấn của bài 1; [tapRelease] lúc nhả.
  * @property tapLevels số liệu riêng từng mức giữ.
  * @property sendToInject đoạn gửi → tiêm; [injectToHandled] đoạn tiêm → nhận.
- * @property cancelsPerMinute số cử chỉ bị hủy mỗi phút ở bài 2; `null` khi bài 2 chưa chạy.
+ * @property cancelsPerMinute số cử chỉ bị hủy mỗi phút của bài 2, trung bình; `null` khi bài 2 chưa chạy.
+ * @property cancelsByMinute số cử chỉ bị hủy của từng phút bài 2; rỗng khi bài 2 chưa chạy.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
  */
 data class TouchTestReport(
@@ -76,10 +148,13 @@ data class TouchTestReport(
     val criteria: List<Criterion>,
     val partStatus: Map<TouchTestPart, PartStatus>,
     val tapLatency: LatencyStats?,
+    val tapPress: LatencyStats?,
+    val tapRelease: LatencyStats?,
     val tapLevels: List<HoldLevelStats>,
     val sendToInject: LatencyStats?,
     val injectToHandled: LatencyStats?,
     val cancelsPerMinute: Double?,
+    val cancelsByMinute: List<MinuteCancels>,
     val holdDeviation: LatencyStats?,
 ) {
     /** Các tiêu chí trượt. */

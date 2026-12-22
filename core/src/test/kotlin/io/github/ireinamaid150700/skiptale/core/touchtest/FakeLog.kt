@@ -5,28 +5,38 @@ import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
 import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
 
-const val MS = 1_000_000L
+const val NS_PER_MS = 1_000_000L
 
 val LANE_POINTS = List(6) { LanePoint(200f + it * 300f, 500f) }
 
-/** Log giả dựng trong test: mỗi lần nhấn/nhả của kịch bản là một cử chỉ một thay đổi (offset 1 ms) và một sự kiện. */
-class FakeLog(val scenario: Scenario, val startNanos: Long, val injectMs: Long = 2, val handleMs: Long = 3) {
+/**
+ * Log giả dựng trong test: mỗi lần nhấn/nhả của kịch bản là một cử chỉ một thay đổi và một sự kiện. Offset như bên
+ * Android: nhấn khi không làn nào giữ là 0 ms, nhấn khi đang giữ và nhả là 1 ms.
+ */
+class FakeLog(
+    val scenario: Scenario,
+    val startNanos: Long,
+    val injectMs: Long = 2,
+    val handleMs: Long = 3,
+    val releaseInjectMs: Long = injectMs,
+) {
     val gestures = ArrayList<GestureRecord>()
     val touches = ArrayList<TouchRecord>()
 
     init {
         val held = HashSet<Int>()
         scenario.changes.forEachIndexed { i, c ->
-            val sent = startNanos + c.atMs * MS
+            val sent = startNanos + c.atMs * NS_PER_MS
             val before = held.size
+            val offset = if (c.down && before == 0) 0L else 1L
             if (c.down) held += c.lane else held -= c.lane
             gestures += GestureRecord(
                 scenario.part, i.toLong() + idBase(), sent, before, held.size, 1,
-                listOf(PlannedChange(c.lane, c.down, 1)), GestureOutcome.COMPLETED, sent + 8 * MS,
+                listOf(PlannedChange(c.lane, c.down, offset)), GestureOutcome.COMPLETED, sent + 8 * NS_PER_MS,
             )
-            val event = sent + (1 + injectMs) * MS
+            val event = sent + (offset + if (c.down) injectMs else releaseInjectMs) * NS_PER_MS
             touches += touch(
-                scenario.part, event, event + handleMs * MS,
+                scenario.part, event, event + handleMs * NS_PER_MS,
                 if (c.down) TouchAction.DOWN else TouchAction.UP, c.lane,
                 if (c.down) held.size else before,
             )
@@ -54,4 +64,4 @@ val SMALL_RANDOM = Scenario(
     ),
 )
 
-val TAPS = generateTapsScenario()
+val GENERATED_TAPS = generateTapsScenario()
