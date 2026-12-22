@@ -2,6 +2,7 @@ package io.github.ireinamaid150700.skiptale.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.VisibleForTesting
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
 import io.github.ireinamaid150700.skiptale.core.engine.clampDelayMs
@@ -75,5 +76,11 @@ class SettingsRepository private constructor(context: Context) {
             instance ?: synchronized(this) {
                 instance ?: SettingsRepository(context.applicationContext).also { instance = it }
             }
+
+        /** Bỏ bản đang giữ, như lúc app được tạo lại; lần [get] sau đọc lại từ SharedPreferences. */
+        @VisibleForTesting
+        fun resetForTest() {
+            instance = null
+        }
     }
 }
