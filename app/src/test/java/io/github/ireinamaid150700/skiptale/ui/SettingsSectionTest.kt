@@ -209,16 +209,23 @@ class SettingsSectionTest : UiTestBase() {
     @Test fun shots() {
         val repository = SettingsRepository.get(app)
         val before = repository.settings.value
+        val hideUidBefore = repository.hideUid.value
         repository.setDelayBeforeChooseMs(1500)
         forEachVariant { variant ->
+            repository.setHideUid(false)
             launch {
                 compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("AutoSkip")).performClick()
                 shoot(it, "settings-$variant")
                 // Thẻ Che UID nằm cuối trang, ngoài màn đầu: cuộn tới rồi chụp thêm.
                 compose.onNodeWithText(limits).performScrollTo()
                 shoot(it, "settings-hide-uid-$variant")
+                // Bật công tắc khi Trợ năng chưa bật: thẻ hiện cảnh báo và nút "Mở Thiết lập".
+                compose.onNodeWithText(hideUidLabel).performClick()
+                compose.onNodeWithText("Mở Thiết lập").performScrollTo()
+                shoot(it, "settings-hide-uid-warning-$variant")
             }
         }
         repository.setDelayBeforeChooseMs(before.delayBeforeChooseMs)
+        repository.setHideUid(hideUidBefore)
     }
 }
