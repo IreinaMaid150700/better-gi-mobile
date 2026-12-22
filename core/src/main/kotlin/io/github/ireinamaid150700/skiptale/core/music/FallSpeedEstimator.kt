@@ -13,7 +13,7 @@ const val FALL_MAX_PAIR_GAP_MS = 50.0
 const val FALL_MAX_SHIFT_BLOCKS = 12
 
 /**
- * Năng lượng phần dư tối thiểu (tổng bình phương độ sáng sau khi trừ nền, cả làn) của mỗi khung trong cặp.
+ * Năng lượng phần dư tối thiểu (tổng bình phương độ lệch quanh trung bình của phần dư sau khi trừ nền, cả làn) của mỗi khung trong cặp.
  * Dưới ngưỡng thì làn chỉ có nhiễu, bỏ cặp. Giả định độ sáng thang 0..255: ngưỡng tương đương một khối lệch khoảng 32.
  */
 const val FALL_MIN_RESIDUAL_ENERGY = 1000.0
@@ -52,7 +52,7 @@ fun estimateFallSpeed(frames: List<ProfileFrame>, blockPx: Int, minPairs: Int = 
         if (usable.size < 2 || blocks < 2) continue
         val baseline = FloatArray(blocks) { b -> median(FloatArray(usable.size) { usable[it].lanes[lane][b] }) }
         val residuals = usable.map { f -> FloatArray(blocks) { f.lanes[lane][it] - baseline[it] } }
-        val energies = residuals.map { r -> r.sumOf { (it * it).toDouble() } }
+        val energies = residuals.map { r -> centeredEnergy(r) }
         for (i in 0 until usable.size - 1) {
             val dtMs = (usable[i + 1].timestampNanos - usable[i].timestampNanos) / 1_000_000.0
             if (dtMs < FALL_MIN_PAIR_GAP_MS || dtMs > FALL_MAX_PAIR_GAP_MS) continue
@@ -82,20 +82,39 @@ private fun bestShift(prev: FloatArray, next: FloatArray): Double? {
     return if (shift > 0) shift else null
 }
 
-/** Tương quan chuẩn hóa giữa [prev] dời xuống [s] khối và [next], trên phần hai bên chồng nhau. */
+/** Tổng bình phương độ lệch của [values] quanh trung bình của chúng. */
+private fun centeredEnergy(values: FloatArray): Double {
+    val mean = values.average()
+    return values.sumOf { (it - mean) * (it - mean) }
+}
+
+/**
+ * Tương quan Pearson giữa [prev] dời xuống [s] khối và [next], trên phần hai bên chồng nhau (trừ trung bình của
+ * từng đoạn đang so, nên phần dư phẳng hay lệch đều cả cột không cho tương quan cao).
+ */
 private fun correlation(prev: FloatArray, next: FloatArray, s: Int): Double {
-    var dot = 0.0
-    var ea = 0.0
-    var eb = 0.0
+    val n = next.size - s
+    if (n < 2) return 0.0
+    var prevSum = 0.0
+    var nextSum = 0.0
     for (b in s until next.size) {
-        val a = prev[b - s].toDouble()
-        val c = next[b].toDouble()
-        dot += a * c
-        ea += a * a
-        eb += c * c
+        prevSum += prev[b - s]
+        nextSum += next[b]
     }
-    val norm = sqrt(ea * eb)
-    return if (norm < 1e-9) 0.0 else dot / norm
+    val prevMean = prevSum / n
+    val nextMean = nextSum / n
+    var cross = 0.0
+    var prevEnergy = 0.0
+    var nextEnergy = 0.0
+    for (b in s until next.size) {
+        val prevDev = prev[b - s] - prevMean
+        val nextDev = next[b] - nextMean
+        cross += prevDev * nextDev
+        prevEnergy += prevDev * prevDev
+        nextEnergy += nextDev * nextDev
+    }
+    val norm = sqrt(prevEnergy * nextEnergy)
+    return if (norm < 1e-9) 0.0 else cross / norm
 }
 
 private fun median(values: FloatArray): Float {
