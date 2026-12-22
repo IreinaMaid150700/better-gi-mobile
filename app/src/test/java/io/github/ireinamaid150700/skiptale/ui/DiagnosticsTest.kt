@@ -15,9 +15,15 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.AppState
+import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
+import io.github.ireinamaid150700.skiptale.core.music.MeasureStopReason
+import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
+import io.github.ireinamaid150700.skiptale.music.MeasurePhase
+import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,10 +63,12 @@ class DiagnosticsTest : UiTestBase() {
         export: TaskState = TaskState.IDLE,
         onExport: () -> Unit = {},
         onOpenTouchTest: () -> Unit = {},
+        measureOn: Boolean = false,
+        measureStatus: MeasureStatus = MeasureStatus.Idle,
     ) = show {
         SkipTaleTheme {
             Scaffold(bottomBar = { SectionBar(MainSection.DIAGNOSTICS) {} }) { pad ->
-                Box(Modifier.padding(pad)) { DiagnosticsSection(sharing, 3, sample, export, {}, {}, onExport, onOpenTouchTest) }
+                Box(Modifier.padding(pad)) { DiagnosticsSection(sharing, 3, sample, export, {}, {}, onExport, onOpenTouchTest, measureOn, measureStatus, {}) }
             }
         }
     }.also { applyInsets(it) }
@@ -116,6 +124,42 @@ class DiagnosticsTest : UiTestBase() {
         assertThat(opened).isEqualTo(1)
     }
 
+    private fun summary(reason: MeasureStopReason) =
+        MeasureSummary(0L, reason, null, null, emptyList(), emptyList(), null, emptyList(), null)
+
+    @Test fun `measure switch selects the tool and turns autoskip off`() = launchDiagnostics {
+        AppState.autoSkipEnabled.value = true
+        compose.onNodeWithText("Bật công cụ Đo 千音雅集").performClick()
+        compose.waitForIdle()
+        assertThat(AppState.exclusiveTool.value).isEqualTo(ExclusiveTool.MUSIC_MEASURE)
+        assertThat(AppState.autoSkipEnabled.value).isFalse()
+        compose.onNodeWithText("Công cụ đang bật nên AutoSkip đã tắt.").assertExists()
+        compose.onNodeWithText("Bật công cụ Đo 千音雅集").performClick()
+        compose.waitForIdle()
+        assertThat(AppState.exclusiveTool.value).isEqualTo(ExclusiveTool.NONE)
+    }
+
+    @Test fun `measure card shows setup link when not sharing`() {
+        showSection(sharing = false, measureOn = true)
+        compose.onNodeWithText("Chia sẻ màn hình ở mục Thiết lập trước khi đo.").assertExists()
+    }
+
+    @Test fun `no lanes result explains what to do`() {
+        showSection(measureOn = true, measureStatus = MeasureStatus.Finished(summary(MeasureStopReason.NO_LANES)))
+        compose.onNodeWithText("Không thấy đủ 6 làn: chưa chọn kiểu rơi thẳng đứng hoặc chưa vào màn chơi.").assertExists()
+    }
+
+    @Test fun `running measure shows its phase`() {
+        showSection(measureOn = true, measureStatus = MeasureStatus.Running(0L, MeasurePhase.PROBING))
+        compose.onNodeWithText("Đang đo: chạm thử").assertExists()
+    }
+
+    @Test fun `idle measure shows no status line`() {
+        showSection(measureOn = true)
+        compose.onAllNodesWithText("Đang đo", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Đã dừng đo", substring = true).assertCountEquals(0)
+    }
+
     @Test fun `exporting blocks the button`() {
         var clicks = 0
         showSection(export = TaskState.RUNNING, onExport = { clicks++ })
@@ -133,7 +177,7 @@ class DiagnosticsTest : UiTestBase() {
     @Test fun `failed export is reported in the card`() {
         val exportDir = File(app.cacheDir, "export").apply { deleteRecursively(); writeText("chặn tạo thư mục") }
         launchDiagnostics {
-            compose.onNodeWithText("Xuất log").performClick()
+            compose.onNodeWithText("Xuất log").performScrollTo().performClick()
             compose.waitUntil(5_000) {
                 ShadowLooper.idleMainLooper()
                 compose.onAllNodesWithText(exportFailed).fetchSemanticsNodes().isNotEmpty()
