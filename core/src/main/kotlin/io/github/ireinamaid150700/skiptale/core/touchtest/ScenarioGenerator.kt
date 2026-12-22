@@ -35,8 +35,10 @@ const val MIN_HOLD_MS = 50L
 /** Thời gian giữ lớn nhất của lần giữ thường, ms. */
 const val MAX_NORMAL_HOLD_MS = 3_000L
 
-/** Khoảng thời gian giữ của lần giữ dài, ms. */
+/** Cận dưới của lần giữ dài, ms. */
 const val LONG_HOLD_MIN_MS = 5_000L
+
+/** Cận trên của lần giữ dài, ms. */
 const val LONG_HOLD_MAX_MS = 10_000L
 
 /** Số lần đổi trạng thái tối đa trong một cửa sổ 1 s của bài 2 (trừ đoạn giữ đủ 6 làn, vốn nằm xa đoạn dày). */
@@ -48,6 +50,9 @@ const val MIN_RETRIGGER_MS = 30L
 private const val RETRIGGER_GAP_MS = 40L
 private const val RANDOM_START_MS = 500L
 private const val END_MARGIN_MS = 500L
+
+/** Ước lượng số lần đổi của bài 2, chỉ để cấp sẵn bộ nhớ. */
+private const val EXPECTED_CHANGES = 6000
 private const val WINDOW_MS = 1_000L
 
 // Đoạn giữ đủ 6 làn: nhấn lần lượt, rồi nhả sau một khoảng giữ chung.
@@ -120,14 +125,13 @@ fun generateTapsScenario(seed: Long = TAPS_DEFAULT_SEED): Scenario {
  * lần đổi); trung bình khoảng 8 lần đổi mỗi giây. Cùng [seed] ra cùng kịch bản.
  */
 fun generateRandomScenario(seed: Long = RANDOM_DEFAULT_SEED): Scenario {
-    val g = RandomScenarioBuilder(Random(seed))
-    g.run()
-    val sorted = g.changes.sortedWith(compareBy<LaneChange>({ it.atMs }, { it.down }, { it.lane }))
+    val unsorted = RandomScenarioBuilder(Random(seed)).build()
+    val sorted = unsorted.sortedWith(compareBy<LaneChange>({ it.atMs }, { it.down }, { it.lane }))
     return Scenario(TouchTestPart.RANDOM, seed, sorted)
 }
 
 private class RandomScenarioBuilder(private val rnd: Random) {
-    val changes = ArrayList<LaneChange>(6000)
+    private val changes = ArrayList<LaneChange>(EXPECTED_CHANGES)
     private val freeAt = LongArray(MAX_LANES)
     private val limit = RANDOM_DURATION_MS - END_MARGIN_MS
     private var presses = 0
@@ -198,7 +202,8 @@ private class RandomScenarioBuilder(private val rnd: Random) {
         return start + lastPress + EPISODE_AFTER_MS
     }
 
-    fun run() {
+    /** Sinh các lần đổi, chưa sắp thứ tự. */
+    fun build(): List<LaneChange> {
         var t = RANDOM_START_MS
         var nextEpisode = FIRST_EPISODE_MS
         var nextDense = FIRST_DENSE_MS
@@ -229,5 +234,6 @@ private class RandomScenarioBuilder(private val rnd: Random) {
                 RETRIGGER_GAP_MS + (-ln(1.0 - rnd.nextDouble()) * NORMAL_GAP_MEAN_MS).toLong()
             }
         }
+        return changes
     }
 }

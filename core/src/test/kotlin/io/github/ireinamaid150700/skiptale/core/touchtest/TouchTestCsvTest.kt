@@ -16,7 +16,8 @@ class TouchTestCsvTest {
         val touches = taps.touches.take(3) + random.touches.take(1)
         val report = TouchTestScorer.score(
             TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, taps.gestures + random.gestures, taps.touches + random.touches,
-                emptyList(), true),
+                emptyList(),
+                mapOf(TouchTestPart.TAPS to 0L, TouchTestPart.RANDOM to 2_000_000L * NS_PER_MS), 2_001_300L * NS_PER_MS, true),
         )
         val sb = StringBuilder()
         writeTouchTestCsv(
@@ -43,6 +44,11 @@ class TouchTestCsvTest {
         assertThat(rows.kind("latency").map { it.split(',')[1] })
             .containsAtLeast("all", "press", "release", "hold_30_press", "hold_80_release", "send_to_inject", "inject_to_handled")
         assertThat(rows.kind("verdict").single()).isEqualTo("verdict,PASSED_ON_TEST_SCREEN,,")
+    }
+
+    @Test fun `one taps_level row for every hold level`() {
+        val rows = write(emptyList()).kind("taps_level")
+        assertThat(rows).containsExactly("taps_level,30,334,334", "taps_level,50,333,333", "taps_level,80,333,333").inOrder()
     }
 
     @Test fun `one cancels_per_minute row for each minute of part two`() {
@@ -74,7 +80,7 @@ class TouchTestCsvTest {
         val sb = StringBuilder()
         // Dòng có xuống dòng nằm trong ngoặc kép nên cắt theo '\n' không đủ; kiểm trực tiếp.
         writeTouchTestCsv(sb, listOf("x" to "l1\nl2"), emptyList(), emptyList(), emptyList(), emptyList(),
-            TouchTestScorer.score(TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, emptyList(), emptyList(), emptyList(), true)))
+            TouchTestScorer.score(TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, emptyList(), emptyList(), emptyList(), emptyMap(), null, true)))
         assertThat(sb.toString()).startsWith("header,x,\"l1\nl2\"\n")
     }
 }

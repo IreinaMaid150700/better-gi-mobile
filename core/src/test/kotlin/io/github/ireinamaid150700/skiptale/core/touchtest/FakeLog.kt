@@ -65,3 +65,13 @@ val SMALL_RANDOM = Scenario(
 )
 
 val GENERATED_TAPS = generateTapsScenario()
+
+/** Dịch cả giờ sự kiện lẫn giờ xử lý của [this] đi [ms] ms (sự kiện đến muộn). */
+fun TouchRecord.shifted(ms: Long) = copy(eventNanos = eventNanos + ms * NS_PER_MS, handledNanos = handledNanos + ms * NS_PER_MS)
+
+/** Làm màn thử xử lý trễ thêm [extraMs] ms ở mọi sự kiện có chỉ số `i % every == remainder` (chẵn là DOWN, lẻ là UP). */
+fun FakeLog.delayEvery(every: Int, remainder: Int, extraMs: Long) {
+    for (i in touches.indices) if (i % every == remainder) {
+        touches[i] = touches[i].let { it.copy(handledNanos = it.handledNanos + extraMs * NS_PER_MS) }
+    }
+}

@@ -26,7 +26,7 @@ enum class CriterionCode {
     /** Bài 1, tham khảo: độ trễ lớn nhất (nhấn và nhả gộp). */
     TAPS_MAX_LATENCY,
 
-    /** Bài 1, tham khảo: số lần chậm hơn p50 quá 50 ms (tính riêng nhấn và nhả rồi cộng). */
+    /** Bài 1, tham khảo: số lần chậm hơn p50 quá [SLOW_OVER_P50_MS] (tính riêng nhấn và nhả rồi cộng). */
     TAPS_SLOW_COUNT,
 
     /** Bài 2: số cử chỉ bị hủy hoặc bị từ chối (phải bằng 0). */
@@ -50,7 +50,7 @@ enum class CriterionCode {
     /** Bài 2, tham khảo: độ lệch thời gian giữ so với kịch bản, lớn nhất. */
     RANDOM_HOLD_DEVIATION_MAX,
 
-    /** Chung: số sự kiện Trợ năng lệch quá 20 px so với điểm của làn. */
+    /** Chung: số sự kiện Trợ năng lệch quá [MAX_LANE_OFFSET_PX] so với điểm của làn. */
     ANOMALY_OFF_LANE,
 
     /** Chung: số sự kiện có nhiều con trỏ hơn số làn đang giữ theo lệnh. */
@@ -112,6 +112,7 @@ data class LatencyStats(
 /**
  * Số liệu bài 1 của một mức giữ.
  *
+ * @property holdMs mức giữ, ms.
  * @property expected số lần nhấn kịch bản đòi ở mức này.
  * @property received số lần nhấn nhận đủ cả DOWN lẫn UP.
  * @property press độ trễ lúc nhấn; [release] độ trễ lúc nhả.
@@ -137,8 +138,9 @@ data class MinuteCancels(val minute: Int, val count: Int)
  * @property tapPress độ trễ lúc nhấn của bài 1; [tapRelease] lúc nhả.
  * @property tapLevels số liệu riêng từng mức giữ.
  * @property sendToInject đoạn gửi → tiêm; [injectToHandled] đoạn tiêm → nhận.
- * @property cancelsPerMinute số cử chỉ bị hủy mỗi phút của bài 2, trung bình; `null` khi bài 2 chưa chạy.
- * @property cancelsByMinute số cử chỉ bị hủy của từng phút bài 2; rỗng khi bài 2 chưa chạy.
+ * @property cancelsPerMinute số cử chỉ bị hủy mỗi phút của bài 2, trung bình trên thời gian đã chạy; `null` khi bài 2
+ *   chưa chạy.
+ * @property cancelsByMinute số cử chỉ bị hủy của từng phút bài 2 đã chạy; rỗng khi bài 2 chưa chạy.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
  */
 data class TouchTestReport(

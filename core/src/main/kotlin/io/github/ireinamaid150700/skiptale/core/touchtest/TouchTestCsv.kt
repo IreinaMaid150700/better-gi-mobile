@@ -23,6 +23,7 @@ data class RefreshRateSample(val phase: RefreshPhase, val atNanos: Long, val hz:
  *   chưa chạy; trung bình nằm ở dòng `criterion` của `RANDOM_CANCELS_PER_MINUTE`)
  * - `latency,phạm vi,số mẫu,p50,p95,p99,max` (ms; phạm vi: `all` gộp, `press`, `release`, `hold_<ms>_press`,
  *   `hold_<ms>_release`, `send_to_inject`, `inject_to_handled`)
+ * - `taps_level,mức giữ ms,số lần nhấn cần nhận,số lần nhận đủ DOWN và UP` (một dòng mỗi mức giữ của bài 1)
  * - `criterion,mã,bài,trạng thái,đo được,ngưỡng,đơn vị`
  * - `verdict,kết luận,lý do không hợp lệ,nanos`
  *
@@ -70,6 +71,7 @@ fun writeTouchTestCsv(
     }
     latency("send_to_inject", report.sendToInject)
     latency("inject_to_handled", report.injectToHandled)
+    report.tapLevels.forEach { row("taps_level", it.holdMs, it.expected, it.received) }
     report.criteria.forEach {
         row("criterion", it.code, it.part, it.status, it.measured?.let(::num), it.threshold?.let(::num), it.unit)
     }

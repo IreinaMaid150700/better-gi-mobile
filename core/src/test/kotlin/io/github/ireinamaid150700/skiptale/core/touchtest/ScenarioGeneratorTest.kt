@@ -4,7 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class ScenarioGeneratorTest {
-    private val SEEDS = listOf(RANDOM_DEFAULT_SEED, 1L, 2L, 3L, 4L, 5L)
+    private val seeds = listOf(RANDOM_DEFAULT_SEED, 1L, 2L, 3L, 4L, 5L)
     private val taps = generateTapsScenario()
     private val random = generateRandomScenario()
 
@@ -62,7 +62,7 @@ class ScenarioGeneratorTest {
 
     @Test fun `scenarios are alternating, sorted and in six lanes`() {
         checkWellFormed(taps)
-        SEEDS.forEach { checkWellFormed(generateRandomScenario(it)) }
+        seeds.forEach { checkWellFormed(generateRandomScenario(it)) }
     }
 
     @Test fun `random lasts 10 minutes and releases everything before the end`() {
@@ -72,18 +72,18 @@ class ScenarioGeneratorTest {
     }
 
     @Test fun `random hold times fit the limits and 0_8 to 1_2 percent are 5 to 10 s on every seed`() {
-        for (seed in SEEDS) {
+        for (seed in seeds) {
             val h = holds(generateRandomScenario(seed)).map { it.third }
-            assertThat(h.all { it in 50L..3000L || it in 5000L..10000L }).isTrue()
-            assertThat(h.any { it in 5000L..10000L }).isTrue()
-            val share = h.count { it >= 5000 }.toDouble() / h.size
+            assertThat(h.all { it in MIN_HOLD_MS..MAX_NORMAL_HOLD_MS || it in LONG_HOLD_MIN_MS..LONG_HOLD_MAX_MS }).isTrue()
+            assertThat(h.any { it in LONG_HOLD_MIN_MS..LONG_HOLD_MAX_MS }).isTrue()
+            val share = h.count { it >= LONG_HOLD_MIN_MS }.toDouble() / h.size
             assertThat(share).isAtLeast(0.008)
             assertThat(share).isAtMost(0.012)
         }
     }
 
     @Test fun `random reaches six lanes held at once on every seed`() {
-        for (seed in SEEDS) {
+        for (seed in seeds) {
             var held = 0; var max = 0
             for (c in generateRandomScenario(seed).changes) { held += if (c.down) 1 else -1; max = maxOf(max, held) }
             assertThat(max).isEqualTo(6)
@@ -91,7 +91,7 @@ class ScenarioGeneratorTest {
     }
 
     @Test fun `at least 10 percent of presses are chords of 2 or 3 lanes at the same time on every seed`() {
-        for (seed in SEEDS) {
+        for (seed in seeds) {
             val presses = generateRandomScenario(seed).changes.filter { it.down }
             val groups = presses.groupBy { it.atMs }.values
             assertThat(groups.all { it.size <= 3 }).isTrue()
@@ -100,22 +100,22 @@ class ScenarioGeneratorTest {
     }
 
     @Test fun `release then press of the same lane is at least 30 ms apart on every seed`() {
-        for (seed in SEEDS) {
+        for (seed in seeds) {
             val s = generateRandomScenario(seed)
             for (lane in 0..5) {
                 val seq = s.changes.filter { it.lane == lane }
-                for (i in 1 until seq.size - 1 step 2) assertThat(seq[i + 1].atMs - seq[i].atMs).isAtLeast(30L)
+                for (i in 1 until seq.size - 1 step 2) assertThat(seq[i + 1].atMs - seq[i].atMs).isAtLeast(MIN_RETRIGGER_MS)
             }
         }
     }
 
     @Test fun `average about 8 changes per second and densest second 28 to 32 on every seed`() {
-        for (seed in SEEDS) {
+        for (seed in seeds) {
             val s = generateRandomScenario(seed)
             assertThat(s.changes.size / (RANDOM_DURATION_MS / 1000.0)).isWithin(0.8).of(8.0)
             val densest = s.changes.maxOf { changesIn(s, it.atMs) }
             assertThat(densest).isAtLeast(28)
-            assertThat(densest).isAtMost(32)
+            assertThat(densest).isAtMost(MAX_CHANGES_PER_SECOND)
         }
     }
 
