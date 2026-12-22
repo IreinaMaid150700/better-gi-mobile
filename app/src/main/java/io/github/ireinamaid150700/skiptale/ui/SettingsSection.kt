@@ -9,7 +9,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -17,12 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -33,6 +29,7 @@ import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.delaySecondsText
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
 import io.github.ireinamaid150700.skiptale.ui.components.ButtonKind
+import io.github.ireinamaid150700.skiptale.ui.components.InlineMessage
 import io.github.ireinamaid150700.skiptale.ui.components.RadioRow
 import io.github.ireinamaid150700.skiptale.ui.components.ScreenColumn
 import io.github.ireinamaid150700.skiptale.ui.components.SectionCard
@@ -114,29 +111,18 @@ private fun HideUidCard(
             Text(stringResource(R.string.hide_uid_label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Switch(checked = hideUid, onCheckedChange = null)
         }
-        Text(
-            text = stringResource(R.string.hide_uid_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = stringResource(R.string.hide_uid_limits),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        NoteText(stringResource(R.string.hide_uid_description))
+        NoteText(stringResource(R.string.hide_uid_limits))
         if (hideUid && warning != null) {
-            val color = LocalSkipTaleColors.current.warning
-            Row(
-                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(painterResource(R.drawable.ic_status_error), contentDescription = null, tint = color)
-                Text(stringResource(warning), style = MaterialTheme.typography.bodyMedium, color = color)
-            }
+            InlineMessage(stringResource(warning), LocalSkipTaleColors.current.warning)
             AppButton(stringResource(R.string.hide_uid_open_setup), onOpenSetup, kind = ButtonKind.OUTLINED)
         }
     }
+}
+
+@Composable
+private fun NoteText(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
