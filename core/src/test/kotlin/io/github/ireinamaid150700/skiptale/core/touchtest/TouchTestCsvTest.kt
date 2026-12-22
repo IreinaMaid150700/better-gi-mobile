@@ -11,6 +11,17 @@ private const val CSV_TAPS_START_MS = 0L
 /** Giờ bắt đầu bài 2 của log giả, ms. */
 private const val CSV_RANDOM_START_MS = 2_000_000L
 
+/** Bài 3 nhỏ cho test CSV: một nốt giữ ở làn 0 và một nốt ngắn ở làn 1. */
+private val GAME_CSV_SCENARIO = Scenario(
+    TouchTestPart.GAME, 1,
+    listOf(
+        io.github.ireinamaid150700.skiptale.core.touch.LaneChange(0, 0, true, io.github.ireinamaid150700.skiptale.core.touch.PressKind.HOLD),
+        io.github.ireinamaid150700.skiptale.core.touch.LaneChange(100, 1, true, io.github.ireinamaid150700.skiptale.core.touch.PressKind.SHORT),
+        io.github.ireinamaid150700.skiptale.core.touch.LaneChange(150, 1, false),
+        io.github.ireinamaid150700.skiptale.core.touch.LaneChange(500, 0, false),
+    ),
+)
+
 class TouchTestCsvTest {
     private fun write(header: List<Pair<String, String>>): List<String> {
         val taps = FakeLog(GENERATED_TAPS, CSV_TAPS_START_MS * NS_PER_MS)
@@ -118,5 +129,46 @@ class TouchTestCsvTest {
         assertThat(rows[0]).endsWith(",0,0")
         assertThat(sb.toString()).contains("\nbreaks_per_minute,1,1\n")
         assertThat(sb.toString()).contains("criterion,RUN_MAX_NEW_PRESSES,,INFO,2,,COUNT")
+    }
+
+    private val allRules = listOf(
+        RuleRecord(TouchTestPart.GAME, 1_000L, RuleKind.EARLY_RELEASE, setOf(1, 4), laneMs = mapOf(1 to 34L, 4 to 41L)),
+        RuleRecord(TouchTestPart.GAME, 2_000L, RuleKind.UNAVOIDABLE, setOf(2), laneMs = mapOf(0 to 12L), fingersInWindow = 3),
+        RuleRecord(TouchTestPart.GAME, 3_000L, RuleKind.DROPPED, setOf(3, 5), holds = setOf(0, 1)),
+        RuleRecord(TouchTestPart.RANDOM, 4_000L, RuleKind.DELAYED, setOf(2), laneMs = mapOf(2 to 18L), delayMs = 18L),
+    )
+
+    private fun writeWithRules(): List<String> {
+        val log = FakeLog(GAME_CSV_SCENARIO, 0L)
+        val input = TouchTestInput(
+            LANE_POINTS, mapOf(TouchTestPart.GAME to GAME_CSV_SCENARIO), log.gestures, log.touches, emptyList(),
+            mapOf(TouchTestPart.GAME to 0L), mapOf(TouchTestPart.GAME to 1_000 * NS_PER_MS), true, allRules,
+        )
+        val sb = StringBuilder()
+        val header = listOf(
+            "lanes" to LANE_POINTS.joinToString(" ") { "${it.x},${it.y}" }, "accessibility.flag.supported" to "true",
+            "seed.game" to "1", "part.start.nanos.GAME" to "0", "part.end.nanos.GAME" to (1_000 * NS_PER_MS).toString(),
+        )
+        writeTouchTestCsv(sb, header, emptyList(), log.gestures, log.touches, emptyList(), TouchTestScorer.score(input), allRules)
+        return sb.toString().split('\n').filter { it.isNotEmpty() }
+    }
+
+    @Test fun `rule rows are written for all four kinds with empty cells for missing values`() {
+        assertThat(writeWithRules().kind("rule")).containsExactly(
+            "rule,GAME,1000,EARLY_RELEASE,1;4,1:34;4:41,,,",
+            "rule,GAME,2000,UNAVOIDABLE,2,0:12,,3,",
+            "rule,GAME,3000,DROPPED,3;5,,0;1,,",
+            "rule,RANDOM,4000,DELAYED,2,2:18,,,18",
+        ).inOrder()
+    }
+
+    @Test fun `rule rows are read back into the same records`() {
+        val log = CsvLog(CsvLog.parseCsv(writeWithRules().joinToString("\n", postfix = "\n")))
+        assertThat(log.toInput().rules).containsExactlyElementsIn(allRules).inOrder()
+        assertThat(log.toInput().scenarios.keys).containsExactly(TouchTestPart.GAME)
+    }
+
+    @Test fun `a log without rule rows reads back with no rules`() {
+        assertThat(CsvLog.fromResource("touchtest/touch-test-20261222-202421.csv.gz").toInput().rules).isEmpty()
     }
 }

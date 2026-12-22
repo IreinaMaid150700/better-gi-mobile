@@ -38,6 +38,14 @@ class GameScenarioTest {
         assertThat(generateGameChanges()).isEqualTo(generateGameChanges(20261223L))
     }
 
+    @Test fun `generateScenario builds part three from the game changes`() {
+        val s = generateScenario(TouchTestPart.GAME)
+        assertThat(s.part).isEqualTo(TouchTestPart.GAME)
+        assertThat(s.seed).isEqualTo(20261223L)
+        assertThat(s.changes).isEqualTo(generateGameChanges(20261223L))
+        assertThat(generateScenario(TouchTestPart.GAME, 7L)).isEqualTo(Scenario(TouchTestPart.GAME, 7L, generateGameChanges(7L)))
+    }
+
     @Test fun `default seed is 20261223`() {
         assertThat(GAME_DEFAULT_SEED).isEqualTo(20261223L)
     }

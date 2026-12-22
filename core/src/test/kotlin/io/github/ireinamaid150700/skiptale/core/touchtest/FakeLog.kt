@@ -113,13 +113,14 @@ const val BREAK_RANDOM_END_AFTER_MS = 2_500L
  */
 fun breakLog(
     startNanos: Long,
+    scenario: Scenario = BREAK_RANDOM,
     dropReDown: Boolean = false,
     dropReUp: Boolean = false,
     newPresses: Int = 2,
     reDownLateMs: Long = 0,
 ): FakeLog {
-    val log = FakeLog(BREAK_RANDOM, startNanos)
-    val i = BREAK_RANDOM.changes.indexOfFirst { it.lane == 2 && it.down }
+    val log = FakeLog(scenario, startNanos)
+    val i = scenario.changes.indexOfFirst { it.lane == 2 && it.down }
     val g = log.gestures[i]
     log.gestures[i] = g.copy(
         heldBefore = 1, heldAfter = 2, strokeCount = 2, runBreak = true, newPressesInRun = newPresses,
