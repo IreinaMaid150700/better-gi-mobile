@@ -34,13 +34,13 @@ class DialogueDetector(private val templates: TemplateLibrary = TemplateLibrary(
 
     companion object {
         /**
-         * Điểm TM_CCOEFF_NORMED tối thiểu của `talk_indicator`. Task 12: trung điểm (0.68935) của 0.8943
-         * (talk=true thấp nhất, bỏ ảnh nguồn) và 0.4844 (talk=false cao nhất). Bảng điểm: `templates/SOURCES.md`.
+         * Điểm TM_CCOEFF_NORMED tối thiểu của `talk_indicator`: trung điểm (0.7036) của 1.0000 (talk=true thấp nhất,
+         * bỏ ảnh nguồn) và 0.4071 (talk=false cao nhất). Bảng điểm: `templates/SOURCES.md`.
          */
-        const val TALK_THRESHOLD = 0.69
+        const val TALK_THRESHOLD = 0.70
 
         /**
-         * Điểm tối thiểu của `option_bubble`. Task 12: trung điểm (0.8527) của 0.9999 (bong bóng thật thấp nhất,
+         * Điểm tối thiểu của `option_bubble`: trung điểm (0.8526) của 0.9996 (bong bóng thật thấp nhất,
          * bỏ ảnh nguồn) và 0.7055 (chỗ không phải bong bóng cao nhất trong ảnh hội thoại).
          */
         const val BUBBLE_THRESHOLD = 0.85
