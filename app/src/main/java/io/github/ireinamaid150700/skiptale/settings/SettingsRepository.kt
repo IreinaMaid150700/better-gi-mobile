@@ -2,6 +2,7 @@ package io.github.ireinamaid150700.skiptale.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.VisibleForTesting
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
 import io.github.ireinamaid150700.skiptale.core.engine.clampDelayMs
@@ -12,8 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Cài đặt AutoSkip, lưu trong SharedPreferences `settings`.
+ * Cài đặt của app, lưu trong SharedPreferences `settings`.
  * Runner đọc [settings] ở mỗi khung, nên đổi cài đặt có hiệu lực ngay.
+ * [hideUid] nằm riêng vì engine AutoSkip không dùng nó; mảng che UID theo dõi flow này.
  */
 class SettingsRepository private constructor(context: Context) {
 
@@ -39,6 +41,16 @@ class SettingsRepository private constructor(context: Context) {
         _settings.update { it.copy(quickSkip = v) }
     }
 
+    private val _hideUid = MutableStateFlow(prefs.getBoolean(KEY_HIDE_UID, false))
+
+    /** Công tắc "Che UID", mặc định tắt. Bản cũ chưa có khóa này thì đọc ra `false`, không cần chuyển dữ liệu. */
+    val hideUid: StateFlow<Boolean> = _hideUid.asStateFlow()
+
+    fun setHideUid(v: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_UID, v).apply()
+        _hideUid.value = v
+    }
+
     /** Thiếu khóa thì dùng mặc định của [AutoSkipSettings]; giá trị lạ được xử lý trong [decodeAutoSkipSettings]. */
     private fun load(): AutoSkipSettings {
         val defaults = AutoSkipSettings()
@@ -54,6 +66,7 @@ class SettingsRepository private constructor(context: Context) {
         private const val KEY_OPTION_STRATEGY = "option_strategy"
         private const val KEY_DELAY_BEFORE_CHOOSE_MS = "delay_before_choose_ms"
         private const val KEY_QUICK_SKIP = "quick_skip"
+        private const val KEY_HIDE_UID = "hide_uid"
 
         @Volatile
         private var instance: SettingsRepository? = null
@@ -63,5 +76,11 @@ class SettingsRepository private constructor(context: Context) {
             instance ?: synchronized(this) {
                 instance ?: SettingsRepository(context.applicationContext).also { instance = it }
             }
+
+        /** Bỏ bản đang giữ, như lúc app được tạo lại; lần [get] sau đọc lại từ SharedPreferences. */
+        @VisibleForTesting
+        fun resetForTest() {
+            instance = null
+        }
     }
 }
