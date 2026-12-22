@@ -1,5 +1,6 @@
 package io.github.ireinamaid150700.skiptale.touchtest
 
+import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -33,10 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -141,7 +144,7 @@ internal fun TouchTestScreen(
                     val choosing = current is TouchTestState.Idle || current is TouchTestState.Finished
                     FlowRow(
                         Modifier.selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
@@ -192,13 +195,13 @@ internal fun TouchTestScreen(
             }
             val finished = current as? TouchTestState.Finished
             if (finished != null) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Spacing.sm))
                 Surface(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth(0.7f)
                         .align(Alignment.CenterHorizontally)
-                        .padding(bottom = 16.dp),
+                        .padding(bottom = Spacing.lg),
                     shape = MaterialTheme.shapes.large,
                     tonalElevation = 3.dp,
                     shadowElevation = 3.dp,
@@ -262,8 +265,7 @@ private fun StatusText(state: TouchTestState, mode: TouchTestMode) {
 }
 
 /** Bài [part] là bài cuối của chế độ [mode]: dòng của bài đó đã nói số phút còn lại, nên ẩn dòng tổng. */
-internal fun isLastPart(mode: TouchTestMode, part: TouchTestPart): Boolean =
-    mode == TouchTestMode.GAME || part == TouchTestPart.RANDOM
+internal fun isLastPart(mode: TouchTestMode, part: TouchTestPart): Boolean = mode.parts.last() == part
 
 private fun minutesCeil(ms: Long): Int = ceil(ms / 60_000.0).toInt()
 
@@ -297,7 +299,7 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
         }
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(body, style = MaterialTheme.typography.bodyMedium)
-        report.dodge?.let { DodgeLines(it) }
+        report.dodge?.let { DodgeLines(it, report.verdict) }
         val (deciding, reference) = splitCriteria(report.criteria)
         deciding.forEach { CriterionRow(it) }
         val unavoidable = report.dodge?.unavoidableCancels.orEmpty()
@@ -319,16 +321,20 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
     }
 }
 
+/** Chữ của dòng luật né: lần chạy [Verdict.INVALID] bị dừng nên luật né không được tính, kể cả khi tiêu chí đang đạt. */
+@StringRes
+internal fun dodgeStatusLabel(dodge: DodgeSummary, verdict: Verdict): Int = when {
+    verdict == Verdict.INVALID -> R.string.touch_test_dodge_not_scored
+    dodge.status == PartStatus.PASSED -> R.string.touch_test_dodge_passed
+    dodge.status == PartStatus.FAILED -> R.string.touch_test_dodge_failed
+    else -> R.string.touch_test_dodge_not_run
+}
+
 /** Hai dòng tóm tắt luật né của Bài 3: kết quả và số lần hủy do hệ thống. */
 @Composable
-private fun DodgeLines(dodge: DodgeSummary) {
+private fun DodgeLines(dodge: DodgeSummary, verdict: Verdict) {
     val style = MaterialTheme.typography.bodyMedium
-    val verdict = when (dodge.status) {
-        PartStatus.PASSED -> R.string.touch_test_dodge_passed
-        PartStatus.FAILED -> R.string.touch_test_dodge_failed
-        PartStatus.NOT_RUN -> R.string.touch_test_dodge_not_run
-    }
-    Text(stringResource(verdict), style = style, fontWeight = FontWeight.SemiBold)
+    Text(stringResource(dodgeStatusLabel(dodge, verdict)), style = style, fontWeight = FontWeight.SemiBold)
     if (dodge.status == PartStatus.NOT_RUN) return
     when {
         dodge.cancelEvents == 0 -> Text(stringResource(R.string.touch_test_dodge_cancels_none), style = style)
@@ -346,17 +352,21 @@ private fun DodgeLines(dodge: DodgeSummary) {
 internal fun splitCriteria(criteria: List<Criterion>): Pair<List<Criterion>, List<Criterion>> =
     criteria.partition { it.status != CriterionStatus.INFO }
 
+/** Bề rộng ô dấu ✓/✗/·/–, cố định để chữ nhãn của mọi dòng thẳng hàng. */
+private val MARK_CELL_WIDTH = 20.dp
+
 /** Ô dấu ✓/✗/·/– rộng cố định để chữ nhãn các dòng thẳng hàng. */
 @Composable
-private fun MarkCell(mark: String, color: androidx.compose.ui.graphics.Color) {
-    Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+private fun MarkCell(mark: String, color: Color) {
+    Box(Modifier.width(MARK_CELL_WIDTH), contentAlignment = Alignment.Center) {
         Text(mark, color = color, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
     }
 }
 
 /** Giá trị `x/y (z%)` của tỉ lệ hủy sau lần không né được; không có lần nào thì chỉ `0/0`. */
-internal fun cancelRateText(u: UnavoidableCancels): String =
-    if (u.cases == 0) "0/0" else "${u.cancelled}/${u.cases} (${(u.cancelled * 100.0 / u.cases).roundToInt()}%)"
+internal fun cancelRateText(context: Context, u: UnavoidableCancels): String =
+    if (u.cases == 0) context.getString(R.string.touch_test_rate_none)
+    else context.getString(R.string.touch_test_rate, u.cancelled, u.cases, (u.cancelled * 100.0 / u.cases).roundToInt())
 
 @Composable
 private fun UnavoidableCancelsRow(u: UnavoidableCancels) {
@@ -368,7 +378,7 @@ private fun UnavoidableCancelsRow(u: UnavoidableCancels) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         MarkCell("·", color)
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(cancelRateText(u), style = MaterialTheme.typography.bodyMedium)
+        Text(cancelRateText(LocalContext.current, u), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -400,6 +410,7 @@ private fun CriterionRow(c: Criterion) {
 /** Số thập phân trên màn dùng dấu phẩy kiểu tiếng Việt; CSV vẫn dùng dấu chấm. */
 internal fun decimal(value: Double, digits: Int): String = String.format(VIETNAMESE, "%.${digits}f", value)
 
+/** Ngôn ngữ của số thập phân trên màn (dấu phẩy). */
 private val VIETNAMESE: Locale = Locale.forLanguageTag("vi")
 
 @Composable

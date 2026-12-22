@@ -88,7 +88,7 @@
     <string name="touch_test_total_remaining">Tổng thời gian còn lại: khoảng %1$d phút</string>
     <string name="touch_test_scoring">Đang chấm kết quả…</string>
     <string name="touch_test_passed">Đạt trên màn thử</string>
-    <string name="touch_test_passed_body">Chạm qua Trợ năng chạy được trên máy này. Còn phải kiểm trong game ở giai đoạn 2.</string>
+    <string name="touch_test_passed_body">Chạm qua Trợ năng chạy được trên máy này. Còn phải kiểm trong game ở giai\u00A0đoạn\u00A02.</string>
     <string name="touch_test_failed">Không đạt</string>
     <string name="touch_test_failed_body">Các tiêu chí trượt được đánh dấu bên dưới.</string>
     <string name="touch_test_invalid">Không hợp lệ</string>
@@ -100,11 +100,14 @@
     <string name="touch_test_dodge_passed">Luật né: Đạt</string>
     <string name="touch_test_dodge_failed">Luật né: Không đạt</string>
     <string name="touch_test_dodge_not_run">Luật né: chưa chạy</string>
+    <string name="touch_test_dodge_not_scored">Luật né: không tính (lần chạy bị dừng)</string>
     <string name="touch_test_dodge_cancels_none">Hủy do hệ thống: không có</string>
     <string name="touch_test_dodge_cancels_explained">Hủy do hệ thống: %1$d lần, đều ngay sau lần không né được</string>
     <string name="touch_test_dodge_cancels_unexplained">Hủy do hệ thống: %1$d lần, trong đó %2$d lần ở chỗ app tưởng là né được</string>
     <string name="touch_test_unavoidable_cancels_three">Bài 3 · hủy sau lần không né được, 3 ngón</string>
     <string name="touch_test_unavoidable_cancels_four_plus">Bài 3 · hủy sau lần không né được, từ 4 ngón</string>
+    <string name="touch_test_rate">%1$d/%2$d (%3$d%%)</string>
+    <string name="touch_test_rate_none">0/0</string>
     <string name="touch_test_reference_header">Số liệu tham khảo (không tính vào Đạt)</string>
     <string name="touch_test_limit">ngưỡng ≤ %1$s</string>
     <string name="touch_test_value_ms">%1$s ms</string>

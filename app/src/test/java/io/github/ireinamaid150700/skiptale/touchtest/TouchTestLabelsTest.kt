@@ -6,8 +6,9 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.Criterion
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionUnit
-import io.github.ireinamaid150700.skiptale.core.touchtest.FingerGroup
-import io.github.ireinamaid150700.skiptale.core.touchtest.UnavoidableCancels
+import io.github.ireinamaid150700.skiptale.core.touchtest.DodgeSummary
+import io.github.ireinamaid150700.skiptale.core.touchtest.PartStatus
+import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestInput
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestScorer
@@ -44,11 +45,18 @@ class TouchTestLabelsTest {
         assertThat(label(CriterionCode.GAME_MAX_POINTER_ID, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_max_pointer_id)
     }
 
-    @Test fun `cancel rate text shows count and rounded percent and only 0 over 0 without cases`() {
-        assertThat(cancelRateText(UnavoidableCancels(FingerGroup.THREE, 2, 1))).isEqualTo("1/2 (50%)")
-        assertThat(cancelRateText(UnavoidableCancels(FingerGroup.FOUR_PLUS, 3, 1))).isEqualTo("1/3 (33%)")
-        assertThat(cancelRateText(UnavoidableCancels(FingerGroup.THREE, 3, 2))).isEqualTo("2/3 (67%)")
-        assertThat(cancelRateText(UnavoidableCancels(FingerGroup.THREE, 0, 0))).isEqualTo("0/0")
+    @Test fun `an invalid run shows the dodge line as not scored whatever the part status`() {
+        for (status in PartStatus.entries) {
+            assertThat(dodgeStatusLabel(DodgeSummary(status, 0, 0, emptyList()), Verdict.INVALID))
+                .isEqualTo(R.string.touch_test_dodge_not_scored)
+        }
+    }
+
+    @Test fun `a valid run shows the dodge line by part status`() {
+        fun label(status: PartStatus) = dodgeStatusLabel(DodgeSummary(status, 0, 0, emptyList()), Verdict.FAILED)
+        assertThat(label(PartStatus.PASSED)).isEqualTo(R.string.touch_test_dodge_passed)
+        assertThat(label(PartStatus.FAILED)).isEqualTo(R.string.touch_test_dodge_failed)
+        assertThat(label(PartStatus.NOT_RUN)).isEqualTo(R.string.touch_test_dodge_not_run)
     }
 
     @Test fun `the total remaining line is hidden only while the last part of the mode runs`() {
