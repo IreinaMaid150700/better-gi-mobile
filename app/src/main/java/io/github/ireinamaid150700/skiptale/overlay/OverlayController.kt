@@ -46,6 +46,7 @@ class OverlayController(private val service: AccessibilityService) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var root: View? = null
+    private var params: WindowManager.LayoutParams? = null
 
     /** Coroutine theo dõi [AppState] để đổi icon; tạo ở [show], hủy ở [hide]. */
     private var scope: CoroutineScope? = null
@@ -89,6 +90,7 @@ class OverlayController(private val service: AccessibilityService) {
         }
         windowManager.addView(bubble, lp)
         root = bubble
+        params = lp
         observeStatus(bubble, circle, icon)
     }
 
@@ -98,10 +100,26 @@ class OverlayController(private val service: AccessibilityService) {
         mainHandler.removeCallbacksAndMessages(null)
         val view = root ?: return
         root = null
+        params = null
         try {
             windowManager.removeView(view)
         } catch (e: IllegalArgumentException) {
             AppLog.w("overlay already removed")
+        }
+    }
+
+    /**
+     * Đưa nút nổi lên trên mọi cửa sổ phủ khác của app (mảng che UID), giữ nguyên vị trí người dùng đã kéo.
+     * Cửa sổ cùng loại thêm sau nằm trên, nên gỡ rồi thêm lại với cùng tham số.
+     */
+    fun raise() {
+        val view = root ?: return
+        val lp = params ?: return
+        try {
+            windowManager.removeViewImmediate(view)
+            windowManager.addView(view, lp)
+        } catch (e: RuntimeException) {
+            AppLog.e("overlay raise failed", e)
         }
     }
 
