@@ -77,8 +77,8 @@ private const val QUICK_SHORTS_SLOW_GAP_MARGIN_MS = 5L
 private fun slowGapMs(shortHoldMs: Long) = QUICK_SHORTS_SLOW_GAP_MIN_MS..(shortHoldMs - QUICK_SHORTS_SLOW_GAP_MARGIN_MS)
 private val QUICK_SHORTS_BETWEEN_MS = 150L..299L
 
-// Chạm trần: khoảng cách giữa hai đoạn, kiểu nhả sớm và kiểu đợi xen kẽ.
-private val CAP_EVERY_MS = 45_000L..54_999L
+// Chạm trần: các mốc cố định (ms); đoạn đầu tiên bắt đầu từ mỗi mốc là đoạn chạm trần. Lần lượt chậm, nhanh, chậm, nhanh.
+private val CAP_AT_MS = listOf(40_000L, 100_000L, 160_000L, 220_000L)
 private val CAP_HOLD_MS = 1_500L..1_999L
 
 /** Nốt ngắn đầu tới sau lần nhấn nốt giữ; quá 350 ms nên nốt giữ không còn tính trong luật 300 ms. */
@@ -109,7 +109,8 @@ private val GAME_CYCLE = listOf(
  * 5. **Ba ngón sát nhau** (mỗi đoạn lặp hai lần): một nốt giữ 1–1,4 s; 50–250 ms sau đó có hai nốt ngắn ở hai làn khác
  *    nhau và khác làn giữ, cách nhau 20–29 ms (nốt đầu chưa giữ đủ 30 ms khi nốt sau tới) ở một đoạn, 32–45 ms (nốt
  *    đầu đã giữ đủ 30 ms nhưng chưa nhả) ở đoạn kế. Nốt ngắn thứ hai luôn tới khi nốt giữ chưa quá 350 ms tuổi.
- * 6. **Chạm trần** (đề xuất của Tech lead, cứ 45–55 s một lần, chen giữa hai đoạn như hợp âm 3 làn): một nốt giữ
+ * 6. **Chạm trần** (đề xuất của Tech lead, chen giữa hai đoạn như hợp âm 3 làn, ở đoạn đầu tiên bắt đầu từ các mốc cố
+ *    định 40 s, 100 s, 160 s, 220 s; nên seed nào cũng có đúng 2 lần mỗi kiểu, chậm rồi nhanh xen kẽ): một nốt giữ
  *    1,5–2 s; 400 ms sau đó có 11 nốt ngắn liên tiếp, xoay vòng qua 5 làn còn lại, cách nhau 32–45 ms ở một lần và
  *    20–29 ms ở lần kế. Lần nhấn mới thứ 11 của lượt chạm trần khi nốt giữ cùng một nốt ngắn đang giữ: kiểu 32–45 ms đi
  *    đường nhả sớm nốt ngắn rồi ngắt lượt nốt giữ, kiểu 20–29 ms đi đường đợi nốt ngắn đủ 30 ms. Xoay qua 5 làn chứ
@@ -162,8 +163,7 @@ private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long
     fun build(): List<LaneChange> {
         var t = GAME_START_MS
         var nextTriple = GAME_START_MS + TRIPLE_EVERY_MS.pick()
-        var nextCap = GAME_START_MS + CAP_EVERY_MS.pick()
-        var capSlow = true
+        var capIndex = 0
         var index = 0
         while (true) {
             val room = limit - t
@@ -178,11 +178,10 @@ private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long
                 nextTriple = t + TRIPLE_EVERY_MS.pick()
                 continue
             }
-            if (t >= nextCap) {
-                val end = capRun(t, if (capSlow) slowGap else QUICK_SHORTS_FAST_GAP_MS)
-                capSlow = !capSlow
+            if (capIndex < CAP_AT_MS.size && t >= CAP_AT_MS[capIndex]) {
+                val end = capRun(t, if (capIndex % 2 == 0) slowGap else QUICK_SHORTS_FAST_GAP_MS)
+                capIndex++
                 t = maxOf(end, freeAt.max()) + GAME_SEGMENT_GAP_MS.pick()
-                nextCap = t + CAP_EVERY_MS.pick()
                 continue
             }
             val end = when (GAME_CYCLE[index++ % GAME_CYCLE.size]) {

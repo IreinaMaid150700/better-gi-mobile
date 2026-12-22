@@ -1,6 +1,7 @@
 package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.PressKind
 import org.junit.Test
@@ -42,9 +43,9 @@ class GameScenarioTest {
         val s = generateScenario(TouchTestPart.GAME, 7L)
         assertThat(s.part).isEqualTo(TouchTestPart.GAME)
         assertThat(s.seed).isEqualTo(7L)
-        assertThat(s.changes).hasSize(2812)
-        assertThat(s.changes.first()).isEqualTo(LaneChange(500, 0, true, PressKind.SHORT))
-        assertThat(s.changes.last()).isEqualTo(LaneChange(297_924, 2, false))
+        assertThat(s.changes).hasSize(2728)
+        assertThat(s.changes.first()).isEqualTo(LaneChange(500, 1, true, PressKind.SHORT))
+        assertThat(s.changes.last()).isEqualTo(LaneChange(297_546, 5, false))
     }
 
     @Test fun `generateScenario uses the default seed 20261223 for part three`() {
@@ -205,14 +206,14 @@ class GameScenarioTest {
         during.zipWithNext { a, b -> b.at - a.at }
     }
 
-    @Test fun `cap runs of eleven short notes during a hold come 2 to 3 times at 32 to 45 ms and 2 to 3 times at 20 to 29 ms`() {
-        for (seed in seeds) {
+    @Test fun `every seed from 0 to 199 has exactly 2 slow and 2 fast cap runs`() {
+        for (seed in 0L..199L) {
             val runs = capRunGaps(notesOf(generateGameChanges(seed)))
             val slow = runs.count { gaps -> gaps.all { it in 32L..45L } }
             val fast = runs.count { gaps -> gaps.all { it in 20L..29L } }
-            assertThat(slow).isIn(2..3)
-            assertThat(fast).isIn(2..3)
-            assertThat(slow + fast).isEqualTo(runs.size)
+            assertWithMessage("seed $seed").that(slow).isEqualTo(2)
+            assertWithMessage("seed $seed").that(fast).isEqualTo(2)
+            assertWithMessage("seed $seed").that(slow + fast).isEqualTo(runs.size)
         }
     }
 
