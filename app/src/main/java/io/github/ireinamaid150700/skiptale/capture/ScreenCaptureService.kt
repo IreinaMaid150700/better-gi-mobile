@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.view.Surface
 import androidx.annotation.MainThread
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -35,6 +36,7 @@ import io.github.ireinamaid150700.skiptale.core.home.afterServiceDestroyed
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.input.AccessibilityTouchInput
 import io.github.ireinamaid150700.skiptale.log.AppLog
+import io.github.ireinamaid150700.skiptale.music.MusicMeasure
 import io.github.ireinamaid150700.skiptale.runtime.AutoSkipRunner
 import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
@@ -296,7 +298,29 @@ class ScreenCaptureService : Service() {
         reader?.acquireLatestImage()?.use { FrameConverter.toBgr(it) }
     }
 
+    /** Cỡ khung của màn ảo ([CaptureGeometry.frameWidth] × 1080); `null` khi chưa chụp. */
+    val frameSize: Pair<Int, Int>?
+        get() = AppState.geometry?.let { it.frameWidth to it.frameHeight }
+
+    /**
+     * Cho màn ảo vẽ vào [surface] thay cho bộ nhận khung của AutoSkip (công cụ Đo 千音雅集), hoặc trả về bộ của AutoSkip
+     * khi [surface] = `null`. Trả `false` khi chưa chụp.
+     *
+     * Dùng lại màn ảo sẵn có thay vì tạo màn ảo thứ hai, vì từ Android 14 mỗi MediaProjection chỉ được tạo màn ảo một
+     * lần. Trong lúc chuyển, bộ nhận khung của AutoSkip không nhận khung mới, nhưng khi đó AutoSkip đã bị tắt
+     * (xem [io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool]). [surface] phải cùng cỡ [frameSize].
+     */
+    @MainThread
+    fun redirectFrames(surface: Surface?): Boolean {
+        val display = virtualDisplay ?: return false
+        val target = surface ?: synchronized(frameLock) { reader?.surface } ?: return false
+        display.surface = target
+        return true
+    }
+
     override fun onDestroy() {
+        // Công cụ Đo đóng bộ nhận khung của nó trước, khi màn ảo còn đó và bộ của AutoSkip chưa đóng.
+        MusicMeasure.onCaptureStopping()
         scope.cancel()
         // cancel() không dừng một tick đang chạy dở: chờ nó xong (tối đa RUNNER_STOP_TIMEOUT_MS) để không có
         // lần chạm, khung hay trạng thái nào được ghi sau khi service đã dọn trạng thái bên dưới.
