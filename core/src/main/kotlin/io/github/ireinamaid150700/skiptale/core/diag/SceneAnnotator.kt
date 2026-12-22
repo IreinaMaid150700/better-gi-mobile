@@ -18,6 +18,7 @@ object SceneAnnotator {
     private val BUBBLE_BGR = Scalar(255.0, 0.0, 0.0)
     private val ORANGE_BGR = Scalar(0.0, 165.0, 255.0)
     private val EXCLAMATION_BGR = Scalar(0.0, 0.0, 255.0)
+    private val PICKUP_BGR = Scalar(0.0, 255.0, 255.0)
     private val TAP_BGR = Scalar(255.0, 0.0, 255.0)
     private const val TAP_RADIUS = 12
     private const val THICKNESS = 3
@@ -31,6 +32,7 @@ object SceneAnnotator {
         scene.talkIndicator?.let { outline(out, it, TALK_BGR) }
         scene.bubbles.forEach { outline(out, it.box, if (it.orange) ORANGE_BGR else BUBBLE_BGR) }
         scene.exclamation?.let { outline(out, it, EXCLAMATION_BGR) }
+        scene.pickups.forEach { outline(out, it, PICKUP_BGR) }
         tap?.let { Imgproc.circle(out, Point(it.point.x.toDouble(), it.point.y.toDouble()), TAP_RADIUS, TAP_BGR, -1) }
         return out
     }

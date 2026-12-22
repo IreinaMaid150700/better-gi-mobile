@@ -12,4 +12,11 @@ object Rois {
 
     /** Dải giữa màn hình, cao `h/3`, dùng để nhận màn đen. */
     fun blackBand(w: Int, h: Int): Box = Box(0, h / 3, w, h / 3)
+
+    /** Vùng tìm vật nhặt bên phải màn hình: từ `0.57w` đến `0.78w`, từ `0.34h` đến `0.72h`. */
+    fun pickup(w: Int, h: Int): Box {
+        val x = (w * 0.57).toInt()
+        val y = (h * 0.34).toInt()
+        return Box(x, y, (w * 0.78).toInt() - x, (h * 0.72).toInt() - y)
+    }
 }

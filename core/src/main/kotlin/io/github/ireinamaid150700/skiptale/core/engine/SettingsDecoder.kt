@@ -9,10 +9,23 @@ fun clampDelayMs(ms: Long): Long = ms.coerceIn(0L, AutoSkipSettings.MAX_DELAY_MS
  * Tên enum lạ hoặc `null` thì dùng mặc định. Độ trễ ngoài khoảng được kẹp trước khi tạo đối tượng,
  * vì [AutoSkipSettings] ném lỗi khi ngoài khoảng: một giá trị hỏng trong SharedPreferences không được làm crash lúc khởi động.
  */
-fun decodeAutoSkipSettings(strategyName: String?, delayMs: Long, quickSkip: Boolean): AutoSkipSettings =
+fun decodeAutoSkipSettings(
+    strategyName: String?,
+    delayMs: Long,
+    quickSkip: Boolean,
+    autoPickup: Boolean = AutoSkipSettings().autoPickup,
+    pickupFilterModeName: String? = null,
+    pickupBlacklist: String = AutoSkipSettings().pickupBlacklist,
+    pickupWhitelist: String = AutoSkipSettings().pickupWhitelist,
+): AutoSkipSettings =
     AutoSkipSettings(
         optionStrategy = OptionStrategy.entries.firstOrNull { it.name == strategyName }
             ?: AutoSkipSettings().optionStrategy,
         delayBeforeChooseMs = clampDelayMs(delayMs),
         quickSkip = quickSkip,
+        autoPickup = autoPickup,
+        pickupFilterMode = PickupFilterMode.entries.firstOrNull { it.name == pickupFilterModeName }
+            ?: AutoSkipSettings().pickupFilterMode,
+        pickupBlacklist = pickupBlacklist,
+        pickupWhitelist = pickupWhitelist,
     )

@@ -2,13 +2,17 @@ package io.github.ireinamaid150700.skiptale.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -25,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
+import io.github.ireinamaid150700.skiptale.core.engine.PickupBlacklist
+import io.github.ireinamaid150700.skiptale.core.engine.PickupFilterMode
 import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.delaySecondsText
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
@@ -48,8 +54,38 @@ private val strategyOptions = listOf(
     OptionStrategy.NONE to R.string.strategy_none,
 )
 
+private val pickupFilterOptions = listOf(
+    PickupFilterMode.BLACKLIST to R.string.pickup_mode_blacklist,
+    PickupFilterMode.WHITELIST to R.string.pickup_mode_whitelist,
+)
+
+private val blacklistPresets = listOf(
+    "Điều tra",
+    "Mở Rương",
+    "Quả Tùng",
+    "Cà rốt",
+    "Hạt thông",
+    "Thịt",
+    "Trứng",
+    "Bướm",
+    "Ếch",
+)
+
+private val whitelistPresets = listOf(
+    "Rương",
+    "Điều tra",
+    "Bạc Hà",
+    "Hoa Ngọt",
+    "Quả Tùng",
+    "Cà rốt",
+    "Nấm",
+    "Khoáng",
+    "Mora",
+    "EXP",
+)
+
 /**
- * Cài đặt: ba cài đặt AutoSkip (cách chọn lựa chọn, độ trễ trước khi chọn, tua nhanh hội thoại) và thẻ Che UID
+ * Cài đặt: AutoSkip (cách chọn lựa chọn, độ trễ trước khi chọn, tua nhanh hội thoại, tự nhặt đồ) và thẻ Che UID
  * ở cuối trang. Đổi là có hiệu lực ngay. Công tắc Che UID không bao giờ bị làm mờ; thiếu Trợ năng thì
  * chỉ hiện cảnh báo kèm lối tới Thiết lập.
  */
@@ -61,6 +97,10 @@ fun SettingsSection(
     onOptionStrategyChange: (OptionStrategy) -> Unit,
     onDelayChange: (Long) -> Unit,
     onQuickSkipChange: (Boolean) -> Unit,
+    onAutoPickupChange: (Boolean) -> Unit = {},
+    onPickupFilterModeChange: (PickupFilterMode) -> Unit = {},
+    onPickupBlacklistChange: (String) -> Unit = {},
+    onPickupWhitelistChange: (String) -> Unit = {},
     onHideUidChange: (Boolean) -> Unit,
     onOpenSetup: () -> Unit,
 ) {
@@ -83,6 +123,44 @@ fun SettingsSection(
         }
         DelayCard(settings.delayBeforeChooseMs, onDelayChange)
         SwitchRow(stringResource(R.string.quick_skip_label), settings.quickSkip, onQuickSkipChange)
+        SwitchRow(stringResource(R.string.auto_pickup_label), settings.autoPickup, onAutoPickupChange)
+        if (settings.autoPickup) {
+            SectionCard(stringResource(R.string.pickup_filter_label)) {
+                Column(Modifier.selectableGroup()) {
+                    pickupFilterOptions.forEach { (mode, label) ->
+                        RadioRow(
+                            text = stringResource(label),
+                            selected = settings.pickupFilterMode == mode,
+                            onSelect = { onPickupFilterModeChange(mode) },
+                        )
+                    }
+                }
+                val isWhitelist = settings.pickupFilterMode == PickupFilterMode.WHITELIST
+                val currentList = if (isWhitelist) settings.pickupWhitelist else settings.pickupBlacklist
+                val onListChange = if (isWhitelist) onPickupWhitelistChange else onPickupBlacklistChange
+                val presets = if (isWhitelist) whitelistPresets else blacklistPresets
+                Text(
+                    text = stringResource(if (isWhitelist) R.string.pickup_whitelist_note else R.string.pickup_blacklist_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                PickupPresetChips(
+                    presets = presets,
+                    currentText = currentList,
+                    onToggle = { keyword -> onListChange(toggleKeywordLine(currentList, keyword)) },
+                )
+                OutlinedTextField(
+                    value = currentList,
+                    onValueChange = onListChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text(stringResource(if (isWhitelist) R.string.pickup_whitelist_hint else R.string.pickup_blacklist_hint))
+                    },
+                    minLines = 2,
+                    maxLines = 5,
+                )
+            }
+        }
         HideUidCard(hideUid, accessibility, onHideUidChange, onOpenSetup)
     }
 }
@@ -149,4 +227,37 @@ private fun DelayCard(delayMs: Long, onDelayChange: (Long) -> Unit) {
             track = { SliderDefaults.Track(it, drawStopIndicator = null, drawTick = { _, _ -> }) },
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickupPresetChips(
+    presets: List<String>,
+    currentText: String,
+    onToggle: (String) -> Unit,
+) {
+    val activeLines = currentText.lineSequence().map(PickupBlacklist::normalize).toSet()
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.typography.bodySmall.fontSize.value.let { androidx.compose.ui.unit.Dp(8f) }),
+    ) {
+        presets.forEach { preset ->
+            val selected = PickupBlacklist.normalize(preset) in activeLines
+            FilterChip(
+                selected = selected,
+                onClick = { onToggle(preset) },
+                label = { Text(preset) },
+            )
+        }
+    }
+}
+
+private fun toggleKeywordLine(currentText: String, keyword: String): String {
+    val target = PickupBlacklist.normalize(keyword)
+    val lines = currentText.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toMutableList()
+    val removed = lines.removeAll { PickupBlacklist.normalize(it) == target }
+    if (!removed) lines.add(keyword)
+    return lines.joinToString("\n")
 }

@@ -54,6 +54,8 @@ class AutoSkipCorpusTest {
     @Test fun `outside talk nothing is tapped`() {
         cases { !it.talk && !it.black }.forEach { c ->
             assertWithMessage(c.id).that(c.step())
+                .isEqualTo(EngineStep(null, RunnerStatus.IDLE, AutoSkipEngine.PICKUP_SCAN_INTERVAL_MS))
+            assertWithMessage(c.id).that(c.step(AutoSkipSettings(autoPickup = false)))
                 .isEqualTo(EngineStep(null, RunnerStatus.IDLE, AutoSkipEngine.IDLE_INTERVAL_MS))
         }
     }
