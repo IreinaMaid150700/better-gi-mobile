@@ -6,6 +6,7 @@ import android.os.Build
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
+import io.github.ireinamaid150700.skiptale.core.touch.TouchRules
 import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
 import io.github.ireinamaid150700.skiptale.core.touchtest.RefreshPhase
 import io.github.ireinamaid150700.skiptale.core.touchtest.RefreshRateSample
@@ -39,6 +40,12 @@ sealed interface TouchTestState {
     data class Finished(val report: TouchTestReport, val logFile: File?) : TouchTestState
 }
 
+/** Các bài chạy trong một lần thử: Bài 1 rồi Bài 2, hoặc riêng Bài 3 "kiểu game". */
+enum class TouchTestMode(val parts: List<TouchTestPart>) {
+    TAPS_AND_RANDOM(listOf(TouchTestPart.TAPS, TouchTestPart.RANDOM)),
+    GAME(listOf(TouchTestPart.GAME)),
+}
+
 /**
  * Lần chạy duy nhất của màn Thử chạm trong tiến trình. Sống ngoài activity để activity bị tạo lại vẫn biết có lần chạy
  * đang dở và báo Không hợp lệ. Ẩn nút nổi khi bắt đầu; hiện lại khi kết thúc, dù kết thúc kiểu nào.
@@ -62,10 +69,11 @@ object TouchTestSession {
 
     /**
      * Bắt đầu một lần chạy sau [LEAD_MS] ms. Gọi khi Trợ năng đã kết nối và AutoSkip không chạm
-     * ([autoSkipState] để ghi log). [header] đi vào đầu file log; [refreshRate] đọc tần số màn hình hiện tại.
+     * ([autoSkipState] để ghi log). [mode] là các bài sẽ chạy. [header] đi vào đầu file log; [refreshRate] đọc tần số màn hình hiện tại.
      */
     fun start(
         context: Context,
+        mode: TouchTestMode,
         lanes: List<LanePoint>,
         header: List<Pair<String, String>>,
         autoSkipState: String,
@@ -73,11 +81,13 @@ object TouchTestSession {
     ) {
         check(run == null) { "touch test already running" }
         val app = context.applicationContext
-        val scenarios = listOf(generateScenario(TouchTestPart.TAPS), generateScenario(TouchTestPart.RANDOM))
+        val scenarios = mode.parts.map { generateScenario(it) }
+        val touchRules = TouchRules()
         val refresh = mutableListOf<RefreshRateSample>()
-        val fullHeader = header + listOf(
-            "seed.taps" to scenarios[0].seed.toString(),
-            "seed.random" to scenarios[1].seed.toString(),
+        val fullHeader = header + scenarios.map { "seed.${it.part.name.lowercase()}" to it.seed.toString() } + listOf(
+            "rules.third_finger_window_ms" to touchRules.thirdFingerWindowMs.toString(),
+            "rules.min_short_hold_ms" to touchRules.minShortHoldMs.toString(),
+            "rules.proactive_break_presses" to touchRules.proactiveBreakPresses.toString(),
             "autoskip.at.start" to autoSkipState,
             "lanes" to lanes.joinToString(" ") { "${it.x},${it.y}" },
         )
@@ -86,10 +96,11 @@ object TouchTestSession {
         created = TouchTestRun(
             lanes = lanes,
             scenarios = scenarios,
+            touchRules = touchRules,
             watchdog = { watchdog(audio) },
             onProgress = { _state.value = TouchTestState.Running(it) },
             onPartStart = { part ->
-                if (part == TouchTestPart.TAPS) refresh += RefreshRateSample(RefreshPhase.START, System.nanoTime(), refreshRate())
+                if (part == mode.parts.first()) refresh += RefreshRateSample(RefreshPhase.START, System.nanoTime(), refreshRate())
             },
             onMidpoint = { refresh += RefreshRateSample(RefreshPhase.MIDDLE, System.nanoTime(), refreshRate()) },
             onEnd = { result ->
@@ -106,7 +117,7 @@ object TouchTestSession {
         run = created
         stopLogged = false
         SkipTaleAccessibilityService.instance?.setBubbleVisible(false)
-        AppLog.i("touch test start autoskip=$autoSkipState lanes=${lanes.size}")
+        AppLog.i("touch test start mode=$mode autoskip=$autoSkipState lanes=${lanes.size}")
         _state.value = TouchTestState.Starting(android.os.SystemClock.uptimeMillis() + LEAD_MS)
         created.start(LEAD_MS)
     }
@@ -158,14 +169,14 @@ object TouchTestSession {
         val report = TouchTestScorer.score(
             TouchTestInput(
                 lanePoints = lanes,
-                tapsScenario = scenarios.first { it.part == TouchTestPart.TAPS },
-                randomScenario = scenarios.first { it.part == TouchTestPart.RANDOM },
+                scenarios = scenarios.associateBy { it.part },
                 gestures = result.gestures,
                 touches = result.touches,
                 interruptions = result.interruptions,
                 partStartNanos = result.partStartNanos,
-                randomEndNanos = result.partEndNanos[TouchTestPart.RANDOM],
+                partEndNanos = result.partEndNanos,
                 accessibilityFlagSupported = accessibilityFlagSupported,
+                rules = result.rules,
             ),
         )
         AppLog.i("touch test verdict=${report.verdict} invalid=${report.invalidReason} gestures=${result.gestures.size} touches=${result.touches.size} resets=${result.resets}")

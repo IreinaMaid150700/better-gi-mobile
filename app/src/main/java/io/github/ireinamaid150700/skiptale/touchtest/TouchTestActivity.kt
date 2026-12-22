@@ -57,6 +57,9 @@ class TouchTestActivity : ComponentActivity() {
 
     private var message by mutableStateOf<StartBlock?>(null)
 
+    /** Các bài sẽ chạy ở lần Bắt đầu kế tiếp. */
+    private var mode by mutableStateOf(TouchTestMode.TAPS_AND_RANDOM)
+
     /** Thuộc tính ColorOS, đọc một lần trên luồng nền khi màn mở; rỗng cho tới khi đọc xong. */
     @Volatile private var colorOsProps: Map<String, String> = COLOR_OS_PROPS.associateWith { "" }
 
@@ -84,6 +87,8 @@ class TouchTestActivity : ComponentActivity() {
                     state = TouchTestSession.state,
                     lit = lit,
                     block = message,
+                    mode = mode,
+                    onMode = { mode = it },
                     onLanes = { lanes = it },
                     onStopButton = { stopButton = it },
                     onStart = ::startTest,
@@ -146,7 +151,7 @@ class TouchTestActivity : ComponentActivity() {
         message = null
         lit.indices.forEach { lit[it] = false }
         pointerLane.clear()
-        TouchTestSession.start(this, points, header(), autoSkip, ::currentRefreshRate)
+        TouchTestSession.start(this, mode, points, header(), autoSkip, ::currentRefreshRate)
     }
 
     private fun screenOff(): Boolean {

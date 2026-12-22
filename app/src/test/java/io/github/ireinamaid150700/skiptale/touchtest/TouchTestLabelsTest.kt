@@ -1,0 +1,36 @@
+package io.github.ireinamaid150700.skiptale.touchtest
+
+import com.google.common.truth.Truth.assertThat
+import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.core.touchtest.Criterion
+import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
+import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionStatus
+import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionUnit
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
+import org.junit.Test
+
+class TouchTestLabelsTest {
+    private fun label(code: CriterionCode, part: TouchTestPart?) =
+        criterionLabel(Criterion(code, part, CriterionStatus.INFO, 0.0, null, CriterionUnit.COUNT))
+
+    @Test fun `every criterion code has a label`() {
+        for (code in CriterionCode.entries) assertThat(label(code, TouchTestPart.GAME)).isNotEqualTo(0)
+    }
+
+    @Test fun `part three criteria use part three labels`() {
+        val game = CriterionCode.entries.filter { it.name.startsWith("GAME_") }
+        assertThat(game).isNotEmpty()
+        assertThat(game.map { label(it, TouchTestPart.GAME) }.toSet()).hasSize(game.size)
+    }
+
+    @Test fun `not run label follows the part`() {
+        assertThat(label(CriterionCode.PART_NOT_RUN, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_not_run)
+        assertThat(label(CriterionCode.PART_NOT_RUN, TouchTestPart.RANDOM)).isEqualTo(R.string.crit_random_not_run)
+        assertThat(label(CriterionCode.PART_NOT_RUN, TouchTestPart.TAPS)).isEqualTo(R.string.crit_taps_not_run)
+    }
+
+    @Test fun `modes run part one and two together or part three alone`() {
+        assertThat(TouchTestMode.TAPS_AND_RANDOM.parts).containsExactly(TouchTestPart.TAPS, TouchTestPart.RANDOM).inOrder()
+        assertThat(TouchTestMode.GAME.parts).containsExactly(TouchTestPart.GAME)
+    }
+}

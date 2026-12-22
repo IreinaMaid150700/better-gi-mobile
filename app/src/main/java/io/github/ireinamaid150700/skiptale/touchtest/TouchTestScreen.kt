@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +76,8 @@ internal fun TouchTestScreen(
     state: StateFlow<TouchTestState>,
     lit: SnapshotStateList<Boolean>,
     block: StartBlock?,
+    mode: TouchTestMode,
+    onMode: (TouchTestMode) -> Unit,
     onLanes: (List<LanePoint>) -> Unit,
     onStopButton: (Rect) -> Unit,
     onStart: () -> Unit,
@@ -122,7 +125,21 @@ internal fun TouchTestScreen(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
-                StatusText(current)
+                StatusText(current, mode)
+                if (current is TouchTestState.Idle || current is TouchTestState.Finished) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        FilterChip(
+                            selected = mode == TouchTestMode.TAPS_AND_RANDOM,
+                            onClick = { onMode(TouchTestMode.TAPS_AND_RANDOM) },
+                            label = { Text(stringResource(R.string.touch_test_mode_taps_random)) },
+                        )
+                        FilterChip(
+                            selected = mode == TouchTestMode.GAME,
+                            onClick = { onMode(TouchTestMode.GAME) },
+                            label = { Text(stringResource(R.string.touch_test_mode_game)) },
+                        )
+                    }
+                }
                 when (block) {
                     StartBlock.ACCESSIBILITY -> InlineMessage(stringResource(R.string.touch_test_need_a11y))
                     StartBlock.AUTOSKIP -> InlineMessage(stringResource(R.string.touch_test_autoskip_busy))
@@ -181,10 +198,13 @@ private fun laneCenters(w: Float, h: Float): List<Offset> {
 }
 
 @Composable
-private fun StatusText(state: TouchTestState) {
+private fun StatusText(state: TouchTestState, mode: TouchTestMode) {
     val style = MaterialTheme.typography.bodyLarge
     when (state) {
-        TouchTestState.Idle, is TouchTestState.Finished -> Text(stringResource(R.string.touch_test_intro), style = style)
+        TouchTestState.Idle, is TouchTestState.Finished -> Text(
+            stringResource(if (mode == TouchTestMode.GAME) R.string.touch_test_intro_game else R.string.touch_test_intro),
+            style = style,
+        )
         is TouchTestState.Starting -> {
             var now by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
             LaunchedEffect(state) {
@@ -204,6 +224,7 @@ private fun StatusText(state: TouchTestState) {
                     R.string.touch_test_random_progress,
                     minutesCeil(p.remainingMs),
                 )
+                TouchTestPart.GAME -> stringResource(R.string.touch_test_game_progress, minutesCeil(p.remainingMs))
             }
             Text(line, style = style)
             Text(stringResource(R.string.touch_test_total_remaining, minutesCeil(p.remainingMs)), style = MaterialTheme.typography.bodyMedium)
@@ -316,7 +337,22 @@ internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.ANOMALY_OFF_LANE -> R.string.crit_off_lane
     CriterionCode.ANOMALY_EXTRA_POINTERS -> R.string.crit_extra_pointers
     CriterionCode.ANOMALY_UNEXPECTED_DOWN -> R.string.crit_unexpected_down
+    CriterionCode.RANDOM_DROPPED -> R.string.crit_random_dropped
+    CriterionCode.GAME_NO_CANCELLED_GESTURES -> R.string.crit_game_cancelled
+    CriterionCode.GAME_NO_CANCEL_EVENTS -> R.string.crit_game_cancel_events
+    CriterionCode.GAME_ORDER_MATCHES -> R.string.crit_game_order
+    CriterionCode.GAME_EARLY_RELEASES -> R.string.crit_game_early_releases
+    CriterionCode.GAME_UNAVOIDABLE -> R.string.crit_game_unavoidable
+    CriterionCode.GAME_DROPPED -> R.string.crit_game_dropped
+    CriterionCode.GAME_DELAYED -> R.string.crit_game_delayed
+    CriterionCode.GAME_MAX_DELAY_MS -> R.string.crit_game_max_delay
+    CriterionCode.GAME_MAX_SHORT_OF_MIN_MS -> R.string.crit_game_max_short_of_min
+    CriterionCode.GAME_RUN_BREAKS -> R.string.crit_game_run_breaks
+    CriterionCode.GAME_CANCEL_EVENTS_PER_MINUTE -> R.string.crit_game_cancel_events_per_minute
     CriterionCode.RUN_MAX_NEW_PRESSES -> R.string.crit_run_max_new_presses
-    CriterionCode.PART_NOT_RUN ->
-        if (c.part == TouchTestPart.RANDOM) R.string.crit_random_not_run else R.string.crit_taps_not_run
+    CriterionCode.PART_NOT_RUN -> when (c.part) {
+        TouchTestPart.RANDOM -> R.string.crit_random_not_run
+        TouchTestPart.GAME -> R.string.crit_game_not_run
+        else -> R.string.crit_taps_not_run
+    }
 }
