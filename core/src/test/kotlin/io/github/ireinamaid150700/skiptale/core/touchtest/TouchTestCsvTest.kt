@@ -90,4 +90,23 @@ class TouchTestCsvTest {
             TouchTestScorer.score(TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, emptyList(), emptyList(), emptyList(), emptyMap(), null, true)))
         assertThat(sb.toString()).startsWith("header,x,\"l1\nl2\"\n")
     }
+
+    @Test fun `gesture row has runBreak and newPressesInRun and breaks are listed per minute`() {
+        val r0 = CSV_RANDOM_START_MS * NS_PER_MS
+        val log = breakLog(r0, newPresses = 2)
+        val report = TouchTestScorer.score(
+            TouchTestInput(
+                LANE_POINTS, GENERATED_TAPS, BREAK_RANDOM, log.gestures, log.touches, emptyList(),
+                mapOf(TouchTestPart.RANDOM to r0), r0 + BREAK_RANDOM_END_AFTER_MS * NS_PER_MS, true,
+            ),
+        )
+        val sb = StringBuilder()
+        writeTouchTestCsv(sb, emptyList(), emptyList(), log.gestures, log.touches, emptyList(), report)
+        val rows = sb.toString().split('\n').filter { it.isNotEmpty() }.filter { it.startsWith("gesture,") }
+        assertThat(rows[3]).contains("0:U@1;0:D@1;2:D@1")
+        assertThat(rows[3]).endsWith(",1,2")
+        assertThat(rows[0]).endsWith(",0,0")
+        assertThat(sb.toString()).contains("\nbreaks_per_minute,1,1\n")
+        assertThat(sb.toString()).contains("criterion,RUN_MAX_NEW_PRESSES,,INFO,2,,COUNT")
+    }
 }

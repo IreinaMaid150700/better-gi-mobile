@@ -14,13 +14,15 @@ data class RefreshRateSample(val phase: RefreshPhase, val atNanos: Long, val hz:
  *
  * - `header,khóa,giá trị` (theo thứ tự [header])
  * - `refresh,giai đoạn,nanos,hz`
- * - `gesture,bài,id,sentNanos,heldBefore,heldAfter,strokeCount,changes,outcome,resultNanos`;
+ * - `gesture,bài,id,sentNanos,heldBefore,heldAfter,strokeCount,changes,outcome,resultNanos,runBreak,newPressesInRun`
+ *   (`runBreak` là 0/1);
  *   `changes` là các `làn:D|U@offsetMs` nối bằng `;`
  * - `touch,bài,eventNanos,handledNanos,action,pointerId,pointerCount,x,y,lane,distancePx,deviceId,toolType,flags,pressure`
  *   (cờ ghi thập phân)
  * - `interruption,lý do,nanos`
  * - `cancels_per_minute,phút,số lần hủy` (một dòng cho mỗi phút của bài 2, phút tính từ 1; không có dòng nào khi bài 2
  *   chưa chạy, hoặc khi thiếu giờ bắt đầu hay giờ dừng của bài 2; trung bình nằm ở dòng `criterion` của `RANDOM_CANCELS_PER_MINUTE`)
+ * - `breaks_per_minute,phút,số lần ngắt lượt` (như `cancels_per_minute`)
  * - `latency,phạm vi,số mẫu,p50,p95,p99,max` (ms; phạm vi: `all` gộp, `press`, `release`, `hold_<ms>_press`,
  *   `hold_<ms>_release`, `send_to_inject`, `inject_to_handled`)
  * - `taps_level,mức giữ ms,số lần nhấn cần nhận,số lần nhận đủ DOWN và UP` (một dòng mỗi mức giữ của bài 1)
@@ -49,6 +51,7 @@ fun writeTouchTestCsv(
         row(
             "gesture", it.part, it.id, it.sentNanos, it.heldBefore, it.heldAfter, it.strokeCount,
             it.changes.joinToString(";") { c -> changeText(c) }, it.outcome, it.resultNanos,
+            if (it.runBreak) 1 else 0, it.newPressesInRun,
         )
     }
     touches.forEach {
@@ -59,6 +62,7 @@ fun writeTouchTestCsv(
     }
     interruptions.forEach { row("interruption", it.reason, it.atNanos) }
     report.cancelsByMinute.forEach { row("cancels_per_minute", it.minute, it.count) }
+    report.runBreaksByMinute.forEach { row("breaks_per_minute", it.minute, it.count) }
     fun latency(scope: String, s: LatencyStats?) {
         if (s != null) row("latency", scope, s.count, s.p50Ms?.let(::num), s.p95Ms?.let(::num), s.p99Ms?.let(::num), s.maxMs?.let(::num))
     }

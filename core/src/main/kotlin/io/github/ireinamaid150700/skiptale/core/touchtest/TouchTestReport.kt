@@ -41,6 +41,9 @@ enum class CriterionCode {
     /** Bài 2, tham khảo: số lần hủy mỗi phút, trung bình. Từng phút nằm ở [TouchTestReport.cancelsByMinute]. */
     RANDOM_CANCELS_PER_MINUTE,
 
+    /** Bài 2, tham khảo: số cử chỉ ngắt lượt mỗi phút, trung bình. Từng phút nằm ở [TouchTestReport.runBreaksByMinute]. */
+    RANDOM_RUN_BREAKS_PER_MINUTE,
+
     /** Bài 2, tham khảo: độ lệch thời gian giữ so với kịch bản, p50. */
     RANDOM_HOLD_DEVIATION_P50,
 
@@ -58,6 +61,9 @@ enum class CriterionCode {
 
     /** Chung: số lần làn nhận DOWN khi không có lệnh nhấn nào chưa ghép. */
     ANOMALY_UNEXPECTED_DOWN,
+
+    /** Chung, tham khảo: số lần nhấn mới lớn nhất trong một lượt chạm (`newPressesInRun`), mọi cử chỉ cả hai bài. */
+    RUN_MAX_NEW_PRESSES,
 
     /** Một bài chưa chạy mà lần chạy không bị gián đoạn; `part` là bài đó. */
     PART_NOT_RUN,
@@ -125,6 +131,9 @@ data class HoldLevelStats(
     val release: LatencyStats,
 )
 
+/** Số cử chỉ ngắt lượt ở phút thứ [minute] (từ 1) của bài 2. */
+data class MinuteBreaks(val minute: Int, val count: Int)
+
 /** Số cử chỉ bị hủy ở phút thứ [minute] (từ 1) của bài 2. */
 data class MinuteCancels(val minute: Int, val count: Int)
 
@@ -141,6 +150,8 @@ data class MinuteCancels(val minute: Int, val count: Int)
  * @property cancelsPerMinute số cử chỉ bị hủy mỗi phút của bài 2, trung bình trên thời gian đã chạy; `null` khi bài 2
  *   chưa chạy.
  * @property cancelsByMinute số cử chỉ bị hủy của từng phút bài 2 đã chạy; rỗng khi bài 2 chưa chạy.
+ * @property runBreaksPerMinute số cử chỉ ngắt lượt mỗi phút của bài 2, trung bình; `null` như [cancelsPerMinute].
+ * @property runBreaksByMinute số cử chỉ ngắt lượt của từng phút bài 2 đã chạy.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
  */
 data class TouchTestReport(
@@ -157,6 +168,8 @@ data class TouchTestReport(
     val injectToHandled: LatencyStats?,
     val cancelsPerMinute: Double?,
     val cancelsByMinute: List<MinuteCancels>,
+    val runBreaksPerMinute: Double?,
+    val runBreaksByMinute: List<MinuteBreaks>,
     val holdDeviation: LatencyStats?,
 ) {
     /** Các tiêu chí trượt. */

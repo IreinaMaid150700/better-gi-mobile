@@ -78,3 +78,37 @@ fun FakeLog.delayEvery(every: Int, remainder: Int, extraMs: Long) {
 
 /** Bài 2 nhỏ ([SMALL_RANDOM]) kết thúc ở 1200 ms; màn thử dừng sau đó thêm một chút. */
 const val SMALL_RANDOM_END_AFTER_MS = 1_300L
+
+/**
+ * Bài 2 có một cử chỉ ngắt lượt: làn 0 giữ 0..2000 ms; làn 1 giữ 100..300; ở 1000 ms lô nhấn làn 2 chạm trần nên
+ * ngắt lượt (nhả làn 0, nhấn lại làn 0 và nhấn làn 2 cùng mốc); làn 2 nhả ở 1200.
+ */
+val BREAK_RANDOM = Scenario(
+    TouchTestPart.RANDOM, 1,
+    listOf(
+        LaneChange(0, 0, true), LaneChange(100, 1, true), LaneChange(300, 1, false), LaneChange(1000, 2, true),
+        LaneChange(1200, 2, false), LaneChange(2000, 0, false),
+    ),
+)
+
+/** Bài 2 nhận được sau khi dừng ở [BREAK_RANDOM_END_AFTER_MS] ms. */
+const val BREAK_RANDOM_END_AFTER_MS = 2_500L
+
+/**
+ * Log của [BREAK_RANDOM] có cử chỉ ngắt lượt ở lần nhấn làn 2. [dropRedown] bỏ DOWN nhấn lại làn 0 khỏi sự kiện nhận
+ * được, [dropReUp] bỏ UP nhả làn 0 của cặp ngắt.
+ */
+fun breakLog(startNanos: Long, dropRedown: Boolean = false, dropReUp: Boolean = false, newPresses: Int = 2): FakeLog {
+    val log = FakeLog(BREAK_RANDOM, startNanos)
+    val i = 3 // lần nhấn làn 2
+    val g = log.gestures[i]
+    log.gestures[i] = g.copy(
+        heldBefore = 1, heldAfter = 2, strokeCount = 2, runBreak = true, newPressesInRun = newPresses,
+        changes = listOf(PlannedChange(0, false, 1), PlannedChange(0, true, 1), PlannedChange(2, true, 1)),
+    )
+    val down2 = log.touches[i]
+    val up0 = down2.copy(action = TouchAction.UP, pointerId = 0, lane = 0, x = LANE_POINTS[0].x, y = LANE_POINTS[0].y, pointerCount = 1)
+    val down0 = up0.copy(action = TouchAction.DOWN)
+    log.touches.addAll(i, listOfNotNull(up0.takeUnless { dropReUp }, down0.takeUnless { dropRedown }))
+    return log
+}

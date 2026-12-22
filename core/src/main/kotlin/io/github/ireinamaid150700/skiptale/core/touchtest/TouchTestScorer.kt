@@ -82,6 +82,10 @@ const val MATCH_AHEAD_MS = 2L
  * đang giữ, làn của chính sự kiện luôn tính). Sự kiện không có lệnh (MOVE, DOWN thừa) tính các làn giữ từ 50 ms
  * trước tới 1 ms sau giờ sự kiện. Khi cử chỉ bị hủy hoặc bị từ chối, mọi làn coi như nhả từ lúc có kết quả.
  *
+ * **Cử chỉ ngắt lượt** ([GestureRecord.runBreak]): cặp nhả rồi nhấn lại cùng làn, cùng mốc là lệnh thật, được ghép
+ * với sự kiện như mọi lệnh. Khi so thứ tự bài 2, cặp UP+DOWN đã nhận đủ cả hai bị bỏ qua (lần giữ vẫn tính là một, từ
+ * lần nhấn gốc tới lần nhả thật); thiếu một trong hai thì vẫn tính là sai thứ tự.
+ *
  * **Bài 2, thứ tự.** Theo từng làn, sự kiện nhận được phải xen kẽ DOWN, UP bắt đầu bằng DOWN; khi không có hủy nào,
  * số sự kiện phải bằng số trong kịch bản. Làn đang giữ lúc cử chỉ bị hủy hoặc bị từ chối được bỏ qua việc so cho tới
  * DOWN kế tiếp của nó. Cách này không phụ thuộc cách ghép lệnh ở trên.
@@ -95,6 +99,9 @@ object TouchTestScorer {
     private class Cmd(val part: TouchTestPart, val lane: Int, val down: Boolean, val atNanos: Long) {
         var event: TouchRecord? = null
         var level: Long? = null
+
+        /** Với lệnh của cặp ngắt lượt: lệnh kia của cặp (nhả ↔ nhấn lại cùng làn, cùng mốc). */
+        var breakPartner: Cmd? = null
     }
 
     private data class MatchKey(val part: TouchTestPart, val lane: Int, val down: Boolean)
@@ -119,6 +126,8 @@ object TouchTestScorer {
         val order: OrderResult,
         val cancelsByMinute: List<MinuteCancels>,
         val cancelsPerMinute: Double?,
+        val breaksByMinute: List<MinuteBreaks>,
+        val breaksPerMinute: Double?,
     )
 
     private class Interval(val start: Long, var end: Long = Long.MAX_VALUE)
@@ -148,9 +157,10 @@ object TouchTestScorer {
         val tapsRun = input.gestures.any { it.part == TouchTestPart.TAPS }
         val randomRun = input.gestures.any { it.part == TouchTestPart.RANDOM }
         val taps = scoreTaps(input, matching, laneCount)
-        val random = scoreRandom(input, touches, held, laneCount)
+        val random = scoreRandom(input, touches, held, matching, laneCount)
 
-        val criteria = buildCriteria(taps, random, anomalies, tapsRun, randomRun, firstInvalid == null)
+        val maxNewPresses = input.gestures.maxOfOrNull { it.newPressesInRun } ?: 0
+        val criteria = buildCriteria(taps, random, anomalies, maxNewPresses, tapsRun, randomRun, firstInvalid == null)
         val partStatus = mapOf(
             TouchTestPart.TAPS to partStatus(TouchTestPart.TAPS, tapsRun, criteria),
             TouchTestPart.RANDOM to partStatus(TouchTestPart.RANDOM, randomRun, criteria),
@@ -177,6 +187,8 @@ object TouchTestScorer {
             injectToHandled = if (tapsRun) stats(taps.samples.map { it.injectToHandled }) else null,
             cancelsPerMinute = if (randomRun) random.cancelsPerMinute else null,
             cancelsByMinute = if (randomRun) random.cancelsByMinute else emptyList(),
+            runBreaksPerMinute = if (randomRun) random.breaksPerMinute else null,
+            runBreaksByMinute = if (randomRun) random.breaksByMinute else emptyList(),
             holdDeviation = if (randomRun) stats(random.order.holdDeviationsNanos) else null,
         )
     }
@@ -203,11 +215,35 @@ object TouchTestScorer {
 
     private fun commands(sent: List<GestureRecord>): Map<MatchKey, List<Cmd>> {
         val out = HashMap<MatchKey, MutableList<Cmd>>()
-        for (g in sent) for (c in g.changes) {
-            out.getOrPut(MatchKey(g.part, c.lane, c.down)) { ArrayList() } +=
-                Cmd(g.part, c.lane, c.down, g.sentNanos + c.offsetMs * NS_PER_MS)
+        for (g in sent) {
+            val made = g.changes.map { Cmd(g.part, it.lane, it.down, g.sentNanos + it.offsetMs * NS_PER_MS) }
+            g.changes.forEachIndexed { i, c -> out.getOrPut(MatchKey(g.part, c.lane, c.down)) { ArrayList() } += made[i] }
+            if (g.runBreak) pairBreakCommands(g, made)
         }
         out.values.forEach { list -> list.sortBy { it.atNanos } }
+        return out
+    }
+
+    /** Cử chỉ ngắt lượt: ghép lệnh nhả với lệnh nhấn lại của cùng làn, cùng mốc. */
+    private fun pairBreakCommands(g: GestureRecord, made: List<Cmd>) {
+        for (i in g.changes.indices) {
+            val up = g.changes[i]
+            if (up.down) continue
+            val j = g.changes.indices.firstOrNull { g.changes[it].down && g.changes[it].lane == up.lane && g.changes[it].offsetMs == up.offsetMs } ?: continue
+            made[i].breakPartner = made[j]
+            made[j].breakPartner = made[i]
+        }
+    }
+
+    /** Sự kiện của các cặp ngắt lượt mà cả UP lẫn DOWN đều đã nhận được (bộ chấm bỏ qua chúng khi so thứ tự). */
+    private fun receivedBreakPairs(matching: Matching): Set<TouchRecord> {
+        val out = java.util.Collections.newSetFromMap(IdentityHashMap<TouchRecord, Boolean>())
+        for (list in matching.cmds.values) for (c in list) {
+            val e = c.event ?: continue
+            val other = c.breakPartner?.event ?: continue
+            out += e
+            out += other
+        }
         return out
     }
 
@@ -420,33 +456,42 @@ object TouchTestScorer {
         input: TouchTestInput,
         touches: List<TouchRecord>,
         held: List<List<Interval>>,
+        matching: Matching,
         laneCount: Int,
     ): RandomResult {
         val gestures = input.gestures.filter { it.part == TouchTestPart.RANDOM }
         val cancelEvents = touches.filter { it.part == TouchTestPart.RANDOM && it.action == TouchAction.CANCEL }
             .map { it.eventNanos }.distinct().size
-        val order = checkRandomOrder(input.randomScenario, touches, gestures, held, laneCount)
+        val order = checkRandomOrder(input.randomScenario, touches, gestures, held, receivedBreakPairs(matching), laneCount)
         val start = input.partStartNanos[TouchTestPart.RANDOM]
         val end = input.randomEndNanos
-        val byMinute = if (start != null && end != null) cancelsByMinute(gestures, start, end) else emptyList()
-        val elapsedMinutes = if (start != null && end != null) (end - start).toDouble() / (MS_PER_MINUTE * NS_PER_MS) else 0.0
-        val average = if (elapsedMinutes > 0) byMinute.sumOf { it.count } / elapsedMinutes else null
-        return RandomResult(gestures.count { it.isLost() }, cancelEvents, order, byMinute, average)
+        val timed = start != null && end != null
+        val elapsedMinutes = if (timed) (end!! - start!!).toDouble() / (MS_PER_MINUTE * NS_PER_MS) else 0.0
+        val cancels = if (timed) countByMinute(gestures, start!!, end!!) { it.outcome == GestureOutcome.CANCELLED } else emptyList()
+        val breaks = if (timed) countByMinute(gestures, start!!, end!!) { it.runBreak && it.outcome != GestureOutcome.REJECTED } else emptyList()
+        return RandomResult(
+            gestures.count { it.isLost() }, cancelEvents, order,
+            cancels.mapIndexed { i, n -> MinuteCancels(i + 1, n) },
+            if (elapsedMinutes > 0) cancels.sum() / elapsedMinutes else null,
+            breaks.mapIndexed { i, n -> MinuteBreaks(i + 1, n) },
+            if (elapsedMinutes > 0) breaks.sum() / elapsedMinutes else null,
+        )
     }
 
-    /** Số cử chỉ CANCELLED của từng phút đã chạy, từ [startNanos] tới [endNanos]. */
-    private fun cancelsByMinute(gestures: List<GestureRecord>, startNanos: Long, endNanos: Long): List<MinuteCancels> {
+    /** Số cử chỉ thỏa [match] của từng phút đã chạy, từ [startNanos] tới [endNanos]. */
+    private fun countByMinute(gestures: List<GestureRecord>, startNanos: Long, endNanos: Long, match: (GestureRecord) -> Boolean): List<Int> {
         val minuteNanos = MS_PER_MINUTE * NS_PER_MS
         val minutes = ceil((endNanos - startNanos).toDouble() / minuteNanos).toInt().coerceAtLeast(1)
         val counts = IntArray(minutes)
-        for (g in gestures) if (g.outcome == GestureOutcome.CANCELLED) {
+        for (g in gestures) if (match(g)) {
             counts[((g.sentNanos - startNanos) / minuteNanos).toInt().coerceIn(0, minutes - 1)]++
         }
-        return counts.mapIndexed { i, n -> MinuteCancels(i + 1, n) }
+        return counts.toList()
     }
 
     /**
-     * So thứ tự nhấn/nhả của bài 2 theo từng làn (xem [TouchTestScorer]).
+     * So thứ tự nhấn/nhả của bài 2 theo từng làn (xem [TouchTestScorer]). Sự kiện trong [ignored] (cặp ngắt lượt đã
+     * nhận đủ UP và DOWN) không tham gia việc so này.
      * Độ lệch thời gian giữ chỉ tính các cặp trước lần hủy đầu tiên.
      */
     private fun checkRandomOrder(
@@ -454,11 +499,12 @@ object TouchTestScorer {
         touches: List<TouchRecord>,
         gestures: List<GestureRecord>,
         held: List<List<Interval>>,
+        ignored: Set<TouchRecord>,
         laneCount: Int,
     ): OrderResult {
         if (gestures.isEmpty()) return OrderResult(0, emptyList())
         val markers = gestures.filter { it.isLost() }.map { it.resultNanos ?: it.sentNanos }.sorted()
-        val rec = touches.filter { it.part == TouchTestPart.RANDOM && it.lane != null }
+        val rec = touches.filter { it.part == TouchTestPart.RANDOM && it.lane != null && it !in ignored }
         val firstCancel = (markers + rec.filter { it.action == TouchAction.CANCEL }.map { it.eventNanos }).minOrNull()
         val scenarioHolds = holdsByLane(scenario, laneCount)
         val scenarioCount = IntArray(laneCount)
@@ -543,6 +589,7 @@ object TouchTestScorer {
         taps: TapsResult,
         random: RandomResult,
         anomalies: Anomalies,
+        maxNewPresses: Int,
         tapsRun: Boolean,
         randomRun: Boolean,
         valid: Boolean,
@@ -572,6 +619,7 @@ object TouchTestScorer {
         b.limit(CriterionCode.RANDOM_NO_CANCEL_EVENTS, rp, randomRun, random.cancelEvents.toDouble(), 0.0, CriterionUnit.COUNT)
         b.limit(CriterionCode.RANDOM_ORDER_MATCHES, rp, randomRun, random.order.mismatches.toDouble(), 0.0, CriterionUnit.COUNT)
         b.info(CriterionCode.RANDOM_CANCELS_PER_MINUTE, rp, randomRun, random.cancelsPerMinute, CriterionUnit.PER_MINUTE)
+        b.info(CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE, rp, randomRun, random.breaksPerMinute, CriterionUnit.PER_MINUTE)
         val dev = stats(random.order.holdDeviationsNanos)
         b.info(CriterionCode.RANDOM_HOLD_DEVIATION_P50, rp, randomRun, dev.p50Ms, CriterionUnit.MS)
         b.info(CriterionCode.RANDOM_HOLD_DEVIATION_P95, rp, randomRun, dev.p95Ms, CriterionUnit.MS)
@@ -580,6 +628,7 @@ object TouchTestScorer {
         b.limit(CriterionCode.ANOMALY_OFF_LANE, null, true, anomalies.offLane.toDouble(), 0.0, CriterionUnit.COUNT)
         b.limit(CriterionCode.ANOMALY_EXTRA_POINTERS, null, true, anomalies.extraPointers.toDouble(), 0.0, CriterionUnit.COUNT)
         b.limit(CriterionCode.ANOMALY_UNEXPECTED_DOWN, null, true, anomalies.unexpectedDown.toDouble(), 0.0, CriterionUnit.COUNT)
+        b.add(CriterionCode.RUN_MAX_NEW_PRESSES, null, CriterionStatus.INFO, maxNewPresses.toDouble(), null, CriterionUnit.COUNT)
 
         if (valid) {
             for ((part, run) in listOf(tp to tapsRun, rp to randomRun)) {
