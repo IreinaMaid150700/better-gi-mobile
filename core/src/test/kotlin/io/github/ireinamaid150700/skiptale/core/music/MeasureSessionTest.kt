@@ -147,16 +147,41 @@ class MeasureSessionTest {
     }
 
     @Test
-    fun `notes already falling while the baseline is taken skip the probes without touching anything`() {
+    fun `columns that move in the baseline make it be taken again, and the probes start once they are still`() {
         val rig = Rig()
         rig.frame(withNote(top = 270))
         rig.frame(withNote(top = 290))
         rig.frame(withNote(top = 310))
+        assertThat(rig.taps()).isEmpty()
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.PROBING)
+        rig.frames(3)
+        val checks = rig.actions.filterIsInstance<MeasureAction.BaselineChecked>()
+        assertThat(checks.map { it.moving }).containsExactly(true, false).inOrder()
+        assertThat(checks[0].maxDelta).isGreaterThan(60f)
+        assertThat(checks[1].maxDelta).isEqualTo(0f)
+        assertThat(rig.actions).doesNotContain(MeasureAction.ProbesSkipped)
+        assertThat(rig.taps()).hasSize(1)
+    }
+
+    @Test
+    fun `columns that keep moving until probing time runs out skip the probes without touching anything`() {
+        val rig = Rig()
+        var frames = 0
+        while (MeasureAction.ProbesSkipped !in rig.actions && frames < 60 * 5) {
+            rig.frame(withNote(top = 270 + 20 * (frames % 3)))
+            frames++
+        }
         assertThat(rig.actions).contains(MeasureAction.ProbesSkipped)
+        // Làn thấy ở khung đầu; hết 3,5 s ở khung thứ 1 + 3500 / 16,7 = 211.
+        assertThat(frames).isIn(211..213)
+        val checks = rig.actions.filterIsInstance<MeasureAction.BaselineChecked>()
+        assertThat(checks.size).isAtLeast(69)
+        assertThat(checks.all { it.moving }).isTrue()
         assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
         rig.frames(300)
         assertThat(rig.taps()).isEmpty()
         assertThat(rig.session.probes).isEmpty()
+        assertThat(rig.session.probesSkipped).isTrue()
     }
 
     @Test
@@ -164,7 +189,23 @@ class MeasureSessionTest {
         val rig = Rig()
         rig.frames(3, withNote())
         assertThat(rig.actions).doesNotContain(MeasureAction.ProbesSkipped)
+        assertThat(rig.actions.filterIsInstance<MeasureAction.BaselineChecked>().single())
+            .isEqualTo(MeasureAction.BaselineChecked(0f, moving = false))
         assertThat(rig.taps()).hasSize(1)
+    }
+
+    @Test
+    fun `no probe starts when less than one probe timeout is left before probing time runs out`() {
+        val rig = Rig()
+        val lanesFoundAt = rig.now + FRAME_NS
+        val tapAtMs = ArrayList<Long>()
+        repeat(3 + 60 * 4) {
+            rig.frame().filterIsInstance<MeasureAction.Tap>().forEach { tapAtMs += (rig.now - lanesFoundAt) / MS }
+        }
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
+        // Mỗi lần chạm không sáng tốn 400 ms chờ cộng 150 ms nghỉ: lần thứ 7 rơi vào khoảng 3,43 s, chỉ còn 70 ms.
+        assertThat(tapAtMs).hasSize(6)
+        assertThat(tapAtMs.max()).isAtMost(3_500L - 400L)
     }
 
     @Test
@@ -239,13 +280,19 @@ class MeasureSessionTest {
     fun `raw columns are saved in two 15 second windows, one frame in eight plus a one second burst of every frame`() {
         val rig = recordingRig()
         val savedAtMs = ArrayList<Pair<Long, Boolean>>()
+        val windows = ArrayList<Int>()
         // Lúc bắt đầu ghi là khung trước khung cuối của recordingRig().
         val start = rig.now - FRAME_NS
         repeat(60 * 80) {
-            rig.frame().filterIsInstance<MeasureAction.SaveColumns>().forEach { savedAtMs += (rig.now - start) / MS to it.burst }
+            rig.frame().filterIsInstance<MeasureAction.SaveColumns>().forEach {
+                savedAtMs += (rig.now - start) / MS to it.burst
+                windows += it.window
+            }
         }
         val first = savedAtMs.filter { it.first < 40_000 }
         val second = savedAtMs.filter { it.first >= 40_000 }
+        assertThat(windows.take(first.size).toSet()).containsExactly(0)
+        assertThat(windows.drop(first.size).toSet()).containsExactly(1)
         assertThat(first.minOf { it.first }).isAtLeast(15_000L)
         assertThat(first.maxOf { it.first }).isLessThan(30_000L)
         assertThat(second.minOf { it.first }).isAtLeast(60_000L)

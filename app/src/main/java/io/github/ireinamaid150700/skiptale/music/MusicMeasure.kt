@@ -144,7 +144,7 @@ object MusicMeasure {
             AppLog.i("music measure start frame=${frameWidth}x$frameHeight")
             handler.post {
                 val created = try {
-                    MeasureRecorder(newRunDir(context), frameWidth, frameHeight)
+                    MeasureRecorder(newRunDir(context), frameWidth, frameHeight, session.config.columnWindowsMs.size)
                 } catch (e: Exception) {
                     AppLog.e("music measure cannot create its log", e)
                     null
@@ -269,14 +269,18 @@ object MusicMeasure {
                     }
                     is MeasureAction.Tap -> tap(action)
                     is MeasureAction.ProbeDone -> recorder?.probeDone(lastProbeId, action.results)
+                    is MeasureAction.BaselineChecked -> recorder?.event(
+                        System.nanoTime(),
+                        String.format(Locale.ROOT, "baseline max_delta=%.1f moving=%b", action.maxDelta, action.moving),
+                    )
                     MeasureAction.ProbesSkipped -> {
-                        recorder?.event(System.nanoTime(), "probes skipped: notes already falling")
-                        AppLog.i("music measure probes skipped: notes already falling")
+                        recorder?.event(System.nanoTime(), "probes skipped: columns still moving when probing time ran out")
+                        AppLog.i("music measure probes skipped: columns still moving when probing time ran out")
                     }
                     is MeasureAction.Sample -> Unit // ghi sau khi đo xong thời gian xử lý, xem onImage
                     is MeasureAction.SaveColumns -> {
                         val g = geometry
-                        if (frame != null && g != null) recorder?.columns(frame, g, frameIndex, action.burst)
+                        if (frame != null && g != null) recorder?.columns(frame, g, frameIndex, action.window, action.burst)
                     }
                     is MeasureAction.SaveFullFrame -> if (frame != null) recorder?.fullFrame(frame, action.tag, png = false)
                     is MeasureAction.Stopped -> finish(action)
@@ -346,11 +350,12 @@ object MusicMeasure {
                 watchers.cancel()
                 takeReading()
                 summary = buildSummary(stopped)
-                recorder?.event(System.nanoTime(), "stop ${stopped.reason}${stopped.miss?.let { " $it" } ?: ""}")
                 AppLog.i("music measure stop reason=${stopped.reason} miss=${stopped.miss} frames=$frameIndex fps=${summary.timing?.fps}")
             } catch (e: Exception) {
                 AppLog.e("music measure summary failed", e)
+                runCatching { recorder?.event(System.nanoTime(), "summary failed ${e.javaClass.simpleName}") }
             } finally {
+                runCatching { recorder?.event(System.nanoTime(), "stop ${stopped.reason}${stopped.miss?.let { " $it" } ?: ""}") }
                 release(summary ?: bareSummary(stopped), stopped)
             }
         }
