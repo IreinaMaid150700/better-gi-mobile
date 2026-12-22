@@ -1,0 +1,84 @@
+package io.github.ireinamaid150700.skiptale.core.touchtest
+
+import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
+import java.util.Locale
+
+/** Lúc lấy mẫu tần số màn hình. */
+enum class RefreshPhase { START, MIDDLE, END }
+
+/** Tần số màn hình [hz] lấy mẫu ở [phase], lúc [atNanos]. */
+data class RefreshRateSample(val phase: RefreshPhase, val atNanos: Long, val hz: Float)
+
+/**
+ * Ghi log một lần chạy ra [out] dạng CSV, một dòng một bản ghi, cột đầu là loại dòng:
+ *
+ * - `header,khóa,giá trị` (theo thứ tự [header])
+ * - `refresh,giai đoạn,nanos,hz`
+ * - `gesture,bài,id,sentNanos,heldBefore,heldAfter,strokeCount,changes,outcome,resultNanos`;
+ *   `changes` là các `làn:D|U@offsetMs` nối bằng `;`
+ * - `touch,bài,eventNanos,handledNanos,action,pointerId,pointerCount,x,y,lane,distancePx,deviceId,toolType,flags,pressure`
+ *   (cờ ghi thập phân)
+ * - `interruption,lý do,nanos`
+ * - `cancels_per_minute,số` (trống khi bài 2 chưa chạy)
+ * - `latency,phạm vi,số mẫu,p50,p95,p99,max` (ms; phạm vi: `all`, `hold_<ms>`, `send_to_inject`, `inject_to_handled`)
+ * - `criterion,mã,bài,trạng thái,đo được,ngưỡng,đơn vị`
+ * - `verdict,kết luận,lý do không hợp lệ,nanos`
+ *
+ * Ô có dấu phẩy, ngoặc kép hoặc xuống dòng được bọc ngoặc kép, ngoặc kép bên trong nhân đôi. Ô trống là `null`.
+ * Dòng kết thúc bằng `\n`.
+ */
+fun writeTouchTestCsv(
+    out: Appendable,
+    header: List<Pair<String, String>>,
+    refreshRates: List<RefreshRateSample>,
+    gestures: List<GestureRecord>,
+    touches: List<TouchRecord>,
+    interruptions: List<Interruption>,
+    report: TouchTestReport,
+) {
+    fun row(vararg cells: Any?) {
+        cells.joinTo(out, ",") { csvCell(it) }
+        out.append('\n')
+    }
+    header.forEach { (k, v) -> row("header", k, v) }
+    refreshRates.forEach { row("refresh", it.phase, it.atNanos, it.hz) }
+    gestures.forEach {
+        row(
+            "gesture", it.part, it.id, it.sentNanos, it.heldBefore, it.heldAfter, it.strokeCount,
+            it.changes.joinToString(";") { c -> changeText(c) }, it.outcome, it.resultNanos,
+        )
+    }
+    touches.forEach {
+        row(
+            "touch", it.part, it.eventNanos, it.handledNanos, it.action, it.pointerId, it.pointerCount,
+            it.x, it.y, it.lane, it.distancePx, it.deviceId, it.toolType, it.flags, it.pressure,
+        )
+    }
+    interruptions.forEach { row("interruption", it.reason, it.atNanos) }
+    row("cancels_per_minute", report.cancelsPerMinute?.let(::num))
+    fun latency(scope: String, s: LatencyStats?) {
+        if (s != null) row("latency", scope, s.count, s.p50Ms?.let(::num), s.p95Ms?.let(::num), s.p99Ms?.let(::num), s.maxMs?.let(::num))
+    }
+    latency("all", report.tapLatency)
+    report.tapLevels.forEach { latency("hold_${it.holdMs}", it.latency) }
+    latency("send_to_inject", report.sendToInject)
+    latency("inject_to_handled", report.injectToHandled)
+    report.criteria.forEach {
+        row("criterion", it.code, it.part, it.status, it.measured?.let(::num), it.threshold?.let(::num), it.unit)
+    }
+    row("verdict", report.verdict, report.invalidReason, report.invalidAtNanos)
+}
+
+private fun changeText(c: PlannedChange) = "${c.lane}:${if (c.down) 'D' else 'U'}@${c.offsetMs}"
+
+private fun num(v: Double): String =
+    if (v == Math.rint(v) && Math.abs(v) < 1e15) v.toLong().toString() else String.format(Locale.ROOT, "%.3f", v)
+
+private fun csvCell(v: Any?): String {
+    val s = when (v) {
+        null -> ""
+        is Double -> num(v)
+        else -> v.toString()
+    }
+    return if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+}
