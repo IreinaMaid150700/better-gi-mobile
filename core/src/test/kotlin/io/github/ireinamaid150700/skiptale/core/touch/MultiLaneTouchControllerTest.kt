@@ -452,6 +452,21 @@ class MultiLaneTouchControllerTest {
             .containsExactly(ControllerEvent.Unavoidable(now, setOf(2), fingersInWindow = 3, shortOfMinMs = mapOf(1 to 10L)))
     }
 
+    @Test fun `when the third finger cannot be avoided, short notes held long enough are still released early`() {
+        short(2)
+        advanceMs(40)
+        controller.press(0)
+        advanceMs(10)
+
+        controller.apply(pressed = setOf(1, 3), released = emptySet())
+
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).containsExactly(ControllerEvent.EarlyRelease(now, mapOf(2 to 50L)))
+        assertThat(eventsOf<ControllerEvent.Unavoidable>())
+            .containsExactly(ControllerEvent.Unavoidable(now, setOf(1, 3), fingersInWindow = 3, shortOfMinMs = emptyMap()))
+        assertThat(lastPlan().heldAfter).containsExactly(0, 1, 3)
+        assertThat(lastPlan().changes()).contains(PlannedChange(2, down = false, offsetMs = 1))
+    }
+
     @Test fun `a three lane chord is pressed in full and logged`() {
         controller.apply(setOf(0, 2, 4), emptySet(), short = setOf(0, 2, 4))
         assertThat(controller.held).containsExactly(0, 2, 4)
@@ -607,6 +622,38 @@ class MultiLaneTouchControllerTest {
         controller.release(5)
         assertThat(dispatcher.sent).hasSize(sent)
         assertThat(controller.held).containsExactly(0, 4, held)
+    }
+
+    @Test fun `at the cap with two holds, a chord keeps the presses that still fit and drops the rest`() {
+        // Hai nốt giữ rồi 7 nốt ngắn nối nhau: lượt có 9 lần nhấn, còn chỗ cho đúng một lần.
+        controller.apply(setOf(0, 4), emptySet())
+        complete()
+        var previous: Int? = null
+        for (lane in listOf(1, 2, 1, 2, 1, 2, 1)) {
+            advanceMs(100)
+            controller.apply(pressed = setOf(lane), released = setOfNotNull(previous), short = setOf(lane))
+            previous = lane
+        }
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(9)
+        advanceMs(100)
+        val sent = dispatcher.sent.size
+
+        controller.apply(pressed = setOf(2, 5), released = setOf(1), short = setOf(2, 5))
+
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        assertThat(eventsOf<ControllerEvent.Dropped>()).containsExactly(ControllerEvent.Dropped(now, setOf(5), holds = setOf(0, 4)))
+        assertThat(lastPlan().breaksRun).isFalse()
+        assertThat(lastPlan().heldAfter).containsExactly(0, 2, 4)
+        assertThat(lastPlan().changes()).containsExactly(
+            PlannedChange(1, down = false, offsetMs = 1),
+            PlannedChange(2, down = true, offsetMs = 1),
+        )
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(10)
+        advanceMs(50)
+        controller.release(5)
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        controller.release(2)
+        assertThat(lastPlan().heldAfter).containsExactly(0, 4)
     }
 
     @Test fun `at the cap with two holds, the releases of the same batch are still sent`() {
