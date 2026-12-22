@@ -19,6 +19,7 @@ internal val COLOR_OS_PROPS = listOf(
  * log và trả giá trị rỗng cho mọi khóa; lỗi khác cũng vậy. Chạy chặn luồng gọi, nên không gọi trên luồng chính.
  */
 internal fun readSystemProps(keys: List<String>, timeoutMs: Long = 2_000): Map<String, String> = runCatching {
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
     val process = ProcessBuilder("getprop").redirectErrorStream(true).start()
     val output = CompletableFuture.supplyAsync { process.inputStream.bufferedReader().use { it.readText() } }
     if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
@@ -26,7 +27,8 @@ internal fun readSystemProps(keys: List<String>, timeoutMs: Long = 2_000): Map<S
         AppLog.w("getprop timed out after $timeoutMs ms")
         return keys.associateWith { "" }
     }
-    parseGetprop(output.get(timeoutMs, TimeUnit.MILLISECONDS), keys)
+    // Tổng thời gian chờ chỉ tối đa timeoutMs: phần còn lại tới mốc hết hạn.
+    parseGetprop(output.get((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS), keys)
 }.getOrElse {
     AppLog.w("getprop failed: $it")
     keys.associateWith { "" }
