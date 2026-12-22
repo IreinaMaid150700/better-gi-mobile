@@ -12,6 +12,9 @@ private data class Note(val lane: Int, val at: Long, val releaseAt: Long, val ki
 }
 
 class GameScenarioTest {
+    /** Nhiều seed cho các kiểm đoạn chạm trần. */
+    private val manySeeds = 0L..199L
+
     /** Seed mặc định và hai seed khác. */
     private val seeds = listOf(20261223L, 7L, 123L)
 
@@ -90,21 +93,57 @@ class GameScenarioTest {
         }
     }
 
-    @Test fun `short hold is a parameter, with 60 ms every short note holds 60 ms and the old invariants stay`() {
-        for (seed in seeds) {
-            val changes = generateGameChanges(seed, shortHoldMs = 60L)
-            val notes = notesOf(changes)
-            assertThat(notes.filter { it.kind == PressKind.SHORT }.map { it.holdMs }.toSet()).containsExactly(60L)
-            assertThat(changes.filter { !it.down }.maxOf { it.atMs }).isLessThan(299_500L)
-            for ((_, list) in notes.groupBy { it.lane }) list.zipWithNext { a, b -> assertThat(b.at - a.releaseAt).isAtLeast(40L) }
-            assertThat(generateGameChanges(seed, 50L)).isEqualTo(generateGameChanges(seed))
+    @Test fun `short hold below 37 ms or above 60 ms is rejected, 37 and 60 are accepted`() {
+        for (bad in listOf(36L, 61L)) {
+            val e = runCatching { generateGameChanges(shortHoldMs = bad) }.exceptionOrNull()
+            assertThat(e).isInstanceOf(IllegalArgumentException::class.java)
         }
+        for (ok in listOf(37L, 60L)) assertThat(generateGameChanges(shortHoldMs = ok)).isNotEmpty()
     }
 
-    @Test fun `a lane is retriggered at least 40 ms after its release`() {
-        for (seed in seeds) {
-            for ((_, list) in notesOf(generateGameChanges(seed)).groupBy { it.lane }) {
-                list.zipWithNext { a, b -> assertThat(b.at - a.releaseAt).isAtLeast(40L) }
+    /**
+     * Mọi bất biến của bộ sinh với [shortHoldMs] và [seed]: dùng chung cho mặc định và các thời gian giữ khác. Luật cụm
+     * 350 ms ([quickShortGaps]) đoán cụm từ kết quả, nên với khoảng chậm hẹp (32 ms khi giữ 37 ms) một đoạn khác có thể trùng
+     * khoảng ấy: [checkClusters] tắt riêng luật này ở đó.
+     */
+    private fun assertInvariants(seed: Long, shortHoldMs: Long, checkClusters: Boolean = true) {
+        val label = "seed $seed, short hold $shortHoldMs"
+        val changes = generateGameChanges(seed, shortHoldMs)
+        assertWithMessage(label).that(changes).isEqualTo(changes.sortedWith(compareBy({ it.atMs }, { it.down }, { it.lane })))
+        assertWithMessage(label).that(changes.first().atMs).isEqualTo(500L)
+        assertWithMessage(label).that(changes.filter { !it.down }.maxOf { it.atMs }).isLessThan(299_500L)
+        assertWithMessage(label).that(densestWindow(changes)).isAtMost(32)
+        val notes = notesOf(changes)
+        assertWithMessage(label).that(notes.size / 300.0).isAtLeast(4.0)
+        assertWithMessage(label).that(notes.size / 300.0).isAtMost(7.0)
+        assertWithMessage(label).that(notes.filter { it.kind == PressKind.SHORT }.map { it.holdMs }.toSet()).containsExactly(shortHoldMs)
+        for ((_, list) in notes.groupBy { it.lane }) {
+            list.zipWithNext { a, b -> assertWithMessage(label).that(b.at - a.releaseAt).isAtLeast(40L) }
+        }
+        val slowMax = shortHoldMs - 5
+        val runs = capRunGaps(notes)
+        assertWithMessage(label).that(runs.count { withoutG11(it).all { g -> g in 32L..slowMax } }).isEqualTo(2)
+        assertWithMessage(label).that(runs.count { isFastRun(it) }).isEqualTo(2)
+        if (!checkClusters) return
+        val quick = quickShortGaps(notes)
+        assertWithMessage(label).that(quick.filter { it < 30 }.all { it in 20L..29L }).isTrue()
+        assertWithMessage(label).that(quick.filter { it >= 30 }.all { it in 32L..slowMax }).isTrue()
+    }
+
+    @Test fun `every invariant holds with short holds of 50 and 60 ms on several seeds`() {
+        for (hold in listOf(50L, 60L)) for (seed in seeds + (0L..19L)) assertInvariants(seed, hold)
+    }
+
+    @Test fun `the invariants other than the cluster rule hold with the smallest short hold of 37 ms`() {
+        for (seed in seeds + (0L..19L)) assertInvariants(seed, 37L, checkClusters = false)
+    }
+
+    @Test fun `a lane is retriggered at least 40 ms after its release for 50 and 60 ms short holds on seeds 0 to 199`() {
+        for (hold in listOf(50L, 60L)) {
+            for (seed in manySeeds) {
+                for ((_, list) in notesOf(generateGameChanges(seed, hold)).groupBy { it.lane }) {
+                    list.zipWithNext { a, b -> assertWithMessage("seed $seed, short hold $hold").that(b.at - a.releaseAt).isAtLeast(40L) }
+                }
             }
         }
     }
@@ -200,45 +239,53 @@ class GameScenarioTest {
      * Khoảng cách giữa các nốt ngắn của mỗi đoạn chạm trần: nốt giữ có đúng 11 lần nhấn khác trong lúc giữ, đều là nốt
      * ngắn, nốt đầu tới đúng 400 ms sau nốt giữ.
      */
-    private fun capRunGaps(notes: List<Note>): List<List<Long>> = notes.filter { it.kind == PressKind.HOLD }.mapNotNull { h ->
+    private fun capRuns(notes: List<Note>): List<Pair<Long, List<Long>>> = notes.filter { it.kind == PressKind.HOLD }.mapNotNull { h ->
         val during = pressesDuring(notes, h)
         if (during.size != 11 || during.any { it.kind != PressKind.SHORT } || during.first().at != h.at + 400) return@mapNotNull null
-        during.zipWithNext { a, b -> b.at - a.at }
+        h.at to during.zipWithNext { a, b -> b.at - a.at }
     }
 
-    /** Vị trí của `g10` trong các khoảng `g2..g11` của một đoạn chạm trần. */
-    private val G10_INDEX = 8
+    private fun capRunGaps(notes: List<Note>): List<List<Long>> = capRuns(notes).map { it.second }
 
-    /** Vị trí của `g11` trong các khoảng `g2..g11`. */
-    private val G11_INDEX = 9
-
+    /** Các khoảng `g2..g11` không kể `g11`. */
     private fun withoutG11(gaps: List<Long>) = gaps.take(G11_INDEX)
 
+    /** Mọi khoảng trừ `g10` và `g11` trong 20–29 ms. */
+    private fun othersAreFast(gaps: List<Long>) = withoutG11(gaps).filterIndexed { i, _ -> i != G10_INDEX }.all { it in 20L..29L }
+
+    /** Đoạn nhanh: các khoảng khác trong 20–29 ms, `g10` trong 8–29 ms. */
+    private fun isFastRun(gaps: List<Long>) = othersAreFast(gaps) && gaps[G10_INDEX] in 8L..29L
+
     @Test fun `every seed from 0 to 199 has exactly 2 slow and 2 fast cap runs`() {
-        for (seed in 0L..199L) {
+        for (seed in manySeeds) {
             val runs = capRunGaps(notesOf(generateGameChanges(seed)))
             val slow = runs.count { gaps -> withoutG11(gaps).all { it in 32L..45L } }
-            val fast = runs.count { gaps -> withoutG11(gaps).filterIndexed { i, _ -> i != G10_INDEX }.all { it in 20L..29L } && gaps[G10_INDEX] in 8L..29L }
+            val fast = runs.count { isFastRun(it) }
             assertWithMessage("seed $seed").that(slow).isEqualTo(2)
             assertWithMessage("seed $seed").that(fast).isEqualTo(2)
             assertWithMessage("seed $seed").that(slow + fast).isEqualTo(runs.size)
         }
     }
 
-    @Test fun `every seed from 0 to 199 has one fast cap run with g10 of 8 to 14 ms and one with g10 of 20 to 29 ms, other gaps 20 to 29 ms`() {
-        for (seed in 0L..199L) {
-            val fast = capRunGaps(notesOf(generateGameChanges(seed))).filter { gaps -> withoutG11(gaps).none { it >= 30 } }
-            assertWithMessage("seed $seed").that(fast).hasSize(2)
-            assertWithMessage("seed $seed").that(fast.count { it[G10_INDEX] in 8L..14L }).isEqualTo(1)
-            assertWithMessage("seed $seed").that(fast.count { it[G10_INDEX] in 20L..29L }).isEqualTo(1)
-            for (gaps in fast) {
-                assertWithMessage("seed $seed").that(withoutG11(gaps).filterIndexed { i, _ -> i != G10_INDEX }.all { it in 20L..29L }).isTrue()
+    @Test fun `cap runs start at the fixed marks in the order slow, fast with g10 of 8 to 14 ms, slow, fast with g10 of 20 to 29 ms`() {
+        val marks = listOf(40_000L, 100_000L, 160_000L, 220_000L)
+        for (seed in manySeeds) {
+            val runs = capRuns(notesOf(generateGameChanges(seed)))
+            assertWithMessage("seed $seed").that(runs).hasSize(4)
+            for ((i, run) in runs.withIndex()) {
+                val (start, gaps) = run
+                assertWithMessage("seed $seed run $i").that(start).isAtLeast(marks[i])
+                assertWithMessage("seed $seed run $i").that(start).isLessThan(marks[i] + MARK_SLACK_MS)
+                if (i % 2 == 0) assertWithMessage("seed $seed run $i").that(withoutG11(gaps).all { it in 32L..45L }).isTrue()
+                else assertWithMessage("seed $seed run $i").that(othersAreFast(gaps)).isTrue()
             }
+            assertWithMessage("seed $seed").that(runs[1].second[G10_INDEX]).isIn(8L..14L)
+            assertWithMessage("seed $seed").that(runs[3].second[G10_INDEX]).isIn(20L..29L)
         }
     }
 
     @Test fun `the gap after the cap note is between max of 45 and wait plus 35, and 60 ms`() {
-        for (seed in 0L..199L) {
+        for (seed in manySeeds) {
             val runs = capRunGaps(notesOf(generateGameChanges(seed)))
             assertWithMessage("seed $seed").that(runs).hasSize(4)
             for (gaps in runs) {
@@ -256,5 +303,16 @@ class GameScenarioTest {
             assertThat(gaps.filter { it < 30 }.all { it in 20L..29L }).isTrue()
             assertThat(gaps.filter { it >= 30 }.all { it in 32L..45L }).isTrue()
         }
+    }
+
+    private companion object {
+        /** Vị trí của `g10` trong các khoảng `g2..g11` của một đoạn chạm trần (`g_k` ở vị trí k − 2). */
+        const val G10_INDEX = 8
+
+        /** Vị trí của `g11` trong các khoảng `g2..g11`. */
+        const val G11_INDEX = 9
+
+        /** Đoạn chạm trần bắt đầu trong chừng này ms sau mốc (chờ đoạn đang chạy xong, dài nhất 8 s). */
+        const val MARK_SLACK_MS = 10_000L
     }
 }

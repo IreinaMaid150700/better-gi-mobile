@@ -622,13 +622,11 @@ class ControllerAgainstAndroidRulesTest {
     private fun assertCapPaths(rig: Rig, label: String) {
         val breaks = rig.events.filterIsInstance<ControllerEvent.Sent>().filter { it.plan.breaksRun }
         val (capBreaks, proactive) = breaks.partition { s -> s.plan.strokes.any { !it.continuesPrevious && it.lane !in s.heldBefore } }
-        assertWithMessage("$label số lần ngắt lúc chạm trần").that(capBreaks.size).isGreaterThan(0)
-        assertWithMessage("$label số lần đợi").that(rig.events.count { it is ControllerEvent.Delayed }).isGreaterThan(0)
         for (s in capBreaks) assertWithMessage("$label cử chỉ ${s.id}").that(s.plan.changes().count { it.down }).isEqualTo(2)
-        assertWithMessage("$label số lần ngắt lúc chạm trần").that(capBreaks.size).isEqualTo(4)
+        assertWithMessage("$label số lần ngắt lúc chạm trần").that(capBreaks.size).isEqualTo(CAP_BREAKS)
         val delays = rig.events.filterIsInstance<ControllerEvent.Delayed>()
-        assertWithMessage("$label số lần đợi").that(delays.size).isAtLeast(2)
-        assertWithMessage("$label lần đợi dài nhất").that(delays.maxOf { it.delayMs }).isAtLeast(15L)
+        assertWithMessage("$label số lần đợi").that(delays.size).isAtLeast(CAP_MIN_DELAYS)
+        assertWithMessage("$label lần đợi dài nhất").that(delays.maxOf { it.delayMs }).isAtLeast(CAP_LONGEST_DELAY_MS)
         for (s in capBreaks) {
             val after = rig.events.filter { it.atNanos >= s.atNanos && it.atNanos <= s.atNanos + CAP_AFTER_WINDOW_MS * NS_PER_MS }
             assertWithMessage("$label không Unavoidable sau cử chỉ ${s.id}").that(after.filterIsInstance<ControllerEvent.Unavoidable>()).isEmpty()
@@ -752,6 +750,13 @@ class ControllerAgainstAndroidRulesTest {
         /** Giờ bắt đầu kịch bản trên đồng hồ ảo, ms. */
         const val BASE_MS = 100L
         const val NS_PER_MS = 1_000_000L
+
+        /** Số lần ngắt lượt khi chạm trần của mỗi kịch bản Bài 3 (4 đoạn chạm trần). */
+        const val CAP_BREAKS = 4
+
+        /** Số lần đợi nốt ngắn tối thiểu (hai đoạn nhanh), và lần đợi dài nhất tối thiểu, ms. */
+        const val CAP_MIN_DELAYS = 2
+        const val CAP_LONGEST_DELAY_MS = 15L
 
         /** Khoảng sau cử chỉ ngắt lúc chạm trần không được có dòng Unavoidable, ms. */
         const val CAP_AFTER_WINDOW_MS = 100L

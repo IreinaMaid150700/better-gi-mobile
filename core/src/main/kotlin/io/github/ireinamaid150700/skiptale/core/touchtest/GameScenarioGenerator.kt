@@ -75,10 +75,26 @@ private const val QUICK_SHORTS_SLOW_GAP_MARGIN_MS = 5L
  * nhưng chưa nhả, nên phải nhả sớm.
  */
 private fun slowGapMs(shortHoldMs: Long) = QUICK_SHORTS_SLOW_GAP_MIN_MS..(shortHoldMs - QUICK_SHORTS_SLOW_GAP_MARGIN_MS)
+
+/**
+ * Nốt ngắn giữ ít nhất bấy nhiêu ms: dưới mức này khoảng [slowGapMs] (32 tới `shortHoldMs - 5`) rỗng, nên đoạn ba ngón
+ * kiểu chậm và đoạn chạm trần kiểu chậm không có khoảng cách nào để lấy.
+ */
+const val GAME_SHORT_HOLD_MIN_MS = QUICK_SHORTS_SLOW_GAP_MIN_MS + QUICK_SHORTS_SLOW_GAP_MARGIN_MS
+
+/**
+ * Nốt ngắn giữ nhiều nhất bấy nhiêu ms: đoạn chạm trần kiểu nhanh xoay qua 5 làn, hai nốt cùng làn cách nhau ít nhất
+ * 5 × 20 = 100 ms, mà làn chỉ được nhấn lại sau `shortHoldMs + 40` ms; quá 60 ms thì luật nhấn lại bị vi phạm.
+ */
+const val GAME_SHORT_HOLD_MAX_MS = 60L
+
 private val QUICK_SHORTS_BETWEEN_MS = 150L..299L
 
 // Chạm trần: các mốc cố định (ms); đoạn đầu tiên bắt đầu từ mỗi mốc là đoạn chạm trần. Lần lượt chậm, nhanh, chậm, nhanh.
 private val CAP_AT_MS = listOf(40_000L, 100_000L, 160_000L, 220_000L)
+
+/** Kiểu của từng đoạn chạm trần ở [CAP_AT_MS]: hai đoạn nhanh luân phiên, đoạn nhanh đầu có lần đợi dài. */
+private val CAP_KINDS = listOf(CapKind.SLOW, CapKind.FAST_LONG_WAIT, CapKind.SLOW, CapKind.FAST)
 private val CAP_HOLD_MS = 1_500L..1_999L
 
 /** Nốt ngắn đầu tới sau lần nhấn nốt giữ; quá 350 ms nên nốt giữ không còn tính trong luật 300 ms. */
@@ -90,14 +106,17 @@ private const val CAP_SHORTS = 11
 /** `g10` của đoạn nhanh có lần đợi dài: nốt ngắn thứ 10 tới 8–14 ms sau nốt thứ 9, nên bộ điều khiển đợi 16–22 ms. */
 private val CAP_FAST_WAIT_G10_MS = 8L..14L
 
-/** Vị trí của `g10` (khoảng cách nốt ngắn thứ 9 tới thứ 10) trong danh sách khoảng cách `g2..g11` của một đoạn. */
-private const val CAP_G10_INDEX = 8
+/**
+ * Vị trí của `g_k` (khoảng cách nốt ngắn thứ k−1 tới thứ k) trong danh sách khoảng cách của một đoạn: danh sách bắt đầu
+ * ở `g2`, nên `g_k` nằm ở vị trí k − 2.
+ */
+private fun capGapIndex(k: Int) = k - 2
 
-/** Vị trí đầu và cuối của `g6..g9` trong danh sách khoảng cách `g2..g11`. */
-private val CAP_G6_TO_G9_INDICES = 4..7
+private val CAP_G10_INDEX = capGapIndex(10)
+private val CAP_G11_INDEX = capGapIndex(11)
 
-/** Vị trí của `g11` (khoảng cách nốt ngắn thứ 10 tới thứ 11) trong danh sách khoảng cách `g2..g11`. */
-private const val CAP_G11_INDEX = 9
+/** Vị trí của `g6..g9` trong danh sách khoảng cách. */
+private val CAP_G6_TO_G9_INDICES = capGapIndex(6)..capGapIndex(9)
 
 /** `g11` nhỏ nhất, ms. */
 private const val CAP_AFTER_MIN_MS = 45L
@@ -110,9 +129,6 @@ private const val CAP_MIN_SHORT_HOLD_MS = 30L
 
 /** Dư thêm cho nốt ngắn thứ 10 trước khi nốt thứ 11 tới, ms. */
 private const val CAP_AFTER_SPARE_MS = 5L
-
-/** Số làn xoay vòng của đoạn chạm trần: hai nốt cùng làn cách nhau 5 nốt. */
-private const val CAP_ROTATION_LANES = 5
 
 /** Kiểu đoạn chạm trần: nhả sớm, đợi như thường, hoặc đợi lâu nhờ `g10` ngắn. */
 private enum class CapKind { SLOW, FAST, FAST_LONG_WAIT }
@@ -144,26 +160,28 @@ private val GAME_CYCLE = listOf(
  *    1,5–2 s; 400 ms sau đó có 11 nốt ngắn liên tiếp, xoay vòng qua 5 làn còn lại, cách nhau 32–45 ms ở một lần và
  *    20–29 ms ở lần kế. Hai đoạn nhanh của kịch bản luân phiên nhau: đoạn thứ nhất có `g10` (khoảng cách nốt ngắn thứ 9 tới
  *    thứ 10) 8–14 ms nên bộ điều khiển đợi 16–22 ms (`30 - g10`) rồi mới ngắt lượt, đoạn thứ hai có `g10` 20–29 ms như
- *    các khoảng khác nên đợi 1–10 ms. Khi `g10` ngắn, `g6..g9` lấy từ 21 ms trở lên (với nốt ngắn giữ 50 ms) để nốt thứ 10
- *    vẫn cách nốt thứ 5 cùng làn ít nhất `shortHoldMs + 40` ms. Nốt ngắn thứ 11 (nốt sau nốt chạm
- *    trần) tới `g11` ∈ [max(45, w + 35), 60] ms sau nốt thứ 10, với `w` là thời gian đợi của đoạn (`30 - g10` khi `g10 < 30`,
- *    ngược lại 0). Lý do có `w + 35`: khi phải đợi, nốt thứ 10 chỉ thật sự được nhấn ở `s10 + w`; nó cần giữ đủ 30 ms (cộng
- *    5 ms dư) trước khi nốt thứ 11 tới thì mới nhả sớm được. Nếu `g11` chỉ 45–60 ms thì lần đợi 22 ms vẫn khiến nốt thứ 11
- *    tới lúc nốt thứ 10 mới giữ 23 ms, nên phải đặt xuống ngón thứ ba (và nốt giữ vừa nhấn lại cũng tính là vừa đặt xuống).
- *    Lần nhấn mới thứ 11 của lượt chạm trần khi nốt giữ cùng một nốt ngắn đang giữ: kiểu 32–45 ms đi
- *    đường nhả sớm nốt ngắn rồi ngắt lượt nốt giữ, kiểu 20–29 ms đi đường đợi nốt ngắn đủ 30 ms. Xoay qua 5 làn chứ
- *    không 2 làn vì nốt ngắn giữ [shortHoldMs] (50 ms mặc định): 2 làn thì một làn bị nhấn lại chưa tới 40 ms sau khi nhả, hoặc trước khi nhả.
+ *    các khoảng khác nên đợi 1–10 ms. Cách chọn `g6..g9` và `g11` ghi ở [GameBuilder.capGaps]. Lần nhấn mới thứ 11 của
+ *    lượt chạm trần khi nốt giữ cùng một nốt ngắn đang giữ: kiểu 32–45 ms đi đường nhả sớm nốt ngắn rồi ngắt lượt nốt
+ *    giữ, kiểu 20–29 ms đi đường đợi nốt ngắn đủ 30 ms. Xoay qua 5 làn chứ không 2 làn vì nốt ngắn giữ [shortHoldMs]
+ *    (50 ms mặc định): 2 làn thì một làn bị nhấn lại chưa tới 40 ms sau khi nhả, hoặc trước khi nhả.
  *
  * Nốt ngắn giữ đúng [shortHoldMs] (mặc định [GAME_SHORT_HOLD_MS]) và mang [PressKind.SHORT]; nốt giữ mang [PressKind.HOLD], dài
  * 1 000–5 000 ms. Cùng một làn nhả rồi nhấn lại cách nhau ít nhất 40 ms. Các đoạn không chồng nhau: đoạn sau bắt đầu
  * khi mọi làn đã nhả. Lần nhấn đầu ở 500 ms, mọi làn nhả trước `GAME_DURATION_MS - 500`. Cùng [seed] và [shortHoldMs] ra
- * cùng kết quả. Khoảng cách 32–45 ms của kiểu chậm là 32 tới `shortHoldMs - 5` ms (nốt đầu chưa nhả khi nốt sau tới).
+ * cùng kết quả. [shortHoldMs] phải trong [GAME_SHORT_HOLD_MIN_MS]..[GAME_SHORT_HOLD_MAX_MS], không thì ném
+ * [IllegalArgumentException]. Khoảng cách 32–45 ms của kiểu chậm ghi ở [slowGapMs].
  */
-fun generateGameChanges(seed: Long = GAME_DEFAULT_SEED, shortHoldMs: Long = GAME_SHORT_HOLD_MS): List<LaneChange> =
-    GameBuilder(Random(seed), shortHoldMs).build()
+fun generateGameChanges(seed: Long = GAME_DEFAULT_SEED, shortHoldMs: Long = GAME_SHORT_HOLD_MS): List<LaneChange> {
+    require(shortHoldMs in GAME_SHORT_HOLD_MIN_MS..GAME_SHORT_HOLD_MAX_MS) {
+        "shortHoldMs must be in $GAME_SHORT_HOLD_MIN_MS..$GAME_SHORT_HOLD_MAX_MS, got $shortHoldMs"
+    }
+    return GameBuilder(Random(seed), shortHoldMs).build()
+}
 
 /** Bài 3 với [seed]: kịch bản [TouchTestPart.GAME] gồm các lần đổi của [generateGameChanges]. Cùng [seed] ra cùng kết quả. */
 fun generateGameScenario(seed: Long = GAME_DEFAULT_SEED): Scenario = Scenario(TouchTestPart.GAME, seed, generateGameChanges(seed))
+
+private fun ceilDiv(a: Long, b: Long) = (a + b - 1) / b
 
 private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long) {
     private val slowGap = slowGapMs(shortHoldMs)
@@ -202,7 +220,6 @@ private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long
         var t = GAME_START_MS
         var nextTriple = GAME_START_MS + TRIPLE_EVERY_MS.pick()
         var capIndex = 0
-        var fastRuns = 0
         var index = 0
         while (true) {
             val room = limit - t
@@ -218,12 +235,7 @@ private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long
                 continue
             }
             if (capIndex < CAP_AT_MS.size && t >= CAP_AT_MS[capIndex]) {
-                val kind = when {
-                    capIndex % 2 == 0 -> CapKind.SLOW
-                    fastRuns++ % 2 == 0 -> CapKind.FAST_LONG_WAIT
-                    else -> CapKind.FAST
-                }
-                val end = capRun(t, kind)
+                val end = capRun(t, CAP_KINDS[capIndex])
                 capIndex++
                 t = maxOf(end, freeAt.max()) + GAME_SEGMENT_GAP_MS.pick()
                 continue
@@ -284,27 +296,32 @@ private class GameBuilder(private val rnd: Random, private val shortHoldMs: Long
     }
 
     /**
-     * Khoảng cách `g2..g11` giữa [CAP_SHORTS] nốt ngắn của đoạn chạm trần kiểu [kind]. Kiểu [CapKind.FAST_LONG_WAIT] lấy
-     * `g10` trong [CAP_FAST_WAIT_G10_MS], `g11` trong `[max(45, w + 35), 60]` ms với `w` là thời gian đợi (`30 - g10` khi
-     * `g10 < 30`, ngược lại 0), các đoạn nhanh còn lại lấy `g10` như mọi khoảng khác; để làn vẫn được nhấn lại ít nhất [GAME_RETRIGGER_GAP_MS] sau khi nhả (hai nốt
-     * cùng làn cách nhau [CAP_ROTATION_LANES] nốt, tức tổng 5 khoảng liên tiếp phải đủ `shortHoldMs + 40`), `g6..g9` lấy từ
-     * mức đủ lớn khi `g10` nhỏ nhất.
+     * Khoảng cách `g2..g11` (vị trí k − 2, xem [capGapIndex]) giữa [CAP_SHORTS] nốt ngắn của đoạn chạm trần kiểu [kind].
+     *
+     * - [CapKind.FAST_LONG_WAIT] lấy `g10` trong [CAP_FAST_WAIT_G10_MS]. Hai nốt cùng làn cách nhau 5 nốt (số làn xoay
+     *   vòng là `MAX_LANES - 1`), nên tổng 5 khoảng liên tiếp phải đủ `shortHoldMs + 40` để làn được nhấn lại sau khi nhả;
+     *   `g6..g9` lấy từ mức đủ lớn cho hai cửa sổ chứa `g10` ngay cả khi `g10` nhỏ nhất.
+     * - `g11` lấy trong `[max(45, w + 35), 60]` ms, với `w` là thời gian đợi của đoạn (`30 - g10` khi `g10 < 30`, ngược
+     *   lại 0). Khi phải đợi, nốt thứ 10 chỉ thật sự được nhấn ở `s10 + w`; nó cần giữ đủ 30 ms (cộng 5 ms dư) trước khi
+     *   nốt thứ 11 tới thì mới nhả sớm được. Nếu `g11` chỉ 45–60 ms thì lần đợi 22 ms vẫn khiến nốt thứ 11 tới lúc nốt
+     *   thứ 10 mới giữ 23 ms, nên phải đặt xuống ngón thứ ba (và nốt giữ vừa nhấn lại cũng tính là vừa đặt xuống).
      */
     private fun capGaps(kind: CapKind): MutableList<Long> {
         val base = if (kind == CapKind.SLOW) slowGap else QUICK_SHORTS_FAST_GAP_MS
         val gaps = MutableList(CAP_SHORTS - 1) { base.pick() }
         if (kind == CapKind.FAST_LONG_WAIT) {
             gaps[CAP_G10_INDEX] = CAP_FAST_WAIT_G10_MS.pick()
-            val need = shortHoldMs + GAME_RETRIGGER_GAP_MS - CAP_FAST_WAIT_G10_MS.first
-            // Cửa sổ g6..g10 (4 khoảng g6..g9 cộng g10) và g7..g11 (3 khoảng g7..g9, g10, g11 nhỏ nhất) đều phải đủ.
+            val rotation = MAX_LANES - 1
+            val windowMs = shortHoldMs + GAME_RETRIGGER_GAP_MS
+            val g6ToG9AtLeastMs = windowMs - CAP_FAST_WAIT_G10_MS.first // g6..g10 = 4 khoảng cộng g10 nhỏ nhất
+            val g7ToG9AtLeastMs = g6ToG9AtLeastMs - base.first // g7..g11 = 3 khoảng, g10 nhỏ nhất, g11 nhỏ nhất
             val low = maxOf(
                 base.first,
-                (need + CAP_ROTATION_LANES - 2) / (CAP_ROTATION_LANES - 1),
-                (need - base.first + CAP_ROTATION_LANES - 3) / (CAP_ROTATION_LANES - 2),
+                ceilDiv(g6ToG9AtLeastMs, rotation - 1L),
+                ceilDiv(g7ToG9AtLeastMs, rotation - 2L),
             )
             for (i in CAP_G6_TO_G9_INDICES) gaps[i] = (low..base.last).pick()
         }
-        // g11: nốt thứ 10 chỉ thật sự được nhấn ở s10 + w nên phải còn đủ thời gian giữ trước khi nốt thứ 11 tới.
         val wait = if (gaps[CAP_G10_INDEX] < CAP_MIN_SHORT_HOLD_MS) CAP_MIN_SHORT_HOLD_MS - gaps[CAP_G10_INDEX] else 0L
         gaps[CAP_G11_INDEX] = (maxOf(CAP_AFTER_MIN_MS, wait + CAP_MIN_SHORT_HOLD_MS + CAP_AFTER_SPARE_MS)..CAP_AFTER_MAX_MS).pick()
         return gaps
