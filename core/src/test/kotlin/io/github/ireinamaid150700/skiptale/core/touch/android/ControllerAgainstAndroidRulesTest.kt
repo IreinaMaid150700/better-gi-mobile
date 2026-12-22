@@ -13,10 +13,25 @@ import io.github.ireinamaid150700.skiptale.core.touch.MultiLaneTouchController
 import io.github.ireinamaid150700.skiptale.core.touch.PressKind
 import io.github.ireinamaid150700.skiptale.core.touch.TouchRules
 import io.github.ireinamaid150700.skiptale.core.touch.batchChanges
+import io.github.ireinamaid150700.skiptale.core.touchtest.ACCESSIBILITY_DEVICE_ID
+import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
+import io.github.ireinamaid150700.skiptale.core.touchtest.FLAG_IS_ACCESSIBILITY_EVENT
 import io.github.ireinamaid150700.skiptale.core.touchtest.GAME_DEFAULT_SEED
+import io.github.ireinamaid150700.skiptale.core.touchtest.GestureRecord
 import io.github.ireinamaid150700.skiptale.core.touchtest.RANDOM_DEFAULT_SEED
 import io.github.ireinamaid150700.skiptale.core.touchtest.RANDOM_DURATION_MS
+import io.github.ireinamaid150700.skiptale.core.touchtest.RuleKind
+import io.github.ireinamaid150700.skiptale.core.touchtest.RuleRecord
+import io.github.ireinamaid150700.skiptale.core.touchtest.Scenario
+import io.github.ireinamaid150700.skiptale.core.touchtest.TOOL_TYPE_UNKNOWN
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchAction
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchRecord
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestInput
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestReport
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestScorer
+import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
 import io.github.ireinamaid150700.skiptale.core.touchtest.generateGameChanges
+import io.github.ireinamaid150700.skiptale.core.touchtest.generateGameScenario
 import io.github.ireinamaid150700.skiptale.core.touchtest.generateRandomScenario
 import org.junit.Test
 import kotlin.random.Random
@@ -246,7 +261,7 @@ class ControllerAgainstAndroidRulesTest {
     ): Rig {
         val batches: List<ChangeBatch> = batchChanges(changes)
         val rig = Rig(lanes, injectLatencyMs, resultLatencyMs)
-        val base = 100L
+        val base = BASE_MS
 
         // Bộ điều khiển có thể hoãn lô khi còn cử chỉ chưa báo kết quả, nên `held` ngay sau apply không phải mốc kiểm;
         // trạng thái từng lô được kiểm qua màn hình ở cuối hàm, sau mỗi cử chỉ hoàn thành.
@@ -355,6 +370,15 @@ class ControllerAgainstAndroidRulesTest {
             d.plan.strokes.filter { it.willContinue && !it.continuesPrevious && it.lane in released }.size
         }
         assertWithMessage("$label số cặp UP+DOWN").that(pairs).isEqualTo(plannedPairs)
+        // Ngắt lượt chỉ xảy ra khi còn 1 ngón: mỗi cử chỉ ngắt lượt nhấn lại đúng một làn đang giữ, và nốt đang giữ ở
+        // làn đó (lần nhấn gần nhất của làn trong kịch bản tính tới lúc gửi) là nốt giữ.
+        for (s in rig.events.filterIsInstance<ControllerEvent.Sent>().filter { it.plan.breaksRun }) {
+            val rePressed = s.plan.strokes.filter { !it.continuesPrevious && it.lane in s.heldBefore }.map { it.lane }
+            assertWithMessage("$label cử chỉ ngắt lượt ${s.id} nhấn lại").that(rePressed).hasSize(1)
+            val sentMs = s.atNanos / NS_PER_MS - base
+            val note = changes.last { it.lane == rePressed.single() && it.down && it.atMs <= sentMs }
+            assertWithMessage("$label cử chỉ ngắt lượt ${s.id} nốt").that(note.kind).isEqualTo(PressKind.HOLD)
+        }
 
         // Luật 300 ms trên màn: mỗi lần có DOWN mà từ 3 ngón đang chạm đặt xuống chưa tới cửa sổ (ngón nhấn lại khi
         // ngắt lượt tính là vừa đặt xuống) phải rơi vào một cử chỉ mà bộ điều khiển báo không né được.
@@ -599,6 +623,78 @@ class ControllerAgainstAndroidRulesTest {
         assertThat(proactive).isAtLeast(1)
     }
 
+    /**
+     * Đưa log của [rig], đã chạy [scenario] từ [BASE_MS], vào bộ chấm của màn Thử chạm, ghi như phần app
+     * (TouchTestRun, TouchTestActivity): cử chỉ kèm kết quả, sự kiện chạm trên màn mang dấu của Trợ năng, các luật né.
+     */
+    private fun scoreRun(rig: Rig, scenario: Scenario): TouchTestReport {
+        val part = scenario.part
+        val results = rig.results.associateBy { it.id }
+        val gestures = rig.events.filterIsInstance<ControllerEvent.Sent>().map { s ->
+            val r = results[s.id]
+            GestureRecord(
+                part, s.id, s.atNanos, s.heldBefore.size, if (s.accepted) s.plan.heldAfter.size else s.heldBefore.size,
+                s.plan.strokes.size, s.plan.changes(), r?.outcome, r?.atNanos, s.plan.breaksRun, s.newPressesInRun,
+            )
+        }
+        val touches = rig.sim.screen.received.map { (_, e) ->
+            val p = e.pointers[e.actionIndex]
+            val action = when (e.action) {
+                SimAction.DOWN, SimAction.POINTER_DOWN -> TouchAction.DOWN
+                SimAction.UP, SimAction.POINTER_UP -> TouchAction.UP
+                SimAction.MOVE -> TouchAction.MOVE
+                SimAction.CANCEL -> TouchAction.CANCEL
+            }
+            val nanos = e.eventTime * NS_PER_MS
+            TouchRecord(
+                part, nanos, nanos + HANDLE_MS * NS_PER_MS, action, p.id, e.pointers.size, p.x, p.y,
+                laneAt(Math.round(p.x) to Math.round(p.y)), 0f, ACCESSIBILITY_DEVICE_ID, TOOL_TYPE_UNKNOWN,
+                FLAG_IS_ACCESSIBILITY_EVENT, 1f,
+            )
+        }
+        val rules = rig.events.mapNotNull { e ->
+            when (e) {
+                is ControllerEvent.EarlyRelease -> RuleRecord(part, e.atNanos, RuleKind.EARLY_RELEASE, e.heldMs.keys, laneMs = e.heldMs)
+                is ControllerEvent.Unavoidable -> RuleRecord(
+                    part, e.atNanos, RuleKind.UNAVOIDABLE, e.pressed, laneMs = e.shortOfMinMs, fingersInWindow = e.fingersInWindow,
+                )
+                is ControllerEvent.Dropped -> RuleRecord(part, e.atNanos, RuleKind.DROPPED, e.lanes, holds = e.holds)
+                is ControllerEvent.Delayed -> RuleRecord(
+                    part, e.atNanos, RuleKind.DELAYED, e.shortOfMinMs.keys, laneMs = e.shortOfMinMs, delayMs = e.delayMs,
+                )
+                else -> null
+            }
+        }
+        val start = BASE_MS * NS_PER_MS
+        val end = (BASE_MS + scenario.changes.last().atMs + 500) * NS_PER_MS
+        return TouchTestScorer.score(
+            TouchTestInput(
+                lanes, mapOf(part to scenario), gestures, touches, emptyList(), mapOf(part to start), mapOf(part to end),
+                accessibilityFlagSupported = true, rules = rules,
+            ),
+        )
+    }
+
+    private fun TouchTestReport.measured(code: CriterionCode) = criteria.single { it.code == code }.measured
+
+    @Test
+    fun `the touch test scorer passes part three as played by the controller on Android`() {
+        val scenario = generateGameScenario(GAME_DEFAULT_SEED)
+        val rig = runChanges(
+            scenario.changes, "bài 3 chấm điểm", AndroidGestureSimulator.DEFAULT_LATENCY_MS,
+            AndroidGestureSimulator.DEFAULT_LATENCY_MS, requireRunBreak = true,
+        )
+        val report = scoreRun(rig, scenario)
+        assertWithMessage("${report.failedCriteria}").that(report.failedCriteria).isEmpty()
+        assertThat(report.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
+        assertThat(report.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(report.measured(CriterionCode.GAME_EARLY_RELEASES))
+            .isEqualTo(rig.events.filterIsInstance<ControllerEvent.EarlyRelease>().sumOf { it.heldMs.size }.toDouble())
+        assertThat(report.measured(CriterionCode.GAME_DROPPED))
+            .isEqualTo(rig.events.filterIsInstance<ControllerEvent.Dropped>().sumOf { it.lanes.size }.toDouble())
+        assertThat(report.measured(CriterionCode.GAME_RUN_BREAKS)).isEqualTo(rig.fake.dispatches.count { it.plan.breaksRun }.toDouble())
+    }
+
     @Test
     fun `app game scenarios with other seeds and latencies keep to the rules`() {
         for ((seed, latency) in listOf(7L to 5L, 123L to 10L)) {
@@ -619,6 +715,13 @@ class ControllerAgainstAndroidRulesTest {
 
         // Trần mật độ: bộ sinh vượt 30 vì hợp âm trong đoạn dày (đỉnh thực tế 41-47), nên cho trần 50.
         const val DENSE_MAX_CHANGES_PER_SECOND = 50
+
+        /** Giờ bắt đầu kịch bản trên đồng hồ ảo, ms. */
+        const val BASE_MS = 100L
+        const val NS_PER_MS = 1_000_000L
+
+        /** Màn thử xử lý sự kiện sau giờ sự kiện bấy nhiêu ms. */
+        const val HANDLE_MS = 3L
 
         /** Dung sai (ms) giữa lúc bộ điều khiển gửi lô và hạn trễ tiêm + trễ báo kết quả. */
         const val SEND_SLACK_MS = 2L
