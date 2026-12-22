@@ -53,13 +53,14 @@ Theo `AutoSkipTrigger.ChatOptionChoose` của BetterGI, bỏ phần OCR.
 6. **Không ở hội thoại:** lấy dải giữa màn hình (1/3 chiều cao) ở ảnh xám, đếm điểm ảnh bằng 0. Tỉ lệ trong khoảng [0.5, 0.98999) thì chạm vào điểm tua, cách nhau ít nhất 1200ms.
 7. **Mỗi khung hình chạm tối đa một lần.** Sau khi chạm một lựa chọn thì chờ 800ms mới được chạm lựa chọn tiếp.
 
-**Cài đặt (chỉ 3 mục):**
+**Cài đặt (3 mục AutoSkip và công tắc Che UID):**
 
 | Cài đặt | Giá trị | Mặc định |
 |---|---|---|
 | Cách chọn | Đầu / Cuối / Không chọn | Đầu |
 | Độ trễ trước khi chọn | Lựa chọn phải hiện liên tục đủ lâu mới chạm (ms) | 0 |
 | Tua nhanh | Bật / tắt | Bật |
+| Che UID | Bật / tắt | Tắt |
 
 **Không làm ở bản đầu:**
 - Hẹn hò (hangout), tái phái cử thám hiểm, nhận thưởng ủy thác ngày
