@@ -283,7 +283,7 @@ object TouchTestScorer {
         for (e in touches) {
             if (e.distancePx > MAX_LANE_OFFSET_PX) offLane++
             if (e.action == TouchAction.CANCEL) continue
-            // Sự kiện đã ghép: đếm làn giữ ở giờ của lệnh. Sự kiện còn lại: đếm làn giữ từ 50 ms trước tới 1 ms sau giờ sự kiện.
+            // Sự kiện đã ghép: đếm làn giữ ở giờ của lệnh. Sự kiện còn lại: đếm làn giữ từ LATE_NS trước tới SLACK_NS sau giờ sự kiện.
             val cmdAt = matching.cmdTimeOf[e]
             val from = cmdAt ?: (e.eventNanos - LATE_NS)
             val to = cmdAt ?: (e.eventNanos + SLACK_NS)

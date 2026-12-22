@@ -132,7 +132,6 @@ fun generateRandomScenario(seed: Long = RANDOM_DEFAULT_SEED): Scenario {
 
 private class RandomScenarioBuilder(private val rnd: Random) {
     private val changes = ArrayList<LaneChange>(EXPECTED_CHANGES)
-    private var built = false
     private val freeAt = LongArray(MAX_LANES)
     private val limit = RANDOM_DURATION_MS - END_MARGIN_MS
     private var presses = 0
@@ -203,10 +202,8 @@ private class RandomScenarioBuilder(private val rnd: Random) {
         return start + lastPress + EPISODE_AFTER_MS
     }
 
-    /** Sinh các lần đổi, chưa sắp thứ tự; mỗi builder chỉ gọi được một lần. */
+    /** Sinh các lần đổi, chưa sắp thứ tự. Mỗi builder chỉ dùng cho một kịch bản. */
     fun build(): List<LaneChange> {
-        check(!built) { "RandomScenarioBuilder chỉ dùng một lần" }
-        built = true
         var t = RANDOM_START_MS
         var nextEpisode = FIRST_EPISODE_MS
         var nextDense = FIRST_DENSE_MS

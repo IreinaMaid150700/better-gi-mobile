@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class TouchTestScorerTest {
@@ -537,11 +538,7 @@ class TouchTestScorerTest {
     @Test fun `part one run without its start time is a programming error`() {
         val log = tapsLog()
         val bad = input(taps = log, random = null).copy(partStartNanos = emptyMap())
-        try {
-            TouchTestScorer.score(bad)
-            throw AssertionError("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            assertThat(e).hasMessageThat().contains("bài 1")
-        }
+        val e = assertThrows(IllegalArgumentException::class.java) { TouchTestScorer.score(bad) }
+        assertThat(e).hasMessageThat().contains("bài 1")
     }
 }

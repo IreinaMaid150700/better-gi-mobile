@@ -5,9 +5,15 @@ import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
 import org.junit.Test
 
+/** Giờ bắt đầu bài 1 của log giả, ms. */
+private const val CSV_TAPS_START_MS = 0L
+
+/** Giờ bắt đầu bài 2 của log giả, ms. */
+private const val CSV_RANDOM_START_MS = 2_000_000L
+
 class TouchTestCsvTest {
     private fun write(header: List<Pair<String, String>>): List<String> {
-        val taps = FakeLog(GENERATED_TAPS, 0)
+        val taps = FakeLog(GENERATED_TAPS, CSV_TAPS_START_MS * NS_PER_MS)
         val random = FakeLog(SMALL_RANDOM, CSV_RANDOM_START_MS * NS_PER_MS)
         val gestures = (taps.gestures.take(2) + random.gestures.take(1)).toMutableList()
         gestures[0] = gestures[0].copy(
