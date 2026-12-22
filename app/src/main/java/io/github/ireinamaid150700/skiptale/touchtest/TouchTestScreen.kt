@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -81,6 +83,7 @@ private const val LANE_Y = 0.66f
  * Giao diện màn Thử chạm. 6 làn ngang theo chiều rộng, sáng lên khi bị chạm; nút và chữ ở phần trên.
  * [onLanes] nhận điểm chạm của các làn và [onStopButton] nhận vùng nút Dừng, cả hai theo tọa độ màn hình thật.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TouchTestScreen(
     state: StateFlow<TouchTestState>,
@@ -135,10 +138,14 @@ internal fun TouchTestScreen(
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
-                    StatusText(current, mode)
-                    if (current is TouchTestState.Idle || current is TouchTestState.Finished) {
-                        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    val choosing = current is TouchTestState.Idle || current is TouchTestState.Finished
+                    FlowRow(
+                        Modifier.selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
+                        if (choosing) {
                             for (m in TouchTestMode.entries) {
                                 FilterChip(
                                     selected = mode == m,
@@ -150,6 +157,7 @@ internal fun TouchTestScreen(
                             }
                         }
                     }
+                    StatusText(current, mode)
                     when (block) {
                         StartBlock.ACCESSIBILITY -> InlineMessage(stringResource(R.string.touch_test_need_a11y))
                         StartBlock.AUTOSKIP -> InlineMessage(stringResource(R.string.touch_test_autoskip_busy))
