@@ -1,0 +1,657 @@
+package io.github.ireinamaid150700.skiptale.core.touch.android
+
+import java.util.PriorityQueue
+import kotlin.math.max
+import kotlin.math.min
+
+/*
+ * Bộ giả quy tắc nhận cử chỉ của Android, chuyển từng dòng từ mã nguồn AOSP.
+ * Nguồn (tag android-14.0.0_r1, số dòng theo bản đó; bản 12 chỉ khác phần trace, bản 16 xem cuối file):
+ *   GD  = frameworks/base/core/java/android/accessibilityservice/GestureDescription.java
+ *   AS  = frameworks/base/core/java/android/accessibilityservice/AccessibilityService.java
+ *   ASC = frameworks/base/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
+ *   MEI = frameworks/base/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
+ *   IDP = frameworks/native/services/inputflinger/dispatcher/InputDispatcher.cpp
+ *
+ * Khác biệt giữa các bản (đã diff):
+ *  - GD: bản 12, 14, 16 giống nhau (chỉ khác một dòng readParcelableArray).
+ *  - MEI 12 -> 14: chỉ thêm trace (mTrace). Hành vi giống nhau.
+ *  - MEI 14 -> 16: thêm cờ Flags.motionEventInjectorCancelFix. Khi bật: onMotionEvent không còn gọi
+ *    cancelAnyPendingInjectedEvents, và cử chỉ thường không còn hủy cử chỉ đang mở (MEI-16 dòng ~139-151, ~236).
+ *    Mặc định cờ tắt thì hành vi như bản 14. Bộ giả mô phỏng bản 14 (cờ tắt).
+ *  - ASC.dispatchGesture, AS.dispatchGesture: không đổi 14 -> 16.
+ */
+
+/** Lịch ảo, thay Looper/Handler: tác vụ chạy theo (thời điểm ms, thứ tự đăng ký). */
+class VirtualScheduler {
+    class Task internal constructor(val whenMs: Long, internal val seq: Long, internal val run: () -> Unit) {
+        var cancelled = false
+            internal set
+        var done = false
+            internal set
+    }
+
+    var nowMs = 0L
+        private set
+    val nowNanos: Long get() = nowMs * 1_000_000L
+
+    private var seq = 0L
+    private val queue = PriorityQueue<Task>(compareBy<Task>({ it.whenMs }, { it.seq }))
+
+    /** Đăng ký tác vụ chạy lúc [whenMs] (không sớm hơn hiện tại). Cùng thời điểm thì chạy theo thứ tự đăng ký. */
+    fun postAt(whenMs: Long, run: () -> Unit): Task {
+        val t = Task(max(whenMs, nowMs), seq++, run)
+        queue.add(t)
+        return t
+    }
+
+    fun cancel(task: Task) {
+        task.cancelled = true
+    }
+
+    /** Chạy mọi tác vụ có thời điểm ≤ [ms] rồi đặt đồng hồ ở [ms]. */
+    fun runUntil(ms: Long) {
+        while (true) {
+            val head = queue.peek() ?: break
+            if (head.whenMs > ms) break
+            queue.poll()
+            if (head.cancelled) continue
+            nowMs = max(nowMs, head.whenMs)
+            head.done = true
+            head.run()
+        }
+        nowMs = max(nowMs, ms)
+    }
+
+    fun runFor(ms: Long) = runUntil(nowMs + ms)
+
+    /** Còn tác vụ nào chưa chạy không. */
+    val idle: Boolean get() = queue.none { !it.cancelled }
+}
+
+// ---------------------------------------------------------------------------------------------
+// GestureDescription (GD)
+// ---------------------------------------------------------------------------------------------
+
+/** Mô phỏng `GestureDescription.StrokeDescription` với đường đi chỉ có `moveTo(x, y)`. GD dòng 236-421. */
+class StrokeDescription internal constructor(
+    private val sim: AndroidGestureSimulator,
+    val x: Float,
+    val y: Float,
+    val startTime: Long,
+    duration: Long,
+    val willContinue: Boolean,
+    val continuedStrokeId: Int,
+) {
+    val endTime: Long = startTime + duration
+
+    init {
+        // GD dòng 284-291: duration > 0, startTime >= 0, đường đi không âm.
+        require(duration > 0) { "Duration must be positive" }
+        require(startTime >= 0) { "Start time must not be negative" }
+        require(x >= 0 && y >= 0) { "Path bounds must not be negative" }
+    }
+
+    /** GD dòng 313: id chỉ cấp sau khi mọi kiểm tra qua. */
+    val id: Int = sim.nextStrokeId++
+
+    /** GD dòng 368-378: chỉ nét `willContinue` mới nối được; nét mới nhận id của nét cũ làm continuedStrokeId. */
+    fun continueStroke(x: Float, y: Float, startTime: Long, duration: Long, willContinue: Boolean): StrokeDescription {
+        check(this.willContinue) { "Only strokes marked willContinue can be continued" }
+        return StrokeDescription(sim, x, y, startTime, duration, willContinue, continuedStrokeId = id)
+    }
+
+    /** GD dòng 418-420. */
+    internal fun hasPointForTime(time: Long) = time >= startTime && time <= endTime
+}
+
+/** Điểm chạm tại một thời điểm. GD dòng 428-475 (`@hide TouchPoint`). Có thể đổi giá trị, như bản gốc. */
+class TouchPoint {
+    var strokeId = 0
+    var continuedStrokeId = 0
+    var isStartOfPath = false
+    var isEndOfPath = false
+    var x = 0f
+    var y = 0f
+
+    fun copyFrom(o: TouchPoint) {
+        strokeId = o.strokeId
+        continuedStrokeId = o.continuedStrokeId
+        isStartOfPath = o.isStartOfPath
+        isEndOfPath = o.isEndOfPath
+        x = o.x
+        y = o.y
+    }
+
+    override fun toString() =
+        "TouchPoint(stroke=$strokeId, continued=$continuedStrokeId, start=$isStartOfPath, end=$isEndOfPath, x=$x, y=$y)"
+}
+
+/** GD dòng 510-523. */
+class GestureStep(val timeSinceGestureStart: Long, touchPoints: List<TouchPoint>) {
+    val touchPoints: List<TouchPoint> = touchPoints.map { TouchPoint().also { c -> c.copyFrom(it) } }
+    val numTouchPoints: Int get() = touchPoints.size
+}
+
+class GestureDescription private constructor(val strokes: List<StrokeDescription>) {
+    /** GD dòng 121-134. */
+    private fun getNextKeyPointAtLeast(offset: Long): Long {
+        var next = Long.MAX_VALUE
+        for (s in strokes) {
+            if (s.startTime < next && s.startTime >= offset) next = s.startTime
+            if (s.endTime < next && s.endTime >= offset) next = s.endTime
+        }
+        return if (next == Long.MAX_VALUE) -1L else next
+    }
+
+    /** GD dòng 143-163. Tọa độ làm tròn bằng `Math.round` (dòng 157-158); nét một điểm luôn đứng yên (dòng 405-409). */
+    private fun getPointsForTime(time: Long): List<TouchPoint> {
+        val out = ArrayList<TouchPoint>()
+        for (s in strokes) {
+            if (s.hasPointForTime(time)) {
+                out += TouchPoint().apply {
+                    strokeId = s.id
+                    continuedStrokeId = s.continuedStrokeId
+                    isStartOfPath = s.continuedStrokeId < 0 && time == s.startTime
+                    isEndOfPath = !s.willContinue && time == s.endTime
+                    x = Math.round(s.x).toFloat()
+                    y = Math.round(s.y).toFloat()
+                }
+            }
+        }
+        return out
+    }
+
+    /** GD dòng 568-591 (`MotionEventGenerator.getGestureStepsFromGestureDescription`). */
+    fun toSteps(sampleTimeMs: Int): List<GestureStep> {
+        val steps = ArrayList<GestureStep>()
+        var currentSize = 0
+        var time = 0L
+        var nextKey = getNextKeyPointAtLeast(time)
+        while (nextKey >= 0) {
+            time = if (currentSize == 0) nextKey else min(nextKey, time + sampleTimeMs)
+            val pts = getPointsForTime(time)
+            currentSize = pts.size
+            steps += GestureStep(time, pts)
+            nextKey = getNextKeyPointAtLeast(time + 1)
+        }
+        return steps
+    }
+
+    class Builder {
+        private val strokes = ArrayList<StrokeDescription>()
+
+        /** GD dòng 194-211: tối đa 20 nét, tổng thời lượng (mốc kết thúc muộn nhất) tối đa 60 s. */
+        fun addStroke(s: StrokeDescription): Builder {
+            check(strokes.size < MAX_STROKE_COUNT) {
+                "Attempting to add too many strokes to a gesture. Maximum is $MAX_STROKE_COUNT, got ${strokes.size}"
+            }
+            strokes += s
+            if (totalDuration(strokes) > MAX_GESTURE_DURATION_MS) {
+                strokes.remove(s)
+                throw IllegalStateException("Gesture would exceed maximum duration with new stroke")
+            }
+            return this
+        }
+
+        /** GD dòng 225-230. */
+        fun build(): GestureDescription {
+            check(strokes.isNotEmpty()) { "Gestures must have at least one stroke" }
+            return GestureDescription(strokes.toList())
+        }
+    }
+
+    companion object {
+        /** GD dòng 43, 48. */
+        const val MAX_STROKE_COUNT = 20
+        const val MAX_GESTURE_DURATION_MS = 60 * 1000L
+
+        /** GD dòng 167-174. */
+        private fun totalDuration(paths: List<StrokeDescription>): Long =
+            max(paths.maxOf { it.endTime }, 0)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sự kiện chạm và màn hình nhận
+// ---------------------------------------------------------------------------------------------
+
+enum class SimAction { DOWN, UP, MOVE, CANCEL, POINTER_DOWN, POINTER_UP }
+
+data class SimPointer(val id: Int, val x: Float, val y: Float)
+
+/** `MotionEvent` rút gọn: nguồn màn cảm ứng, một thiết bị. [actionIndex] là chỉ số con trỏ mang theo hành động. */
+data class SimMotionEvent(
+    val downTime: Long,
+    val eventTime: Long,
+    val action: SimAction,
+    val actionIndex: Int,
+    val pointers: List<SimPointer>,
+)
+
+/** Một lần nhấn hoặc nhả của một con trỏ, nhìn từ màn hình nhận. */
+data class Transition(val timeMs: Long, val pointerId: Int, val x: Float, val y: Float, val down: Boolean)
+
+data class DroppedEvent(val timeMs: Long, val event: SimMotionEvent, val reason: String)
+
+/**
+ * Màn hình nhận sự kiện: ngón nào đang chạm ở đâu. Chỉ áp sự kiện qua được kiểm tra của InputDispatcher.
+ * [anomalies] ghi chỗ luồng sự kiện không nhất quán (ví dụ POINTER_DOWN trỏ vào con trỏ đã chạm).
+ */
+class ScreenModel {
+    /** Con trỏ đang chạm: id -> (x, y), theo thứ tự chạm. */
+    val touching = LinkedHashMap<Int, Pair<Float, Float>>()
+    val received = ArrayList<Pair<Long, SimMotionEvent>>()
+    val transitions = ArrayList<Transition>()
+    val dropped = ArrayList<DroppedEvent>()
+    val anomalies = ArrayList<String>()
+
+    /** Các điểm đang chạm, làm tròn về số nguyên. */
+    val touchedPoints: List<Pair<Int, Int>>
+        get() = touching.values.map { Math.round(it.first) to Math.round(it.second) }
+
+    /**
+     * IDP dòng 202-225 (`validateMotionEvent`) và 147-196 (`checkMotionAction`), gọi từ `injectInputEvent` dòng 4507.
+     * Sai thì tiêm thất bại, sự kiện bị bỏ; MotionEventInjector không biết (Java không nhận kết quả).
+     */
+    private fun validateNative(e: SimMotionEvent): String? {
+        val n = e.pointers.size
+        when (e.action) {
+            SimAction.DOWN, SimAction.UP -> if (n != 1) return "invalid pointer count $n"
+            SimAction.MOVE -> if (n < 1) return "invalid pointer count $n"
+            SimAction.CANCEL -> {}
+            SimAction.POINTER_DOWN, SimAction.POINTER_UP -> {
+                if (e.actionIndex < 0) return "invalid index ${e.actionIndex}"
+                if (e.actionIndex >= n) return "invalid index ${e.actionIndex} for pointerCount $n"
+                if (n <= 1) return "invalid pointer count $n for ${e.action}"
+            }
+        }
+        if (n < 1 || n > MAX_POINTERS) return "Motion event has invalid pointer count $n"
+        val seen = HashSet<Int>()
+        for (p in e.pointers) {
+            if (p.id < 0 || p.id > MAX_POINTER_ID) return "Motion event has invalid pointer id ${p.id}"
+            if (!seen.add(p.id)) return "Motion event has duplicate pointer id ${p.id}"
+        }
+        return null
+    }
+
+    fun receive(timeMs: Long, e: SimMotionEvent) {
+        val reason = validateNative(e)
+        if (reason != null) {
+            dropped += DroppedEvent(timeMs, e, reason)
+            return
+        }
+        received += timeMs to e
+        val ids = e.pointers.map { it.id }.toSet()
+        fun expect(expected: Set<Int>, what: String) {
+            if (ids != expected) anomalies += "t=$timeMs ${e.action}: $what: sự kiện mang $ids, màn đang chạm $expected"
+        }
+        when (e.action) {
+            SimAction.DOWN -> {
+                if (touching.isNotEmpty()) anomalies += "t=$timeMs DOWN khi còn ${touching.keys} đang chạm"
+                touching.clear()
+                val p = e.pointers[0]
+                touching[p.id] = p.x to p.y
+                transitions += Transition(timeMs, p.id, p.x, p.y, true)
+            }
+            SimAction.POINTER_DOWN -> {
+                val p = e.pointers[e.actionIndex]
+                if (p.id in touching) {
+                    anomalies += "t=$timeMs POINTER_DOWN chỉ số ${e.actionIndex} trỏ vào con trỏ ${p.id} đã chạm"
+                } else {
+                    touching[p.id] = p.x to p.y
+                    transitions += Transition(timeMs, p.id, p.x, p.y, true)
+                }
+                expect(touching.keys.toSet(), "tập con trỏ sau POINTER_DOWN")
+            }
+            SimAction.MOVE -> {
+                expect(touching.keys.toSet(), "tập con trỏ khi MOVE")
+                for (p in e.pointers) if (p.id in touching) touching[p.id] = p.x to p.y
+            }
+            SimAction.POINTER_UP -> {
+                val p = e.pointers[e.actionIndex]
+                expect(touching.keys.toSet(), "tập con trỏ khi POINTER_UP")
+                if (touching.remove(p.id) == null) {
+                    anomalies += "t=$timeMs POINTER_UP cho con trỏ ${p.id} không đang chạm"
+                } else {
+                    transitions += Transition(timeMs, p.id, p.x, p.y, false)
+                }
+            }
+            SimAction.UP -> {
+                val p = e.pointers[0]
+                if (touching.keys != setOf(p.id)) anomalies += "t=$timeMs UP con trỏ ${p.id} nhưng màn đang chạm ${touching.keys}"
+                touching.clear()
+                transitions += Transition(timeMs, p.id, p.x, p.y, false)
+            }
+            SimAction.CANCEL -> touching.clear()
+        }
+    }
+
+    companion object {
+        /** Input.h (frameworks/native/include/input/Input.h): MAX_POINTERS = 16, MAX_POINTER_ID = 31. */
+        const val MAX_POINTERS = 16
+        const val MAX_POINTER_ID = 31
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// MotionEventInjector (MEI) + đường dẫn dispatchGesture (AS, ASC)
+// ---------------------------------------------------------------------------------------------
+
+data class GestureResult(val timeMs: Long, val sequence: Int, val success: Boolean)
+
+/**
+ * Chuỗi `AccessibilityService.dispatchGesture` -> `MotionEventInjector` trên đồng hồ ảo.
+ * @param sampleTimeMs AS dòng 1257-1269: 1000 / tần số quét; 100 nếu targetSdk ≤ Q. 16 ≈ 60 Hz.
+ * @param injectLatencyMs trễ từ lúc app gọi tới lúc handler của injector nhận (binder + Handler).
+ * @param resultLatencyMs trễ từ lúc injector báo tới lúc callback của app chạy (binder + executor + Handler).
+ */
+class AndroidGestureSimulator(
+    val scheduler: VirtualScheduler = VirtualScheduler(),
+    val sampleTimeMs: Int = 16,
+    val injectLatencyMs: Long = 1,
+    val resultLatencyMs: Long = 1,
+) {
+    internal var nextStrokeId = 0
+    val screen = ScreenModel()
+    val results = ArrayList<GestureResult>()
+
+    /** `false` mô phỏng dịch vụ chưa kết nối: AS dòng 1225-1228 trả `false`. */
+    var connected = true
+
+    // ---- trạng thái của MotionEventInjector (MEI dòng 69-80) ----
+    private val pendingSend = ArrayList<VirtualScheduler.Task>()
+    private val sequencesInProgress = ArrayList<Int>()
+    private var isDestroyed = false
+    private var lastTouchPoints: Array<TouchPoint>? = null
+    private var numLastTouchPoints = 0
+    private var downTime = 0L
+    private var lastScheduledEventTime = 0L
+    private val strokeIdToPointerId = LinkedHashMap<Int, Int>()
+
+    /** Cờ "đang mở một cử chỉ chạm": MEI dòng 70 (`mOpenGesturesInProgress`), chỉ một nguồn nên là Boolean. */
+    private var openGestureInProgress = false
+
+    private var callbackSequence = 0
+    private val callbacks = HashMap<Int, (Boolean) -> Unit>()
+
+    /** Tạo nét mới, như `new StrokeDescription(path, startTime, duration, willContinue)` với `path.moveTo(x, y)`. */
+    fun stroke(x: Float, y: Float, startTime: Long, duration: Long, willContinue: Boolean = false) =
+        StrokeDescription(this, x, y, startTime, duration, willContinue, continuedStrokeId = -1)
+
+    fun gesture(vararg strokes: StrokeDescription): GestureDescription =
+        GestureDescription.Builder().also { b -> strokes.forEach { b.addStroke(it) } }.build()
+
+    /**
+     * AS dòng 1216-1250 (`dispatchGesture`): dựng bước, tăng số thứ tự, gọi qua dịch vụ. Trả `false` khi chưa kết nối.
+     * [callback] được gọi một lần với `true` (onCompleted) hoặc `false` (onCancelled), sau độ trễ.
+     * Ném lỗi ở khâu dựng (`Builder`, `StrokeDescription`) xảy ra trước hàm này, ở phía người gọi.
+     */
+    fun dispatchGesture(gesture: GestureDescription, callback: ((Boolean) -> Unit)?): Boolean {
+        if (!connected) return false
+        val steps = gesture.toSteps(sampleTimeMs)
+        val sequence = ++callbackSequence
+        if (callback != null) callbacks[sequence] = callback
+        // ASC dòng 456-481: tới injectEvents; injectEvents đặt message vào Handler (MEI dòng 107-115).
+        scheduler.postAt(scheduler.nowMs + injectLatencyMs) { injectEventsMainThread(steps, sequence) }
+        return true
+    }
+
+    /**
+     * Mô phỏng chạm tay thật tới giữa lúc đang tiêm: MEI dòng 118-139 (`onMotionEvent`) gọi
+     * `cancelAnyPendingInjectedEvents()` rồi cho sự kiện thật đi tiếp. Sự kiện thật không đổi [screen] ở đây.
+     * (Bản 16 với cờ motionEventInjectorCancelFix bật thì không hủy: không mô phỏng.)
+     */
+    fun realTouch() {
+        cancelAnyPendingInjectedEvents()
+    }
+
+    /** MEI dòng 153-156. */
+    fun destroy() {
+        cancelAnyPendingInjectedEvents()
+        isDestroyed = true
+    }
+
+    /** Số tin nhắn SEND_MOTION_EVENT còn chờ. */
+    val pendingEventCount: Int
+        get() {
+            pendingSend.removeAll { it.done || it.cancelled }
+            return pendingSend.size
+        }
+
+    /** Số chạm mà injector tin là còn đang giữ (mNumLastTouchPoints). */
+    val injectorHeldCount: Int get() = numLastTouchPoints
+
+    // ---- MEI dòng 183-235 ----
+    private fun injectEventsMainThread(steps: List<GestureStep>, sequence: Int) {
+        if (isDestroyed) {
+            notifyService(sequence, false)
+            return
+        }
+        val continuing = newGestureTriesToContinueOldOne(steps)
+        if (continuing) {
+            if (!prepareToContinueOldGesture(steps)) {
+                cancelAnyPendingInjectedEvents()
+                notifyService(sequence, false)
+                return
+            }
+        }
+        if (!continuing) {
+            cancelAnyPendingInjectedEvents()
+            // Hủy cả cử chỉ thật còn mở (dòng 212-213).
+            cancelAnyGestureInProgress()
+        }
+        val currentTime = scheduler.nowMs
+        val events = getMotionEventsFromGestureSteps(
+            steps,
+            if (sequencesInProgress.isEmpty()) currentTime else lastScheduledEventTime,
+        )
+        if (events.isEmpty()) {
+            notifyService(sequence, false)
+            return
+        }
+        sequencesInProgress += sequence
+        for ((i, ev) in events.withIndex()) {
+            val isEnd = i == events.size - 1
+            lastScheduledEventTime = ev.eventTime
+            pendingSend += scheduler.postAt(currentTime + max(0, ev.eventTime - currentTime)) {
+                handleSendMessage(ev, isEnd)
+            }
+        }
+    }
+
+    /** MEI dòng 167-180 (`handleMessage`, nhánh MESSAGE_SEND_MOTION_EVENT). */
+    private fun handleSendMessage(ev: SimMotionEvent, isEndOfSequence: Boolean) {
+        sendMotionEventToNext(ev)
+        if (isEndOfSequence) {
+            notifyService(sequencesInProgress[0], true)
+            sequencesInProgress.removeAt(0)
+        }
+    }
+
+    /** MEI dòng 237-248. */
+    private fun newGestureTriesToContinueOldOne(steps: List<GestureStep>): Boolean {
+        if (steps.isEmpty()) return false
+        return steps[0].touchPoints.any { !it.isStartOfPath }
+    }
+
+    /**
+     * MEI dòng 258-304. Chú ý dòng 295: `numContinuedStrokes++` nằm ngoài khối `if (!mIsStartOfPath)`,
+     * nên nét MỚI ở bước đầu cũng được đếm như nét nối; số này phải bằng số chạm đang giữ (dòng 298-303).
+     */
+    private fun prepareToContinueOldGesture(steps: List<GestureStep>): Boolean {
+        val last = lastTouchPoints
+        if (steps.isEmpty() || last == null || numLastTouchPoints == 0) return false
+        val first = steps[0]
+        var numContinued = 0
+        for (tp in first.touchPoints) {
+            if (!tp.isStartOfPath) {
+                val continuedPointerId = strokeIdToPointerId[tp.continuedStrokeId] ?: -1
+                if (continuedPointerId == -1) return false
+                strokeIdToPointerId[tp.strokeId] = continuedPointerId
+                val lastIdx = findPointByStrokeId(last, numLastTouchPoints, tp.continuedStrokeId)
+                if (lastIdx < 0) return false
+                if (last[lastIdx].isEndOfPath || last[lastIdx].x != tp.x || last[lastIdx].y != tp.y) return false
+                // Đổi id nét của điểm cuối để hai cử chỉ khớp nhau (dòng 293).
+                last[lastIdx].strokeId = tp.strokeId
+            }
+            numContinued++
+        }
+        for (i in 0 until numLastTouchPoints) {
+            if (!last[i].isEndOfPath) numContinued--
+        }
+        return numContinued == 0
+    }
+
+    /** MEI dòng 306-318. Cờ "đang mở" đổi theo sự kiện đã gửi, kể cả khi InputDispatcher bỏ nó. */
+    private fun sendMotionEventToNext(ev: SimMotionEvent) {
+        screen.receive(scheduler.nowMs, ev)
+        if (ev.action == SimAction.DOWN) openGestureInProgress = true
+        if (ev.action == SimAction.UP || ev.action == SimAction.CANCEL) openGestureInProgress = false
+    }
+
+    /** MEI dòng 320-330: CANCEL chỉ mang con trỏ đầu tiên của mảng điểm cuối (`obtainMotionEvent(..., 1)`). */
+    private fun cancelAnyGestureInProgress() {
+        if (openGestureInProgress) {
+            val now = scheduler.nowMs
+            val cancel = obtainMotionEvent(now, now, SimAction.CANCEL, 0, getLastTouchPoints(), 1)
+            sendMotionEventToNext(cancel)
+            openGestureInProgress = false
+        }
+    }
+
+    /** MEI dòng 332-347. */
+    private fun cancelAnyPendingInjectedEvents() {
+        if (pendingEventCount > 0) {
+            pendingSend.forEach { scheduler.cancel(it) }
+            pendingSend.clear()
+            cancelAnyGestureInProgress()
+            for (i in sequencesInProgress.size - 1 downTo 0) {
+                notifyService(sequencesInProgress[i], false)
+                sequencesInProgress.removeAt(i)
+            }
+        } else if (numLastTouchPoints != 0) {
+            // Cử chỉ tiêm đang chờ nối tiếp: hủy, không báo ai (cử chỉ đó đã báo xong).
+            cancelAnyGestureInProgress()
+        }
+        numLastTouchPoints = 0
+        strokeIdToPointerId.clear()
+    }
+
+    /** MEI dòng 349-356 rồi AS dòng 1271-1300, qua binder và Handler của app. */
+    private fun notifyService(sequence: Int, success: Boolean) {
+        scheduler.postAt(scheduler.nowMs + resultLatencyMs) {
+            results += GestureResult(scheduler.nowMs, sequence, success)
+            callbacks.remove(sequence)?.invoke(success)
+        }
+    }
+
+    /** MEI dòng 358-381. */
+    private fun getMotionEventsFromGestureSteps(steps: List<GestureStep>, startTime: Long): List<SimMotionEvent> {
+        val events = ArrayList<SimMotionEvent>()
+        val last = getLastTouchPoints()
+        for (step in steps) {
+            if (step.numTouchPoints > last.size) {
+                numLastTouchPoints = 0
+                events.clear()
+                return events
+            }
+            val t = startTime + step.timeSinceGestureStart
+            appendMoveEventIfNeeded(events, step.touchPoints, t)
+            appendUpEvents(events, step.touchPoints, t)
+            appendDownEvents(events, step.touchPoints, t)
+        }
+        return events
+    }
+
+    /** MEI dòng 383-392: mảng 20 điểm, kích thước = GestureDescription.getMaxStrokeCount(). */
+    private fun getLastTouchPoints(): Array<TouchPoint> =
+        lastTouchPoints ?: Array(GestureDescription.MAX_STROKE_COUNT) { TouchPoint() }.also { lastTouchPoints = it }
+
+    /** MEI dòng 394-413. */
+    private fun appendMoveEventIfNeeded(events: MutableList<SimMotionEvent>, current: List<TouchPoint>, time: Long) {
+        var moveFound = false
+        val last = getLastTouchPoints()
+        for (cur in current) {
+            val idx = findPointByStrokeId(last, numLastTouchPoints, cur.strokeId)
+            if (idx >= 0) {
+                moveFound = moveFound || last[idx].x != cur.x || last[idx].y != cur.y
+                last[idx].copyFrom(cur)
+            }
+        }
+        if (moveFound) events += obtainMotionEvent(downTime, time, SimAction.MOVE, 0, last, numLastTouchPoints)
+    }
+
+    /** MEI dòng 415-441. */
+    private fun appendUpEvents(events: MutableList<SimMotionEvent>, current: List<TouchPoint>, time: Long) {
+        val last = getLastTouchPoints()
+        for (cur in current) {
+            if (cur.isEndOfPath) {
+                val idx = findPointByStrokeId(last, numLastTouchPoints, cur.strokeId)
+                if (idx < 0) continue // dòng 424: "Should not happen"
+                val action = if (numLastTouchPoints == 1) SimAction.UP else SimAction.POINTER_UP
+                events += obtainMotionEvent(downTime, time, action, idx, last, numLastTouchPoints)
+                for (j in idx until numLastTouchPoints - 1) last[j].copyFrom(last[j + 1])
+                numLastTouchPoints--
+                // Chỉ khi hết ngón mới xóa bảng id nét -> id con trỏ (dòng 436-438).
+                if (numLastTouchPoints == 0) strokeIdToPointerId.clear()
+            }
+        }
+    }
+
+    /**
+     * MEI dòng 443-461. Chỉ số hành động của DOWN/POINTER_DOWN là `i`, vị trí điểm trong BƯỚC hiện tại
+     * (dòng 456), không phải vị trí trong mảng điểm cuối. Hai vị trí chỉ trùng khi nét mới đứng sau mọi nét nối.
+     */
+    private fun appendDownEvents(events: MutableList<SimMotionEvent>, current: List<TouchPoint>, time: Long) {
+        val last = getLastTouchPoints()
+        for ((i, cur) in current.withIndex()) {
+            if (cur.isStartOfPath) {
+                last[numLastTouchPoints++].copyFrom(cur)
+                val action = if (numLastTouchPoints == 1) SimAction.DOWN else SimAction.POINTER_DOWN
+                if (action == SimAction.DOWN) downTime = time
+                events += obtainMotionEvent(downTime, time, action, i, last, numLastTouchPoints)
+            }
+        }
+    }
+
+    /** MEI dòng 463-495. */
+    private fun obtainMotionEvent(
+        downTime: Long,
+        eventTime: Long,
+        action: SimAction,
+        actionIndex: Int,
+        touchPoints: Array<TouchPoint>,
+        size: Int,
+    ): SimMotionEvent {
+        val pointers = ArrayList<SimPointer>(size)
+        for (i in 0 until size) {
+            var pointerId = strokeIdToPointerId[touchPoints[i].strokeId] ?: -1
+            if (pointerId == -1) {
+                pointerId = getUnusedPointerId()
+                strokeIdToPointerId[touchPoints[i].strokeId] = pointerId
+            }
+            pointers += SimPointer(pointerId, touchPoints[i].x, touchPoints[i].y)
+        }
+        return SimMotionEvent(downTime, eventTime, action, actionIndex, pointers)
+    }
+
+    private fun findPointByStrokeId(points: Array<TouchPoint>, size: Int, strokeId: Int): Int {
+        for (i in 0 until size) if (points[i].strokeId == strokeId) return i
+        return -1
+    }
+
+    /**
+     * MEI dòng 506-516. Id nhỏ nhất chưa có trong GIÁ TRỊ của bảng nét -> con trỏ; tới 10 thì trả 10 mãi.
+     * Bảng chỉ xóa khi mọi ngón đã nhả (dòng 346, 437), nên id của ngón đã nhả vẫn bị coi là "đang dùng".
+     */
+    private fun getUnusedPointerId(): Int {
+        val maxPointerId = 10
+        var pointerId = 0
+        while (strokeIdToPointerId.containsValue(pointerId)) {
+            pointerId++
+            if (pointerId >= maxPointerId) return maxPointerId
+        }
+        return pointerId
+    }
+}

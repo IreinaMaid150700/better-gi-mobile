@@ -1,0 +1,77 @@
+package io.github.ireinamaid150700.skiptale.core.touch.android
+
+import io.github.ireinamaid150700.skiptale.core.touch.GestureDispatcher
+import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
+import io.github.ireinamaid150700.skiptale.core.touch.GesturePlan
+
+/** Một lần bộ điều khiển gọi gửi cử chỉ. [buildError] khác null khi Android ném lỗi lúc dựng cử chỉ. */
+data class DispatchRecord(val timeMs: Long, val id: Long, val plan: GesturePlan, val accepted: Boolean, val buildError: String?)
+
+/** Kết quả đã báo về bộ điều khiển. */
+data class OutcomeRecord(val timeMs: Long, val id: Long, val outcome: GestureOutcome)
+
+/**
+ * [GestureDispatcher] giả: dịch [GesturePlan] sang `GestureDescription` đúng như phía Android sẽ làm
+ * rồi đưa qua [AndroidGestureSimulator].
+ *
+ *  - nét mới: `StrokeDescription(path.moveTo(x, y), startMs, durationMs, willContinue)`;
+ *  - nét nối: `last[lane].continueStroke(path, startMs, durationMs, willContinue)`;
+ *  - sau khi gửi: `last[lane]` = nét vừa tạo; khi bộ điều khiển đặt lại (cử chỉ bị hủy hoặc từ chối) thì xóa `last`.
+ *
+ * Android ném lỗi lúc dựng (quá 20 nét, quá 60 s, nối nét không `willContinue`, tham số sai...) thì [dispatch]
+ * trả `false` và lý do nằm trong [DispatchRecord.buildError]. Test nối [resultSink] với `controller::onGestureResult`.
+ */
+class FakeGestureInjector(val sim: AndroidGestureSimulator) : GestureDispatcher {
+    /** Nơi nhận kết quả; gọi trong tác vụ của lịch ảo, không bao giờ bên trong [dispatch]. */
+    var resultSink: (Long, GestureOutcome) -> Unit = { _, _ -> }
+
+    val dispatches = ArrayList<DispatchRecord>()
+    val outcomes = ArrayList<OutcomeRecord>()
+
+    private val last = HashMap<Int, StrokeDescription>()
+
+    override fun dispatch(id: Long, plan: GesturePlan): Boolean {
+        val now = sim.scheduler.nowMs
+        val built = ArrayList<Pair<Int, StrokeDescription>>()
+        val description = try {
+            val b = GestureDescription.Builder()
+            for (s in plan.strokes) {
+                val stroke = if (s.continuesPrevious) {
+                    val prev = last[s.lane] ?: throw IllegalStateException("Làn ${s.lane} chưa có nét trước để nối")
+                    prev.continueStroke(s.point.x, s.point.y, s.startMs, s.durationMs, s.willContinue)
+                } else {
+                    sim.stroke(s.point.x, s.point.y, s.startMs, s.durationMs, s.willContinue)
+                }
+                built += s.lane to stroke
+                b.addStroke(stroke)
+            }
+            b.build()
+        } catch (e: IllegalStateException) {
+            return reject(now, id, plan, e)
+        } catch (e: IllegalArgumentException) {
+            return reject(now, id, plan, e)
+        }
+        val accepted = sim.dispatchGesture(description) { success ->
+            val outcome = if (success) GestureOutcome.COMPLETED else GestureOutcome.CANCELLED
+            if (!success) last.clear()
+            outcomes += OutcomeRecord(sim.scheduler.nowMs, id, outcome)
+            resultSink(id, outcome)
+        }
+        dispatches += DispatchRecord(now, id, plan, accepted, null)
+        if (!accepted) {
+            last.clear()
+            return false
+        }
+        for ((lane, stroke) in built) last[lane] = stroke
+        return true
+    }
+
+    private fun reject(now: Long, id: Long, plan: GesturePlan, e: RuntimeException): Boolean {
+        dispatches += DispatchRecord(now, id, plan, accepted = false, buildError = e.message ?: e.javaClass.simpleName)
+        last.clear()
+        return false
+    }
+
+    /** Nét gần nhất đã gửi cho [lane], hoặc null. */
+    fun lastStroke(lane: Int): StrokeDescription? = last[lane]
+}
