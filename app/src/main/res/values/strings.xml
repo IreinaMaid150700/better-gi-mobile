@@ -73,7 +73,7 @@
     <string name="touch_test_intro">Bấm Bắt đầu, đặt máy xuống và không chạm vào màn hình trong khoảng 15 phút. App sẽ tự chạm vào 6 làn bên dưới.</string>
     <string name="touch_test_intro_game">Bấm Bắt đầu, đặt máy xuống và không chạm vào màn hình trong khoảng 5 phút. App tự chạm 6 làn như khi chơi game.</string>
     <string name="touch_test_mode_taps_random">Bài 1 và 2</string>
-    <string name="touch_test_mode_game">Bài 3 kiểu game, khoảng 5 phút</string>
+    <string name="touch_test_mode_game">Bài 3 kiểu game</string>
     <string name="touch_test_start">Bắt đầu</string>
     <string name="touch_test_stop">Dừng</string>
     <string name="touch_test_close">Đóng</string>

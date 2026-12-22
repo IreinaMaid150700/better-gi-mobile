@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
@@ -38,6 +39,9 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ireinamaid150700.skiptale.R
@@ -133,12 +137,14 @@ internal fun TouchTestScreen(
                     Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
                     StatusText(current, mode)
                     if (current is TouchTestState.Idle || current is TouchTestState.Finished) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             for (m in TouchTestMode.entries) {
                                 FilterChip(
                                     selected = mode == m,
                                     onClick = { onMode(m) },
                                     label = { Text(stringResource(modeLabel(m))) },
+                                    modifier = Modifier.semantics { role = Role.RadioButton },
+                                    leadingIcon = if (mode == m) ({ Text("✓") }) else null,
                                 )
                             }
                         }
