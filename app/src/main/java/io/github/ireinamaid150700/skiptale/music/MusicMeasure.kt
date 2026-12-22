@@ -9,9 +9,11 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.widget.Toast
 import androidx.annotation.MainThread
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
+import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
 import io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService
 import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
@@ -112,11 +114,11 @@ object MusicMeasure {
         private val session = MeasureSession(System::nanoTime)
         private val readings = AndroidDeviceReadings(context)
         private val startedAtMillis = System.currentTimeMillis()
-        private val dir = newRunDir(context)
-        private val recorder = MeasureRecorder(dir, frameWidth, frameHeight)
         private val watchers = CoroutineScope(Dispatchers.Main)
 
         // Chỉ dùng trên luồng đo.
+        /** Tạo trên luồng đo sau khi đã chuyển màn ảo; `null` trước đó, hoặc khi không tạo được thư mục log. */
+        private var recorder: MeasureRecorder? = null
         private var geometry: LaneGeometry? = null
         private var frameIndex = 0
         private var timestamps = LongArray(INITIAL_FRAMES)
@@ -127,6 +129,10 @@ object MusicMeasure {
         private val temperature = ArrayList<Float?>()
         private var finished = false
 
+        /**
+         * Chuyển màn ảo sang bộ nhận khung của lần đo, rồi mới (trên luồng đo) xóa log cũ và tạo bộ ghi, để lần chuyển
+         * thất bại không làm mất log lần trước và không bỏ lại luồng ghi nào.
+         */
         fun start() {
             reader.setOnImageAvailableListener({ onImage() }, handler)
             if (!capture.redirectFrames(reader.surface)) {
@@ -135,11 +141,22 @@ object MusicMeasure {
                 throw IllegalStateException("capture has no virtual display")
             }
             AppState.measureStatus.value = MeasureStatus.Running(startedAtMillis, MeasurePhase.FINDING_LANES)
-            AppLog.i("music measure start dir=${dir.name} frame=${frameWidth}x$frameHeight")
+            AppLog.i("music measure start frame=${frameWidth}x$frameHeight")
             handler.post {
+                val created = try {
+                    MeasureRecorder(newRunDir(context), frameWidth, frameHeight)
+                } catch (e: Exception) {
+                    AppLog.e("music measure cannot create its log", e)
+                    null
+                }
                 session.start()
-                recorder.event(System.nanoTime(), "start")
-                takeReading()
+                recorder = created
+                if (created == null) {
+                    handle(session.stop(MeasureStopReason.ERROR), frame = null)
+                } else {
+                    created.event(System.nanoTime(), "start")
+                    takeReading()
+                }
             }
             handler.postDelayed(::tick, TICK_MS)
             watchStops()
@@ -183,6 +200,11 @@ object MusicMeasure {
                     AppLog.w("music measure acquire failed: ${e.message}")
                     null
                 } ?: return
+                val recorder = recorder
+                if (recorder == null) { // khung tới trước khi bộ ghi sẵn sàng: bỏ
+                    image.close()
+                    return
+                }
                 try {
                     val started = System.nanoTime()
                     val plane = image.planes[0]
@@ -224,33 +246,39 @@ object MusicMeasure {
             val temp = readings.temperatureC()
             refresh += hz
             temperature += temp
-            recorder.reading(System.nanoTime(), hz, temp)
+            recorder?.reading(System.nanoTime(), hz, temp)
         }
 
         /** Làm các việc [MeasureSession] trả về. [frame] là khung vừa xử lý (còn mở), hoặc `null` khi không có khung. */
         private fun handle(actions: List<MeasureAction>, frame: RgbaFrame?) {
+            val recorder = recorder
             for (action in actions) {
+                if (recorder == null && action !is MeasureAction.Stopped) continue
                 when (action) {
                     is MeasureAction.LanesFound -> {
                         val g = LaneGeometry(action.layout, frameWidth, frameHeight)
                         geometry = g
-                        if (frame != null) recorder.lanesFound(g, frame)
-                        recorder.event(System.nanoTime(), "lanes ${action.layout.xs} y=${action.layout.y}")
+                        if (frame != null) recorder?.lanesFound(g, frame)
+                        recorder?.event(System.nanoTime(), "lanes ${action.layout.xs} y=${action.layout.y}")
                         AppLog.i("music measure lanes=${action.layout.xs} y=${action.layout.y}")
                     }
                     is MeasureAction.PhaseChanged -> {
                         if (action.phase == MeasurePhase.RECORDING) recordingStartedAt = System.nanoTime()
-                        recorder.event(System.nanoTime(), "phase ${action.phase}")
+                        recorder?.event(System.nanoTime(), "phase ${action.phase}")
                         AppState.measureStatus.value = MeasureStatus.Running(startedAtMillis, action.phase)
                     }
                     is MeasureAction.Tap -> tap(action)
-                    is MeasureAction.ProbeDone -> recorder.probeDone(lastProbeId, action.results)
+                    is MeasureAction.ProbeDone -> recorder?.probeDone(lastProbeId, action.results)
+                    MeasureAction.ProbesSkipped -> {
+                        recorder?.event(System.nanoTime(), "probes skipped: notes already falling")
+                        AppLog.i("music measure probes skipped: notes already falling")
+                    }
                     is MeasureAction.Sample -> Unit // ghi sau khi đo xong thời gian xử lý, xem onImage
                     is MeasureAction.SaveColumns -> {
                         val g = geometry
-                        if (frame != null && g != null) recorder.columns(frame, g, frameIndex, action.burst)
+                        if (frame != null && g != null) recorder?.columns(frame, g, frameIndex, action.burst)
                     }
-                    is MeasureAction.SaveFullFrame -> if (frame != null) recorder.fullFrame(frame, action.tag, png = false)
+                    is MeasureAction.SaveFullFrame -> if (frame != null) recorder?.fullFrame(frame, action.tag, png = false)
                     is MeasureAction.Stopped -> finish(action)
                 }
             }
@@ -276,7 +304,7 @@ object MusicMeasure {
                         builder.addStroke(GestureDescription.StrokeDescription(path, 0, action.holdMs))
                     }
                     service.dispatchLaneGesture(builder.build(), handler) { completed ->
-                        recorder.tapResult(action.probeId, System.nanoTime(), completed)
+                        recorder?.tapResult(action.probeId, System.nanoTime(), completed)
                         session.onTapResult(action.probeId, completed)
                     }
                 } catch (e: RuntimeException) {
@@ -284,7 +312,7 @@ object MusicMeasure {
                     false
                 }
             }
-            recorder.tap(action.probeId, action.lanes, action.holdMs, sentAt, dispatched)
+            recorder?.tap(action.probeId, action.lanes, action.holdMs, sentAt, dispatched)
             if (!dispatched) session.onTapResult(action.probeId, false)
         }
 
@@ -305,41 +333,89 @@ object MusicMeasure {
             profiles += ProfileFrame(sample.timestampNanos, List(lanes) { sample.coreLuma(it) })
         }
 
+        /**
+         * Kết thúc trên luồng đo. Màn ảo luôn được trả về AutoSkip và bộ nhận khung luôn được đóng (trong `finally`), kể
+         * cả khi tính tổng kết ném lỗi.
+         */
         private fun finish(stopped: MeasureAction.Stopped) {
             if (finished) return
             finished = true
-            handler.removeCallbacksAndMessages(null)
-            watchers.cancel()
-            reader.setOnImageAvailableListener(null, null)
-            takeReading()
-            val layout = session.layout
-            val timing: FrameTiming? = frameTiming(timestamps.copyOf(frameIndex), processing.copyOf(frameIndex))
+            var summary: MeasureSummary? = null
+            try {
+                handler.removeCallbacksAndMessages(null)
+                watchers.cancel()
+                takeReading()
+                summary = buildSummary(stopped)
+                recorder?.event(System.nanoTime(), "stop ${stopped.reason}${stopped.miss?.let { " $it" } ?: ""}")
+                AppLog.i("music measure stop reason=${stopped.reason} miss=${stopped.miss} frames=$frameIndex fps=${summary.timing?.fps}")
+            } catch (e: Exception) {
+                AppLog.e("music measure summary failed", e)
+            } finally {
+                release(summary ?: bareSummary(stopped), stopped)
+            }
+        }
+
+        private fun buildSummary(stopped: MeasureAction.Stopped): MeasureSummary {
+            val timing: FrameTiming? = runCatching {
+                frameTiming(timestamps.copyOf(frameIndex), processing.copyOf(frameIndex))
+            }.onFailure { AppLog.e("music measure frame timing failed", it) }.getOrNull()
             val blockPx = geometry?.let { it.columnHeight / LaneGeometry.PROFILE_BLOCKS } ?: 0
-            val fall = if (blockPx > 0) runCatching { estimateFallSpeed(profiles, blockPx) }.getOrNull() else null
-            val summary = MeasureSummary(
-                startedAtMillis = startedAtMillis,
-                stopReason = stopped.reason,
-                lanes = layout,
+            val fall = if (blockPx > 0) {
+                runCatching { estimateFallSpeed(profiles, blockPx) }
+                    .onFailure { AppLog.e("music measure fall speed failed", it) }.getOrNull()
+            } else {
+                null
+            }
+            return bareSummary(stopped).copy(
                 timing = timing,
                 refreshHz = pickStartMiddleEnd(refresh),
                 temperatureC = listOf(temperature.firstOrNull(), temperature.lastOrNull()),
                 fallSpeedPxPerMs = fall,
-                probes = session.probes.toList(),
-                touchPattern = null,
             )
-            recorder.event(System.nanoTime(), "stop ${stopped.reason}${stopped.miss?.let { " $it" } ?: ""}")
-            AppLog.i("music measure stop reason=${stopped.reason} miss=${stopped.miss} frames=$frameIndex fps=${timing?.fps}")
-            // Trả màn ảo về AutoSkip trên main thread, rồi mới đóng bộ nhận khung và ghi tổng kết trên luồng đo.
+        }
+
+        /** Tổng kết chỉ có những gì chắc chắn có, dùng khi tính tổng kết đầy đủ bị lỗi. */
+        private fun bareSummary(stopped: MeasureAction.Stopped) = MeasureSummary(
+            startedAtMillis = startedAtMillis,
+            stopReason = stopped.reason,
+            lanes = session.layout,
+            timing = null,
+            refreshHz = emptyList(),
+            temperatureC = emptyList(),
+            fallSpeedPxPerMs = null,
+            probes = session.probes.toList(),
+            touchPattern = null,
+        )
+
+        /**
+         * Trả màn ảo về AutoSkip trên main thread, rồi mới đóng bộ nhận khung và ghi tổng kết trên luồng đo. Lỗi ở bước
+         * nào cũng không chặn các bước sau.
+         */
+        private fun release(summary: MeasureSummary, stopped: MeasureAction.Stopped) {
+            runCatching { reader.setOnImageAvailableListener(null, null) }
             mainHandler.post {
-                if (!readerClosedOnMain()) capture.redirectFrames(null)
-                handler.post {
-                    closeReader()
-                    recorder.finish(summary, extraSummary(stopped, layout))
-                    mainHandler.post {
-                        AppState.measureStatus.value = MeasureStatus.Finished(summary)
-                        onRunFinished(this)
+                try {
+                    if (!readerClosedOnMain()) capture.redirectFrames(null)
+                } catch (e: Exception) {
+                    AppLog.e("music measure cannot give the screen back", e)
+                } finally {
+                    handler.post {
+                        try {
+                            closeReader()
+                            recorder?.finish(summary, extraSummary(stopped, summary.lanes))
+                        } catch (e: Exception) {
+                            AppLog.e("music measure finish failed", e)
+                        } finally {
+                            mainHandler.post {
+                                AppState.measureStatus.value = MeasureStatus.Finished(summary)
+                                if (stopped.reason == MeasureStopReason.NO_LANES) {
+                                    Toast.makeText(context, R.string.measure_stop_no_lanes, Toast.LENGTH_LONG).show()
+                                }
+                                onRunFinished(this)
+                            }
+                            thread.quitSafely()
+                        }
                     }
-                    thread.quitSafely()
                 }
             }
         }
@@ -350,13 +426,14 @@ object MusicMeasure {
             synchronized(frameLock) {
                 if (readerClosed) return
                 readerClosed = true
-                reader.setOnImageAvailableListener(null, null)
+                runCatching { reader.setOnImageAvailableListener(null, null) }
                 reader.close()
             }
         }
 
         private fun extraSummary(stopped: MeasureAction.Stopped, layout: LaneLayout?): Map<String, String> = mapOf(
             "stop.miss" to (stopped.miss?.name ?: ""),
+            "probes.skipped" to session.probesSkipped.toString(),
             "frame.size" to "${frameWidth}x$frameHeight",
             "lanes.spacing" to (layout?.spacing?.let { String.format(Locale.ROOT, "%.2f", it) } ?: ""),
             "profile.frames.for.speed" to profiles.size.toString(),

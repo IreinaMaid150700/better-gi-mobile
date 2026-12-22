@@ -295,8 +295,12 @@ class ScreenCaptureService : Service() {
      * Trả `null` nếu chưa có ảnh mới hoặc service đã dừng.
      */
     fun grabFrame(): Mat? = synchronized(frameLock) {
-        reader?.acquireLatestImage()?.use { FrameConverter.toBgr(it) }
+        // Màn ảo đang vẽ cho công cụ Đo: bộ nhận của AutoSkip chỉ còn khung cũ, không trả khung nào (ảnh mẫu báo lỗi).
+        if (framesRedirected) null else reader?.acquireLatestImage()?.use { FrameConverter.toBgr(it) }
     }
+
+    @Volatile
+    private var framesRedirected = false
 
     /** Cỡ khung của màn ảo ([CaptureGeometry.frameWidth] × 1080); `null` khi chưa chụp. */
     val frameSize: Pair<Int, Int>?
@@ -315,6 +319,7 @@ class ScreenCaptureService : Service() {
         val display = virtualDisplay ?: return false
         val target = surface ?: synchronized(frameLock) { reader?.surface } ?: return false
         display.surface = target
+        framesRedirected = surface != null
         return true
     }
 

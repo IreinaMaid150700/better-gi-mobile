@@ -40,8 +40,12 @@ import java.util.zip.GZIPOutputStream
  *
  * Luồng khung chỉ chép dữ liệu cần ghi rồi giao việc: một luồng ghi tuần tự cho CSV, hồ sơ cột và khung đầy đủ, hai luồng
  * nén cột thô với hàng chờ có giới hạn. Hàng chờ đầy thì bỏ khung cột đó và đếm vào `columns.dropped`, để bộ nhớ không
- * phình khi máy chậm. Cột thô đã ghi quá [COLUMN_BUDGET_BYTES] thì thôi ghi tiếp (đếm vào `columns.over_budget`), để
- * gói Xuất log dưới 150 MB. Mọi ảnh rời máy đều không có vùng UID: khung đầy đủ qua [UidMask.apply], cột thô bị tô đen phần
+ * phình khi máy chậm.
+ *
+ * Cả thư mục có chung một ngân sách để gói Xuất log dưới 150 MB: ảnh (cột thô và khung đầy đủ định kỳ) chỉ được ghi khi
+ * cả thư mục còn dưới [IMAGE_LIMIT_BYTES], phần còn lại tới [TOTAL_LIMIT_BYTES] để dành cho CSV và hồ sơ cột của cả bài.
+ * Quá [TOTAL_LIMIT_BYTES] thì thôi ghi dòng khung. Mọi thứ bị bỏ vì ngân sách được đếm trong `summary.properties`, cùng
+ * tổng dung lượng thư mục (`dir.bytes`). Mọi ảnh rời máy đều không có vùng UID: khung đầy đủ qua [UidMask.apply], cột thô bị tô đen phần
  * nào nằm trong vùng UID.
  */
 class MeasureRecorder(private val dir: File, private val frameWidth: Int, private val frameHeight: Int) {
@@ -50,7 +54,15 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
     private val columnsSaved = AtomicInteger()
     private val columnsDropped = AtomicInteger()
     private val columnsOverBudget = AtomicInteger()
-    private val columnBytes = AtomicLong()
+    private val fullOverBudget = AtomicInteger()
+    private val rowsOverBudget = AtomicInteger()
+
+    /** Dung lượng các ảnh đã ghi xong. */
+    private val imageBytes = AtomicLong()
+
+    /** Dung lượng các file ghi liên tục (CSV, hồ sơ cột), đo lại mỗi [STREAM_CHECK_ROWS] dòng khung trên luồng ghi. */
+    private val streamBytes = AtomicLong()
+    private var rowsSinceCheck = 0
 
     /** Hàng chờ đầy (hoặc đã dừng) thì bỏ khung cột đó và đếm. */
     private val encoder = ThreadPoolExecutor(
@@ -115,7 +127,7 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
             File(dir, "lanes.properties").outputStream().use { props.store(it, null) }
             File(dir, "profile.txt").writeText(profileDescription(layout.xs.size))
         }
-        fullFrame(frame, "lanes", png = true)
+        fullFrame(frame, LANES_TAG, png = true)
     }
 
     /** Một cử chỉ chạm thử vừa gửi ([dispatched] = hệ thống nhận) hoặc vừa có kết quả. */
@@ -137,6 +149,14 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
 
     /** Một dòng của `frames.csv` và một bản ghi hồ sơ cột. Gọi trên luồng khung, sau khi xử lý xong khung. */
     fun frameRow(index: Int, sample: FrameSample, receivedNanos: Long, processingNanos: Long, phase: MeasurePhase) = io {
+        if (++rowsSinceCheck >= STREAM_CHECK_ROWS) {
+            rowsSinceCheck = 0
+            streamBytes.set(STREAM_FILES.sumOf { File(dir, it).length() })
+        }
+        if (usedBytes() >= TOTAL_LIMIT_BYTES) {
+            rowsOverBudget.incrementAndGet()
+            return@io
+        }
         val line = StringBuilder(320)
         line.append(index).append(',').append(sample.timestampNanos).append(',').append(receivedNanos).append(',')
             .append(processingNanos).append(',').append(phase.name)
@@ -148,7 +168,7 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
 
     /** Chép cột thô của 6 làn trong khung này rồi giao cho luồng nén. Gọi trên luồng khung. */
     fun columns(frame: RgbaFrame, geometry: LaneGeometry, frameIndex: Int, burst: Boolean) {
-        if (columnBytes.get() >= COLUMN_BUDGET_BYTES) {
+        if (usedBytes() >= IMAGE_LIMIT_BYTES) {
             columnsOverBudget.incrementAndGet()
             return
         }
@@ -171,13 +191,20 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
         encoder.execute {
             if (writeRgba(bytes, width, height, file, png = true, maskUid = false)) {
                 columnsSaved.incrementAndGet()
-                columnBytes.addAndGet(file.length())
+                imageBytes.addAndGet(file.length())
             }
         }
     }
 
-    /** Chép cả khung rồi ghi (đã che UID) dưới tên [tag]. Gọi trên luồng khung. */
+    /**
+     * Chép cả khung rồi ghi (đã che UID) dưới tên [tag]. Gọi trên luồng khung. Khung lúc tìm làn (gọi từ [lanesFound])
+     * luôn được ghi; các khung định kỳ tuân theo ngân sách.
+     */
     fun fullFrame(frame: RgbaFrame, tag: String, png: Boolean) {
+        if (tag != LANES_TAG && usedBytes() >= IMAGE_LIMIT_BYTES) {
+            fullOverBudget.incrementAndGet()
+            return
+        }
         val bytes = ByteArray(frame.width * frame.height * 4)
         val view = frame.pixels.duplicate()
         for (y in 0 until frame.height) {
@@ -185,7 +212,12 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
             view.get(bytes, y * frame.width * 4, frame.width * 4)
         }
         val file = File(fullDir, "$tag.${if (png) "png" else "jpg"}")
-        io { if (writeRgba(bytes, frame.width, frame.height, file, png, maskUid = true)) fullFramesSaved.incrementAndGet() }
+        io {
+            if (writeRgba(bytes, frame.width, frame.height, file, png, maskUid = true)) {
+                fullFramesSaved.incrementAndGet()
+                imageBytes.addAndGet(file.length())
+            }
+        }
     }
 
     /**
@@ -199,6 +231,7 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
             listOf(frames, probes, readings, events).forEach { it.close() }
             profile.close()
             val props = summaryProperties(summary, extra)
+            props.setProperty("dir.bytes", dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }.toString())
             File(dir, "summary.properties").outputStream().use { props.store(it, null) }
         }
         writer.shutdown()
@@ -233,7 +266,11 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
         put("columns.saved", columnsSaved.get())
         put("columns.dropped", columnsDropped.get())
         put("columns.over_budget", columnsOverBudget.get())
-        put("columns.bytes", columnBytes.get())
+        put("full.over_budget", fullOverBudget.get())
+        put("frames.rows_over_budget", rowsOverBudget.get())
+        put("images.bytes", imageBytes.get())
+        put("budget.image_limit_bytes", IMAGE_LIMIT_BYTES)
+        put("budget.total_limit_bytes", TOTAL_LIMIT_BYTES)
         put("full.saved", fullFramesSaved.get())
         put("write.errors", writeErrors.get())
         extra.forEach { (k, v) -> setProperty(k, v) }
@@ -317,12 +354,20 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
 
     private fun fmt(v: Double) = String.format(Locale.ROOT, "%.3f", v)
 
+    private fun usedBytes() = imageBytes.get() + streamBytes.get()
+
     private companion object {
         const val NS_PER_MS = 1_000_000L
         const val COLUMN_THREADS = 2
         const val COLUMN_QUEUE = 48
-        /** Phần dành cho cột thô trong gói log (khung đầy đủ, hồ sơ cột và CSV cộng thêm khoảng 20–60 MB). */
-        const val COLUMN_BUDGET_BYTES = 90L * 1024 * 1024
+        /** Ảnh chỉ được ghi khi cả thư mục còn dưới mức này. */
+        const val IMAGE_LIMIT_BYTES = 100L * 1024 * 1024
+
+        /** Trần của cả thư mục; phần trên [IMAGE_LIMIT_BYTES] dành cho CSV và hồ sơ cột (10 phút cần khoảng 40 MB). */
+        const val TOTAL_LIMIT_BYTES = 140L * 1024 * 1024
+        const val STREAM_CHECK_ROWS = 120
+        val STREAM_FILES = listOf("frames.csv", "profile.bin.gz", "probes.csv", "readings.csv", "events.csv")
+        const val LANES_TAG = "lanes"
         const val PNG_LEVEL = 1
         const val JPEG_QUALITY = 90
         const val FINISH_TIMEOUT_S = 20L
