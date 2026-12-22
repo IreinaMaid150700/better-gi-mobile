@@ -2,7 +2,6 @@ package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
-import io.github.ireinamaid150700.skiptale.core.touch.MAX_LANES
 import io.github.ireinamaid150700.skiptale.core.touch.PressKind
 import org.junit.Test
 
@@ -12,7 +11,8 @@ private data class Note(val lane: Int, val at: Long, val releaseAt: Long, val ki
 }
 
 class GameScenarioTest {
-    private val changes = generateGameChanges()
+    /** Seed mặc định và hai seed khác. */
+    private val seeds = listOf(20261223L, 7L, 123L)
 
     private fun notesOf(list: List<LaneChange>): List<Note> {
         val open = HashMap<Int, LaneChange>()
@@ -30,104 +30,149 @@ class GameScenarioTest {
         return out.sortedWith(compareBy({ it.at }, { it.lane }))
     }
 
-    private val notes = notesOf(changes)
-    private val shorts = notes.filter { it.kind == PressKind.SHORT }
-    private val holds = notes.filter { it.kind == PressKind.HOLD }
+    private fun densestWindow(list: List<LaneChange>) = list.maxOf { s -> list.count { it.atMs >= s.atMs && it.atMs < s.atMs + 1000 } }
 
     @Test fun `same seed gives the same changes and another seed differs`() {
-        assertThat(generateGameChanges(7)).isEqualTo(generateGameChanges(7))
+        for (seed in seeds) assertThat(generateGameChanges(seed)).isEqualTo(generateGameChanges(seed))
         assertThat(generateGameChanges(7)).isNotEqualTo(generateGameChanges(8))
-        assertThat(generateGameChanges()).isEqualTo(generateGameChanges(GAME_DEFAULT_SEED))
+        assertThat(generateGameChanges()).isEqualTo(generateGameChanges(20261223L))
+    }
+
+    @Test fun `default seed is 20261223`() {
+        assertThat(GAME_DEFAULT_SEED).isEqualTo(20261223L)
     }
 
     @Test fun `changes are sorted by time, release before press, then lane`() {
-        assertThat(changes).isEqualTo(changes.sortedWith(compareBy({ it.atMs }, { it.down }, { it.lane })))
-        assertThat(changes.all { it.lane in 0 until MAX_LANES }).isTrue()
-    }
-
-    @Test fun `run fits the duration, starts near 500 ms and releases every lane before the margin`() {
-        assertThat(changes.first().atMs).isEqualTo(500L)
-        assertThat(changes.filter { !it.down }.maxOf { it.atMs }).isLessThan(GAME_DURATION_MS - 500)
-        assertThat(changes.filter { !it.down }.maxOf { it.atMs }).isGreaterThan(GAME_DURATION_MS - 20_000)
-    }
-
-    @Test fun `short notes hold exactly 50 ms and are tagged short, holds last 1 to 5 s and are tagged hold`() {
-        assertThat(shorts).isNotEmpty()
-        assertThat(holds).isNotEmpty()
-        assertThat(shorts.map { it.holdMs }.toSet()).containsExactly(GAME_SHORT_HOLD_MS)
-        assertThat(holds.all { it.holdMs in 1_000L..5_000L }).isTrue()
-        assertThat(changes.filter { !it.down }.all { it.kind == PressKind.HOLD }).isTrue()
-    }
-
-    @Test fun `a lane is retriggered at least 40 ms after its release`() {
-        val byLane = notes.groupBy { it.lane }
-        for ((_, list) in byLane) {
-            list.zipWithNext { a, b -> assertThat(b.at - a.releaseAt).isAtLeast(40L) }
+        for (seed in seeds) {
+            val changes = generateGameChanges(seed)
+            assertThat(changes).isEqualTo(changes.sortedWith(compareBy({ it.atMs }, { it.down }, { it.lane })))
+            assertThat(changes.all { it.lane in 0..5 }).isTrue()
         }
     }
 
-    @Test fun `no one second window has more than 32 changes, density is 4 to 7 presses per second`() {
-        assertThat(densestWindow(changes)).isAtMost(MAX_CHANGES_PER_SECOND)
-        val perSecond = notes.size / (GAME_DURATION_MS / 1000.0)
-        assertThat(perSecond).isAtLeast(4.0)
-        assertThat(perSecond).isAtMost(7.0)
+    @Test fun `run starts at 500 ms and releases every lane before 299500 ms`() {
+        for (seed in seeds) {
+            val changes = generateGameChanges(seed)
+            assertThat(changes.first().atMs).isEqualTo(500L)
+            val lastRelease = changes.filter { !it.down }.maxOf { it.atMs }
+            assertThat(lastRelease).isLessThan(299_500L)
+            assertThat(lastRelease).isGreaterThan(280_000L)
+        }
     }
 
-    @Test fun `every press is matched with one later release, for other seeds too`() {
-        for (seed in listOf(1L, 2L)) {
-            val c = generateGameChanges(seed)
-            assertThat(notesOf(c)).hasSize(c.count { it.down })
-            assertThat(densestWindow(c)).isAtMost(MAX_CHANGES_PER_SECOND)
-            assertThat(c.filter { !it.down }.maxOf { it.atMs }).isLessThan(GAME_DURATION_MS - 500)
-            assertThat(notesOf(c).filter { it.kind == PressKind.SHORT }.all { it.holdMs == GAME_SHORT_HOLD_MS }).isTrue()
-            assertThat(generateGameChanges(seed)).isEqualTo(c)
+    @Test fun `short notes hold exactly 50 ms and are tagged short, holds last 1 to 5 s and are tagged hold`() {
+        for (seed in seeds) {
+            val notes = notesOf(generateGameChanges(seed))
+            val shorts = notes.filter { it.kind == PressKind.SHORT }
+            val holds = notes.filter { it.kind == PressKind.HOLD }
+            assertThat(shorts).isNotEmpty()
+            assertThat(holds).isNotEmpty()
+            assertThat(shorts.map { it.holdMs }.toSet()).containsExactly(50L)
+            assertThat(holds.all { it.holdMs in 1_000L..5_000L }).isTrue()
+            assertThat(generateGameChanges(seed).filter { !it.down }.all { it.kind == PressKind.HOLD }).isTrue()
+        }
+    }
+
+    @Test fun `a lane is retriggered at least 40 ms after its release`() {
+        for (seed in seeds) {
+            for ((_, list) in notesOf(generateGameChanges(seed)).groupBy { it.lane }) {
+                list.zipWithNext { a, b -> assertThat(b.at - a.releaseAt).isAtLeast(40L) }
+            }
+        }
+    }
+
+    @Test fun `no one second window has more than 32 changes`() {
+        for (seed in seeds) assertThat(densestWindow(generateGameChanges(seed))).isAtMost(32)
+    }
+
+    @Test fun `density is 4 to 7 presses per second`() {
+        for (seed in seeds) {
+            val perSecond = notesOf(generateGameChanges(seed)).size / 300.0
+            assertThat(perSecond).isAtLeast(4.0)
+            assertThat(perSecond).isAtMost(7.0)
         }
     }
 
     // ---- Số lần mỗi kiểu, tính lại từ kết quả
 
-    private fun densestWindow(list: List<LaneChange>) = list.maxOf { s -> list.count { it.atMs >= s.atMs && it.atMs < s.atMs + 1000 } }
-
-    private val shortGroups get() = shorts.groupBy { it.at }.values
+    private fun shortGroups(notes: List<Note>) = notes.filter { it.kind == PressKind.SHORT }.groupBy { it.at }.values
 
     /** Lần nhấn khác bắt đầu trong lúc [hold] đang giữ (sau lần nhấn của nó, trước lần nhả). */
-    private fun pressesDuring(hold: Note, from: Long = hold.at, to: Long = hold.releaseAt) =
-        notes.filter { it !== hold && it.at > from && it.at < to }
+    private fun pressesDuring(notes: List<Note>, hold: Note) = notes.filter { it !== hold && it.at > hold.at && it.at < hold.releaseAt }
 
     @Test fun `two lane chords happen at least 100 times`() {
-        assertThat(shortGroups.count { it.size == 2 }).isAtLeast(100)
+        for (seed in seeds) assertThat(shortGroups(notesOf(generateGameChanges(seed))).count { it.size == 2 }).isAtLeast(100)
     }
 
     @Test fun `three lane chords happen 8 to 25 times`() {
-        assertThat(shortGroups.count { it.size == 3 }).isIn(8..25)
+        for (seed in seeds) assertThat(shortGroups(notesOf(generateGameChanges(seed))).count { it.size == 3 }).isIn(8..25)
     }
 
     @Test fun `at least 15 holds have 6 other presses while held`() {
-        assertThat(holds.count { pressesDuring(it).size >= 6 }).isAtLeast(15)
+        for (seed in seeds) {
+            val notes = notesOf(generateGameChanges(seed))
+            assertThat(notes.filter { it.kind == PressKind.HOLD }.count { pressesDuring(notes, it).size >= 6 }).isAtLeast(15)
+        }
     }
+
+    /** Các cặp nốt giữ chồng nhau: (nốt vào trước, nốt vào sau). */
+    private fun overlappingHolds(notes: List<Note>): List<Pair<Note, Note>> {
+        val holds = notes.filter { it.kind == PressKind.HOLD }
+        return holds.flatMap { a -> holds.filter { b -> a.at < b.at && b.at < a.releaseAt }.map { a to it } }
+    }
+
+    private fun overlapMs(p: Pair<Note, Note>) = minOf(p.first.releaseAt, p.second.releaseAt) - p.second.at
 
     @Test fun `at least 5 times two holds overlap with 10 new presses during the overlap`() {
-        var count = 0
-        for (a in holds) for (b in holds) {
-            if (a.at >= b.at || b.at >= a.releaseAt) continue
-            val to = minOf(a.releaseAt, b.releaseAt)
-            if (notes.count { it !== a && it !== b && it.at > b.at && it.at < to } >= 10) count++
+        for (seed in seeds) {
+            val notes = notesOf(generateGameChanges(seed))
+            val count = overlappingHolds(notes).count { (a, b) ->
+                notes.count { it !== a && it !== b && it.at > b.at && it.at < b.at + overlapMs(a to b) } >= 10
+            }
+            assertThat(count).isAtLeast(5)
         }
-        assertThat(count).isAtLeast(5)
     }
 
-    /** Nốt giữ có đúng hai lần nhấn khác trong lúc giữ, đều là nốt ngắn cách nhau [gap] ms. */
-    private fun fingerTriples(gap: LongRange) = holds.count { h ->
-        val during = pressesDuring(h)
-        during.size == 2 && during.all { it.kind == PressKind.SHORT && it.releaseAt < h.releaseAt } &&
-            during[1].at - during[0].at in gap
+    @Test fun `two overlapping holds are held together for at least 60 percent of the longer one`() {
+        for (seed in seeds) {
+            val pairs = overlappingHolds(notesOf(generateGameChanges(seed)))
+            assertThat(pairs.size).isAtLeast(8)
+            for (p in pairs) {
+                assertThat(overlapMs(p).toDouble() / maxOf(p.first.holdMs, p.second.holdMs)).isAtLeast(0.6)
+                assertThat(p.first.holdMs).isIn(2_000L..4_000L)
+                assertThat(p.second.holdMs).isIn(2_000L..4_000L)
+            }
+        }
     }
 
-    @Test fun `at least 8 holds with two short notes under 40 ms apart`() {
-        assertThat(fingerTriples(1L..39L)).isAtLeast(8)
+    /**
+     * Khoảng cách (ms) giữa hai nốt ngắn của mỗi cụm ba ngón: đúng một nốt giữ (không nốt giữ nào khác chồng lên nó), đúng
+     * hai lần nhấn khác trong 350 ms đầu của nó, đều là nốt ngắn ở hai làn khác nhau và khác làn giữ, nốt ngắn thứ hai tới khi
+     * nốt ngắn đầu còn giữ.
+     */
+    private fun quickShortGaps(notes: List<Note>): List<Long> = notes.filter { it.kind == PressKind.HOLD }.mapNotNull { h ->
+        val inWindow = notes.filter { it !== h && it.at > h.at && it.at < h.at + 350 }
+        val others = notes.filter { it !== h && it.kind == PressKind.HOLD && it.at < h.releaseAt && it.releaseAt > h.at }
+        if (inWindow.size != 2 || others.isNotEmpty()) return@mapNotNull null
+        val (first, second) = inWindow
+        val ok = inWindow.all { it.kind == PressKind.SHORT && it.lane != h.lane } && first.lane != second.lane &&
+            second.at < first.releaseAt
+        (second.at - first.at).takeIf { ok }
     }
 
-    @Test fun `at least 8 holds with two short notes 60 to 120 ms apart`() {
-        assertThat(fingerTriples(60L..120L)).isAtLeast(8)
+    @Test fun `at least 8 hold clusters with two short notes 1 to 29 ms apart`() {
+        for (seed in seeds) assertThat(quickShortGaps(notesOf(generateGameChanges(seed))).count { it in 1L..29L }).isAtLeast(8)
+    }
+
+    @Test fun `at least 8 hold clusters with two short notes 30 to 49 ms apart`() {
+        for (seed in seeds) assertThat(quickShortGaps(notesOf(generateGameChanges(seed))).count { it in 30L..49L }).isAtLeast(8)
+    }
+
+    @Test fun `every hold cluster pair arrives while the first hold is under 350 ms old and the fast kind under 30 ms`() {
+        for (seed in seeds) {
+            val gaps = quickShortGaps(notesOf(generateGameChanges(seed)))
+            assertThat(gaps.filter { it < 30 }.all { it in 20L..29L }).isTrue()
+            assertThat(gaps.filter { it >= 30 }.all { it in 32L..45L }).isTrue()
+        }
     }
 }

@@ -1,0 +1,220 @@
+package io.github.ireinamaid150700.skiptale.core.touchtest
+
+import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
+import io.github.ireinamaid150700.skiptale.core.touch.MAX_LANES
+import io.github.ireinamaid150700.skiptale.core.touch.PressKind
+import kotlin.random.Random
+
+/** Độ dài Bài 3, ms. Mọi làn đã nhả trước mốc này. */
+const val GAME_DURATION_MS = 300_000L
+
+/** Thời gian giữ nốt ngắn của Bài 3, ms (mặc định của luật né, issue #13). */
+const val GAME_SHORT_HOLD_MS = 50L
+
+/** Seed mặc định của Bài 3. */
+const val GAME_DEFAULT_SEED = 20261223L
+
+private const val GAME_START_MS = 500L
+private const val GAME_END_MARGIN_MS = 500L
+
+/** Khoảng nhả rồi nhấn lại cùng làn tối thiểu của Bài 3, ms (như `RETRIGGER_GAP_MS` của bài 2). */
+private const val GAME_RETRIGGER_GAP_MS = 40L
+
+/** Số lần đổi ước tính của Bài 3, chỉ để cấp sẵn bộ nhớ. */
+private const val GAME_EXPECTED_CHANGES = 2_800
+
+/** Độ dài lớn nhất của một đoạn, ms (đoạn dài nhất là nốt giữ 5 s, hoặc hai nốt giữ 4 s). */
+private const val GAME_MAX_SEGMENT_MS = 8_000L
+
+private val GAME_HOLD_MS = 1_000L..5_000L
+private val GAME_SEGMENT_GAP_MS = 60L..160L
+
+// Nốt thưa.
+private val SPARSE_LENGTH_MS = 5_000L..6_999L
+private val SPARSE_GAP_MS = 150L..399L
+private const val SPARSE_CHORD_CHANCE = 0.2
+
+// Giữ cùng chạm.
+private const val HOLD_TOUCH_FIRST_MS = 100L
+private const val HOLD_TOUCH_LAST_MARGIN_MS = 100L
+private val HOLD_TOUCH_GAP_MS = 120L..250L
+private const val HOLD_TOUCH_CHORD_CHANCE = 0.15
+
+// Hợp âm 3 làn: khoảng cách giữa hai lần.
+private val TRIPLE_EVERY_MS = 15_000L..24_999L
+private const val TRIPLE_AFTER_MS = 300L
+
+// Hai nốt giữ chồng nhau.
+private const val DOUBLE_LONG_SHARE = 0.8
+private val DOUBLE_LONG_HOLD_MS = 3_000L..4_000L
+private val DOUBLE_SHORT_HOLD_MS = 2_000L..2_999L
+private val DOUBLE_HOLD_DIFF_MS = -400L..400L
+private val DOUBLE_HOLD_LIMITS_MS = 2_000L..4_000L
+private val DOUBLE_OFFSET_MS = 100L..299L
+private val DOUBLE_OTHERS_GAP_MS = 150L..250L
+private const val DOUBLE_MARGIN_MS = 100L
+
+// Ba ngón sát nhau.
+private const val QUICK_SHORTS_REPEATS = 2
+private val QUICK_SHORTS_HOLD_MS = 1_000L..1_399L
+
+/** Nốt ngắn đầu tới sau lần nhấn nốt giữ; cộng khoảng cách tối đa dưới 350 ms, nên luật 300 ms luôn kích hoạt. */
+private val QUICK_SHORTS_FIRST_MS = 50L..250L
+
+/** Hai nốt ngắn cách nhau dưới 30 ms: nốt đầu chưa giữ đủ 30 ms khi nốt sau tới. */
+private val QUICK_SHORTS_FAST_GAP_MS = 20L..29L
+
+/** Hai nốt ngắn cách nhau 32–45 ms: nốt đầu đã giữ đủ 30 ms nhưng chưa nhả (giữ 50 ms), nên phải nhả sớm. */
+private val QUICK_SHORTS_SLOW_GAP_MS = 32L..45L
+private val QUICK_SHORTS_BETWEEN_MS = 150L..299L
+
+private enum class GameSegment { SPARSE, HOLD_TOUCH, QUICK_SHORTS_FAST, DOUBLE_HOLD, QUICK_SHORTS_SLOW }
+
+/** Thứ tự xoay vòng các đoạn của Bài 3. */
+private val GAME_CYCLE = listOf(
+    GameSegment.SPARSE, GameSegment.HOLD_TOUCH, GameSegment.QUICK_SHORTS_FAST, GameSegment.HOLD_TOUCH,
+    GameSegment.DOUBLE_HOLD, GameSegment.HOLD_TOUCH, GameSegment.QUICK_SHORTS_SLOW, GameSegment.HOLD_TOUCH,
+)
+
+/**
+ * Bài 3 "kiểu game" (issue 13): các lần đổi trên [MAX_LANES] làn, sắp theo (`atMs`, `down`, `lane`) như bài 2. Dùng để
+ * thử các luật chạm mới trên máy thật, nên xoay vòng các đoạn sau, mỗi đoạn vài giây, lặp lại trong [GAME_DURATION_MS]:
+ *
+ * 1. **Nốt thưa:** nốt ngắn đơn cách nhau 150–400 ms, làn ngẫu nhiên; khoảng 20% là hợp âm 2 làn.
+ * 2. **Giữ cùng chạm** (bốn lần mỗi vòng): một nốt giữ dài 1–5 s; trong lúc giữ, các làn khác (không gồm làn đang giữ) có
+ *    nốt ngắn liên tục cách nhau 120–250 ms, thỉnh thoảng hợp âm 2 làn.
+ * 3. **Hợp âm 3 làn:** nốt ngắn, cứ 15–25 s một lần, chen vào giữa hai đoạn (không thế chỗ đoạn nào của vòng xoay).
+ * 4. **Hai nốt giữ chồng nhau:** hai nốt giữ dài 2–4 s ở hai làn, nốt sau vào trễ 100–300 ms, độ dài hai nốt chênh nhau
+ *    không quá 400 ms nên cùng giữ ít nhất 60% độ dài nốt dài hơn; các làn còn lại có nốt ngắn cách nhau 150–250 ms.
+ *    Phần lớn đoạn có hai nốt giữ 3–4 s, nên có từ 10 lần nhấn mới lúc cả hai cùng giữ.
+ * 5. **Ba ngón sát nhau** (mỗi đoạn lặp hai lần): một nốt giữ 1–1,4 s; 50–250 ms sau đó có hai nốt ngắn ở hai làn khác
+ *    nhau và khác làn giữ, cách nhau 20–29 ms (nốt đầu chưa giữ đủ 30 ms khi nốt sau tới) ở một đoạn, 32–45 ms (nốt
+ *    đầu đã giữ đủ 30 ms nhưng chưa nhả) ở đoạn kế. Nốt ngắn thứ hai luôn tới khi nốt giữ chưa quá 350 ms tuổi.
+ *
+ * Nốt ngắn giữ đúng [GAME_SHORT_HOLD_MS] và mang [PressKind.SHORT]; nốt giữ mang [PressKind.HOLD], dài
+ * 1 000–5 000 ms. Cùng một làn nhả rồi nhấn lại cách nhau ít nhất 40 ms. Các đoạn không chồng nhau: đoạn sau bắt đầu
+ * khi mọi làn đã nhả. Lần nhấn đầu ở 500 ms, mọi làn nhả trước `GAME_DURATION_MS - 500`. Cùng [seed] ra cùng kết quả.
+ */
+fun generateGameChanges(seed: Long = GAME_DEFAULT_SEED): List<LaneChange> = GameBuilder(Random(seed)).build()
+
+private class GameBuilder(private val rnd: Random) {
+    private val changes = ArrayList<LaneChange>(GAME_EXPECTED_CHANGES)
+
+    /** Lúc mỗi làn được nhấn lại (sau lần nhả gần nhất cộng [GAME_RETRIGGER_GAP_MS]). */
+    private val freeAt = LongArray(MAX_LANES)
+
+    /**
+     * Lần nhấn muộn nhất của một nốt ngắn: nhả sau [GAME_SHORT_HOLD_MS] vẫn trước `GAME_DURATION_MS - 500`, trừ thêm
+     * [GAME_RETRIGGER_GAP_MS] cho dư.
+     */
+    private val limit = GAME_DURATION_MS - GAME_END_MARGIN_MS - GAME_SHORT_HOLD_MS - GAME_RETRIGGER_GAP_MS
+
+    private fun LongRange.pick(): Long = rnd.nextLong(first, last + 1)
+
+    private fun press(lane: Int, at: Long, holdMs: Long, kind: PressKind) {
+        changes += LaneChange(at, lane, true, kind)
+        changes += LaneChange(at + holdMs, lane, false)
+        freeAt[lane] = at + holdMs + GAME_RETRIGGER_GAP_MS
+    }
+
+    private fun short(lane: Int, at: Long) = press(lane, at, GAME_SHORT_HOLD_MS, PressKind.SHORT)
+
+    private fun hold(lane: Int, at: Long, holdMs: Long) = press(lane, at, holdMs, PressKind.HOLD)
+
+    private fun freeLanes(at: Long) = (0 until MAX_LANES).filter { freeAt[it] <= at }
+
+    /** [want] nốt ngắn cùng lúc [at] ở các làn rảnh ngẫu nhiên (ít hơn nếu không đủ làn rảnh). */
+    private fun chord(at: Long, want: Int) {
+        for (lane in freeLanes(at).shuffled(rnd).take(want)) short(lane, at)
+    }
+
+    fun build(): List<LaneChange> {
+        var t = GAME_START_MS
+        var nextTriple = GAME_START_MS + TRIPLE_EVERY_MS.pick()
+        var index = 0
+        while (true) {
+            val room = limit - t
+            // Còn ít chỗ thì chỉ chạy nốt thưa tới hết giờ.
+            if (room < GAME_MAX_SEGMENT_MS) {
+                sparse(t, room)
+                break
+            }
+            if (t >= nextTriple) {
+                chord(t, 3)
+                t = freeAt.max() + TRIPLE_AFTER_MS
+                nextTriple = t + TRIPLE_EVERY_MS.pick()
+                continue
+            }
+            val end = when (GAME_CYCLE[index++ % GAME_CYCLE.size]) {
+                GameSegment.SPARSE -> sparse(t, room)
+                GameSegment.HOLD_TOUCH -> holdTouch(t)
+                GameSegment.DOUBLE_HOLD -> doubleHold(t)
+                GameSegment.QUICK_SHORTS_FAST -> holdWithTwoQuickShorts(t, QUICK_SHORTS_FAST_GAP_MS)
+                GameSegment.QUICK_SHORTS_SLOW -> holdWithTwoQuickShorts(t, QUICK_SHORTS_SLOW_GAP_MS)
+            }
+            t = maxOf(end, freeAt.max()) + GAME_SEGMENT_GAP_MS.pick()
+        }
+        return changes.sortedWith(compareBy<LaneChange>({ it.atMs }, { it.down }, { it.lane }))
+    }
+
+    /** Nốt thưa từ [start], không quá [room]; trả về lúc kết thúc. */
+    private fun sparse(start: Long, room: Long): Long {
+        val length = minOf(SPARSE_LENGTH_MS.pick(), room)
+        var t = start
+        while (t < start + length) {
+            chord(t, if (rnd.nextDouble() < SPARSE_CHORD_CHANCE) 2 else 1)
+            t += SPARSE_GAP_MS.pick()
+        }
+        return t
+    }
+
+    /** Một nốt giữ, các làn khác có nốt ngắn liên tục trong lúc giữ. */
+    private fun holdTouch(start: Long): Long {
+        val lane = freeLanes(start).random(rnd)
+        val holdMs = GAME_HOLD_MS.pick()
+        hold(lane, start, holdMs)
+        var t = start + HOLD_TOUCH_FIRST_MS
+        while (t + HOLD_TOUCH_LAST_MARGIN_MS <= start + holdMs) {
+            chord(t, if (rnd.nextDouble() < HOLD_TOUCH_CHORD_CHANCE) 2 else 1)
+            t += HOLD_TOUCH_GAP_MS.pick()
+        }
+        return start + holdMs
+    }
+
+    /** Hai nốt giữ chồng nhau; các làn còn lại có nốt ngắn trong lúc cả hai cùng giữ. */
+    private fun doubleHold(start: Long): Long {
+        val lanes = freeLanes(start).shuffled(rnd)
+        val offset = DOUBLE_OFFSET_MS.pick()
+        val first = if (rnd.nextDouble() < DOUBLE_LONG_SHARE) DOUBLE_LONG_HOLD_MS.pick() else DOUBLE_SHORT_HOLD_MS.pick()
+        val second = (first + DOUBLE_HOLD_DIFF_MS.pick()).coerceIn(DOUBLE_HOLD_LIMITS_MS)
+        val firstEnd = start + first
+        val secondEnd = start + offset + second
+        hold(lanes[0], start, first)
+        hold(lanes[1], start + offset, second)
+        val bothEnd = minOf(firstEnd, secondEnd)
+        var t = start + offset + DOUBLE_MARGIN_MS
+        while (t + DOUBLE_MARGIN_MS <= bothEnd) {
+            short(freeLanes(t).random(rnd), t)
+            t += DOUBLE_OTHERS_GAP_MS.pick()
+        }
+        return maxOf(firstEnd, secondEnd)
+    }
+
+    /**
+     * Một nốt giữ, rồi hai nốt ngắn ở hai làn khác nhau và khác làn giữ: nốt đầu tới sau nốt giữ [QUICK_SHORTS_FIRST_MS],
+     * nốt sau tới sau nốt đầu [gap] (luôn khi nốt đầu còn giữ). Lặp [QUICK_SHORTS_REPEATS] lần; trả về lúc kết thúc.
+     */
+    private fun holdWithTwoQuickShorts(start: Long, gap: LongRange): Long {
+        var t = start
+        repeat(QUICK_SHORTS_REPEATS) {
+            val lanes = freeLanes(t).shuffled(rnd)
+            val holdMs = QUICK_SHORTS_HOLD_MS.pick()
+            hold(lanes[0], t, holdMs)
+            val first = t + QUICK_SHORTS_FIRST_MS.pick()
+            short(lanes[1], first)
+            short(lanes[2], first + gap.pick())
+            t = maxOf(t + holdMs, freeAt.max()) + QUICK_SHORTS_BETWEEN_MS.pick()
+        }
+        return t
+    }
+}
