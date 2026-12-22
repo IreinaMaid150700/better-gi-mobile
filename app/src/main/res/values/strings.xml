@@ -79,6 +79,14 @@
     <string name="delay_zero">Không chờ</string>
     <string name="delay_seconds">%1$s giây</string>
     <string name="quick_skip_label">Tua nhanh hội thoại</string>
+    <string name="auto_pickup_label">Tự nhặt đồ</string>
+    <string name="pickup_filter_label">Lọc đồ khi tự nhặt</string>
+    <string name="pickup_mode_blacklist">Loại trừ (bỏ qua mục đã chọn)</string>
+    <string name="pickup_mode_whitelist">Chỉ nhặt theo danh sách</string>
+    <string name="pickup_blacklist_note">Đã loại trừ sẵn: icon bánh răng, nói chuyện NPC, Nấu nướng, Đài Ghép, Điểm Dịch Chuyển, Tượng Thất Thiên, Khiêu chiến, Đặt lại, Đọc, Ngồi…</string>
+    <string name="pickup_blacklist_hint">Thêm từ khóa bỏ qua (mỗi dòng một mục)</string>
+    <string name="pickup_whitelist_note">Chỉ nhặt/mở những mục có tên chứa từ khóa bên dưới (bỏ trống sẽ không nhặt gì).</string>
+    <string name="pickup_whitelist_hint">Ví dụ: Bạc Hà, Hoa Ngọt, Rương, Điều tra (mỗi dòng một mục)</string>
     <string name="about_title">Giới thiệu</string>
     <string name="about_version">Phiên bản %1$s</string>
     <string name="about_credit">Dựa trên BetterGI (better-genshin-impact), mã nguồn mở GPL-3.0.</string>
