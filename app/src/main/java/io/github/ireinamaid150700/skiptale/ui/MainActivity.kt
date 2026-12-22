@@ -252,6 +252,7 @@ class MainActivity : ComponentActivity() {
         val autoSkipEnabled by AppState.autoSkipEnabled.collectAsState()
         val settingsRepository = SettingsRepository.get(this@MainActivity)
         val settings by settingsRepository.settings.collectAsState()
+        val hideUid by settingsRepository.hideUid.collectAsState()
         Scaffold(
             bottomBar = { SectionBar(selected = section, onSelect = { section = it }) },
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -271,6 +272,8 @@ class MainActivity : ComponentActivity() {
                         )
                         MainSection.SETTINGS -> SettingsSection(
                             settings = settings,
+                            hideUid = hideUid,
+                            accessibility = accessibility,
                             onOptionStrategyChange = settingsRepository::setOptionStrategy,
                             onDelayChange = settingsRepository::setDelayBeforeChooseMs,
                             onQuickSkipChange = settingsRepository::setQuickSkip,
@@ -278,6 +281,8 @@ class MainActivity : ComponentActivity() {
                             onPickupFilterModeChange = settingsRepository::setPickupFilterMode,
                             onPickupBlacklistChange = settingsRepository::setPickupBlacklist,
                             onPickupWhitelistChange = settingsRepository::setPickupWhitelist,
+                            onHideUidChange = settingsRepository::setHideUid,
+                            onOpenSetup = { section = MainSection.SETUP },
                         )
                         MainSection.DIAGNOSTICS -> DiagnosticsSection(
                             sharing = captureState == CaptureState.RUNNING,

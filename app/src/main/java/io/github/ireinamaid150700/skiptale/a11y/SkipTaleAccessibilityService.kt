@@ -10,15 +10,19 @@ import android.view.accessibility.AccessibilityEvent
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.overlay.OverlayController
+import io.github.ireinamaid150700.skiptale.overlay.UidCoverController
+import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 
 /**
- * Chạm thay người dùng bằng `dispatchGesture` và theo dõi gói của cửa sổ đang active.
+ * Chạm thay người dùng bằng `dispatchGesture`, theo dõi gói của cửa sổ đang active, và giữ nút nổi cùng mảng che UID.
  * Không đọc nội dung màn hình của ứng dụng khác, chỉ đọc tên gói.
+ * Khi công tắc "Che UID" bật, dịch vụ nhận thêm sự kiện danh sách cửa sổ (xem [WindowTracking]); tắt thì cấu hình như cũ.
  */
 class SkipTaleAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var overlay: OverlayController? = null
+    private var cover: UidCoverController? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -26,26 +30,49 @@ class SkipTaleAccessibilityService : AccessibilityService() {
         AppState.accessibilityConnected.value = true
         AppLog.i("a11y connected")
         refreshForeground()
-        overlay = OverlayController(this).also { it.show() }
+        val bubble = OverlayController(this).also { it.show() }
+        overlay = bubble
+        val tracking = WindowTracking(read = { serviceInfo }, write = { serviceInfo = it })
+        cover = UidCoverController(
+            context = this,
+            enabled = SettingsRepository.get(this).hideUid,
+            environment = ServiceCoverEnvironment(this, ::activePackage),
+            windowTracking = tracking::set,
+            bubble = bubble,
+        ).also { it.start() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         // Không dùng event.packageName: nút nổi của chính app và thông báo heads-up cũng sinh sự kiện.
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) refreshForeground()
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                refreshForeground()
+                cover?.onWindowsChanged()
+            }
+            // Chỉ đến khi công tắc "Che UID" bật.
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> cover?.onWindowsChanged()
+        }
     }
 
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
-        overlay?.hide()
-        overlay = null
+        removeWindows()
         markDisconnected()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        removeWindows()
         markDisconnected()
         super.onDestroy()
+    }
+
+    private fun removeWindows() {
+        cover?.stop()
+        cover = null
+        overlay?.hide()
+        overlay = null
     }
 
     private fun markDisconnected() {

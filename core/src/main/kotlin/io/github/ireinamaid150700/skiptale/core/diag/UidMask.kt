@@ -13,6 +13,9 @@ object UidMask {
     private const val WIDTH_PERCENT = 16
     private const val HEIGHT_PERCENT = 6
 
+    /** Màu RGB của mảng che UID trên màn hình: `#50586B`, đặc 100%. Ảnh mẫu và log vẫn tô đen. */
+    const val SCREEN_COVER_RGB = 0x50586B
+
     /** Vùng UID trên khung [frameWidth] × [frameHeight], tính bằng số nguyên. */
     fun region(frameWidth: Int, frameHeight: Int): Box {
         val w = frameWidth * WIDTH_PERCENT / 100

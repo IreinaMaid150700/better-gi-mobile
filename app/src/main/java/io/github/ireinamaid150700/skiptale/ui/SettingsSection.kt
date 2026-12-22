@@ -4,31 +4,44 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
 import io.github.ireinamaid150700.skiptale.core.engine.PickupBlacklist
 import io.github.ireinamaid150700.skiptale.core.engine.PickupFilterMode
+import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.delaySecondsText
+import io.github.ireinamaid150700.skiptale.ui.components.AppButton
+import io.github.ireinamaid150700.skiptale.ui.components.ButtonKind
+import io.github.ireinamaid150700.skiptale.ui.components.InlineMessage
 import io.github.ireinamaid150700.skiptale.ui.components.RadioRow
 import io.github.ireinamaid150700.skiptale.ui.components.ScreenColumn
 import io.github.ireinamaid150700.skiptale.ui.components.SectionCard
 import io.github.ireinamaid150700.skiptale.ui.components.SwitchRow
+import io.github.ireinamaid150700.skiptale.ui.theme.LocalSkipTaleColors
+import io.github.ireinamaid150700.skiptale.ui.theme.Spacing
 import kotlin.math.roundToLong
 
 /** Bước của thanh độ trễ (ms). */
@@ -71,10 +84,16 @@ private val whitelistPresets = listOf(
     "EXP",
 )
 
-/** Cài đặt AutoSkip: cách chọn lựa chọn, độ trễ trước khi chọn, tua nhanh hội thoại và tự nhặt đồ. Đổi là có hiệu lực ngay. */
+/**
+ * Cài đặt: AutoSkip (cách chọn lựa chọn, độ trễ trước khi chọn, tua nhanh hội thoại, tự nhặt đồ) và thẻ Che UID
+ * ở cuối trang. Đổi là có hiệu lực ngay. Công tắc Che UID không bao giờ bị làm mờ; thiếu Trợ năng thì
+ * chỉ hiện cảnh báo kèm lối tới Thiết lập.
+ */
 @Composable
 fun SettingsSection(
     settings: AutoSkipSettings,
+    hideUid: Boolean,
+    accessibility: AccessibilityState,
     onOptionStrategyChange: (OptionStrategy) -> Unit,
     onDelayChange: (Long) -> Unit,
     onQuickSkipChange: (Boolean) -> Unit,
@@ -82,6 +101,8 @@ fun SettingsSection(
     onPickupFilterModeChange: (PickupFilterMode) -> Unit = {},
     onPickupBlacklistChange: (String) -> Unit = {},
     onPickupWhitelistChange: (String) -> Unit = {},
+    onHideUidChange: (Boolean) -> Unit,
+    onOpenSetup: () -> Unit,
 ) {
     ScreenColumn(stringResource(R.string.settings_title)) {
         SectionCard(stringResource(R.string.option_strategy_label)) {
@@ -140,7 +161,46 @@ fun SettingsSection(
                 )
             }
         }
+        HideUidCard(hideUid, accessibility, onHideUidChange, onOpenSetup)
     }
+}
+
+@Composable
+private fun HideUidCard(
+    hideUid: Boolean,
+    accessibility: AccessibilityState,
+    onHideUidChange: (Boolean) -> Unit,
+    onOpenSetup: () -> Unit,
+) {
+    val warning = when (accessibility) {
+        AccessibilityState.OFF -> R.string.hide_uid_warning_off
+        AccessibilityState.NOT_RESPONDING -> R.string.hide_uid_warning_not_responding
+        AccessibilityState.CONNECTING, AccessibilityState.CONNECTED -> null
+    }
+    SectionCard(stringResource(R.string.hide_uid_title)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(value = hideUid, role = Role.Switch, onValueChange = onHideUidChange)
+                .heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.hide_uid_label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Switch(checked = hideUid, onCheckedChange = null)
+        }
+        NoteText(stringResource(R.string.hide_uid_description))
+        NoteText(stringResource(R.string.hide_uid_limits))
+        if (hideUid && warning != null) {
+            InlineMessage(stringResource(warning), LocalSkipTaleColors.current.warning)
+            AppButton(stringResource(R.string.open_setup), onOpenSetup, kind = ButtonKind.TEXT)
+        }
+    }
+}
+
+@Composable
+private fun NoteText(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
