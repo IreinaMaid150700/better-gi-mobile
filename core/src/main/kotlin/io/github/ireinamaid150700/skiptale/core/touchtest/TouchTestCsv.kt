@@ -35,6 +35,9 @@ data class RefreshRateSample(val phase: RefreshPhase, val atNanos: Long, val hz:
  * - `system_canceled_events,số sự kiện hủy có cờ FLAG_CANCELED` (mọi bài; lớn hơn 0 nghĩa là hệ thống đã giành chạm)
  * - `dodge,trạng thái,số sự kiện hủy bài 3,số không giải thích được` (luật né của Bài 3, chỉ khi Bài 3 được lên kế
  *   hoạch; trạng thái là `PASSED`, `FAILED` hoặc `NOT_RUN`)
+ * - `unavoidable_cancels,nhóm,số lần không né được,số lần bị hủy sau đó` (hai dòng `THREE` rồi `FOUR_PLUS`, ngay sau dòng
+ *   `dodge`, chỉ khi Bài 3 đã chạy; lần bị hủy là có sự kiện hủy của Bài 3 trong [UNAVOIDABLE_LOOKBACK_MS] kể từ lúc ghi
+ *   dòng UNAVOIDABLE)
  * - `verdict,kết luận,lý do không hợp lệ,nanos`
  *
  * Ô có dấu phẩy, ngoặc kép hoặc xuống dòng được bọc ngoặc kép, ngoặc kép bên trong nhân đôi. Ô trống là `null`.
@@ -97,7 +100,10 @@ fun writeTouchTestCsv(
         row("criterion", it.code, it.part, it.status, it.measured?.let(::num), it.threshold?.let(::num), it.unit)
     }
     row("system_canceled_events", report.systemCanceledEvents)
-    report.dodge?.let { row("dodge", it.status, it.cancelEvents, it.unexplainedCancels) }
+    report.dodge?.let { d ->
+        row("dodge", d.status, d.cancelEvents, d.unexplainedCancels)
+        d.unavoidableCancels.forEach { row("unavoidable_cancels", it.fingers, it.cases, it.cancelled) }
+    }
     row("verdict", report.verdict, report.invalidReason, report.invalidAtNanos)
 }
 

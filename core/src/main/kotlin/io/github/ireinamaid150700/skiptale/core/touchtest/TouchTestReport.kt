@@ -140,12 +140,30 @@ enum class CriterionCode {
  * @property status kết quả của Bài 3 ([TouchTestReport.partStatus]).
  * @property cancelEvents tổng số sự kiện hủy của Bài 3.
  * @property unexplainedCancels số sự kiện hủy đó không giải thích được (xem [CriterionCode.GAME_UNEXPLAINED_CANCELS]).
+ * @property unavoidableCancels tỉ lệ hủy sau lần không né được theo số ngón; luôn đủ hai nhóm theo thứ tự
+ *   [FingerGroup.THREE], [FingerGroup.FOUR_PLUS] khi Bài 3 đã chạy, rỗng khi chưa chạy.
  */
 data class DodgeSummary(
     val status: PartStatus,
     val cancelEvents: Int,
     val unexplainedCancels: Int,
+    val unavoidableCancels: List<UnavoidableCancels>,
 )
+
+/** Nhóm số ngón của một lần không né được. */
+enum class FingerGroup {
+    /** Đúng 3 ngón trong cửa sổ. */
+    THREE,
+
+    /** Từ 4 ngón trở lên. */
+    FOUR_PLUS,
+}
+
+/**
+ * Số lần không né được của Bài 3 ở nhóm [fingers] ([cases]) và số lần trong đó bị hủy ngay sau đó ([cancelled]): có sự
+ * kiện hủy của Bài 3 trong [UNAVOIDABLE_LOOKBACK_MS] kể từ dòng UNAVOIDABLE.
+ */
+data class UnavoidableCancels(val fingers: FingerGroup, val cases: Int, val cancelled: Int)
 
 /** Trạng thái một tiêu chí. */
 enum class CriterionStatus {

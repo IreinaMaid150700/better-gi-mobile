@@ -47,10 +47,12 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionUnit
 import io.github.ireinamaid150700.skiptale.core.touchtest.DodgeSummary
+import io.github.ireinamaid150700.skiptale.core.touchtest.FingerGroup
 import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
 import io.github.ireinamaid150700.skiptale.core.touchtest.PartStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.TAP_COUNT
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
+import io.github.ireinamaid150700.skiptale.core.touchtest.UnavoidableCancels
 import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
 import io.github.ireinamaid150700.skiptale.ui.components.ButtonKind
@@ -266,6 +268,7 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
         }
         report.dodge?.let { DodgeLines(it) }
         report.criteria.forEach { CriterionRow(it) }
+        report.dodge?.unavoidableCancels?.forEach { UnavoidableCancelsRow(it) }
         Text(
             stringResource(if (finished.logFile != null) R.string.touch_test_log_saved else R.string.touch_test_log_failed),
             style = MaterialTheme.typography.bodySmall,
@@ -294,6 +297,24 @@ private fun DodgeLines(dodge: DodgeSummary) {
             style = style,
             color = MaterialTheme.colorScheme.error,
         )
+    }
+}
+
+/** Giá trị `x/y (z%)` của tỉ lệ hủy sau lần không né được; không có lần nào thì chỉ `0/0`. */
+internal fun cancelRateText(u: UnavoidableCancels): String =
+    if (u.cases == 0) "0/0" else "${u.cancelled}/${u.cases} (${(u.cancelled * 100.0 / u.cases).roundToInt()}%)"
+
+@Composable
+private fun UnavoidableCancelsRow(u: UnavoidableCancels) {
+    val label = when (u.fingers) {
+        FingerGroup.THREE -> R.string.touch_test_unavoidable_cancels_three
+        FingerGroup.FOUR_PLUS -> R.string.touch_test_unavoidable_cancels_four_plus
+    }
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text("·", color = color, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(cancelRateText(u), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

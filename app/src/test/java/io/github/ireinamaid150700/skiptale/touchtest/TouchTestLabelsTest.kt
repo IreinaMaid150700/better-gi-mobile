@@ -6,6 +6,8 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.Criterion
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionUnit
+import io.github.ireinamaid150700.skiptale.core.touchtest.FingerGroup
+import io.github.ireinamaid150700.skiptale.core.touchtest.UnavoidableCancels
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
 import org.junit.Test
 
@@ -38,5 +40,12 @@ class TouchTestLabelsTest {
         assertThat(label(CriterionCode.GAME_UNEXPLAINED_CANCELS, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_unexplained_cancels)
         assertThat(label(CriterionCode.GAME_REJECTED_GESTURES, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_rejected)
         assertThat(label(CriterionCode.GAME_MAX_POINTER_ID, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_max_pointer_id)
+    }
+
+    @Test fun `cancel rate text shows count and rounded percent and only 0 over 0 without cases`() {
+        assertThat(cancelRateText(UnavoidableCancels(FingerGroup.THREE, 2, 1))).isEqualTo("1/2 (50%)")
+        assertThat(cancelRateText(UnavoidableCancels(FingerGroup.FOUR_PLUS, 3, 1))).isEqualTo("1/3 (33%)")
+        assertThat(cancelRateText(UnavoidableCancels(FingerGroup.THREE, 3, 2))).isEqualTo("2/3 (67%)")
+        assertThat(cancelRateText(UnavoidableCancels(FingerGroup.THREE, 0, 0))).isEqualTo("0/0")
     }
 }

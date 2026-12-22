@@ -156,6 +156,7 @@ object TouchTestScorer {
         val rejected: Int,
         val cancelled: Int,
         val cancelEvents: Int,
+        val cancelEventNanos: List<Long>,
         val unexplainedCancels: Int,
         val maxPointerId: Int,
         val order: OrderResult,
@@ -252,6 +253,7 @@ object TouchTestScorer {
             dodge = if (TouchTestPart.GAME in planned) {
                 DodgeSummary(
                     partStatus.getValue(TouchTestPart.GAME), game.cancelEvents, game.unexplainedCancels,
+                    if (gameRun) unavoidableCancels(input.rules, game.cancelEventNanos) else emptyList(),
                 )
             } else null,
             systemCancelsWithoutUnavoidable = cancelsWithoutUnavoidable,
@@ -571,6 +573,7 @@ object TouchTestScorer {
             gestures.count { it.outcome == GestureOutcome.REJECTED },
             gestures.count { it.outcome == GestureOutcome.CANCELLED },
             cancelEventRecords.size,
+            cancelEventTimes,
             cancelEventRecords.count { !isExplained(it, rules) },
             touches.filter { it.part == part }.maxOfOrNull { it.pointerId } ?: 0,
             order, ruleStats(rules, gestures),
@@ -613,6 +616,26 @@ object TouchTestScorer {
     /** Số sự kiện hủy của hệ thống mà ngay trước đó (trong [UNAVOIDABLE_LOOKBACK_MS]) không có dòng UNAVOIDABLE cùng bài. */
     private fun countSystemCancelsWithoutUnavoidable(systemCancels: List<TouchRecord>, rules: List<RuleRecord>): Int =
         systemCancels.count { !isExplained(it, rules) }
+
+    /**
+     * Tỉ lệ hủy sau lần không né được của Bài 3, theo số ngón ([RuleRecord.fingersInWindow]): 3 ngón là
+     * [FingerGroup.THREE], từ 4 là [FingerGroup.FOUR_PLUS], bỏ lần có `null` hoặc dưới 3. Một lần không né được "bị hủy"
+     * khi có ít nhất một sự kiện hủy ([cancelNanos]) trong `[atNanos, atNanos + UNAVOIDABLE_LOOKBACK_MS]`; một sự kiện hủy
+     * có thể làm bị hủy nhiều lần không né được.
+     */
+    private fun unavoidableCancels(rules: List<RuleRecord>, cancelNanos: List<Long>): List<UnavoidableCancels> {
+        val cases = rules.filter { it.kind == RuleKind.UNAVOIDABLE && it.part == TouchTestPart.GAME }
+        return FingerGroup.entries.map { group ->
+            val mine = cases.filter { c ->
+                val fingers = c.fingersInWindow ?: return@filter false
+                if (group == FingerGroup.THREE) fingers == 3 else fingers >= 4
+            }
+            UnavoidableCancels(
+                group, mine.size,
+                mine.count { c -> cancelNanos.any { it in c.atNanos..(c.atNanos + UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS) } },
+            )
+        }
+    }
 
     /** Số cử chỉ thỏa [match] của từng phút đã chạy, từ [startNanos] tới [endNanos]. */
     private fun countByMinute(gestures: List<GestureRecord>, startNanos: Long, endNanos: Long, match: (GestureRecord) -> Boolean): List<Int> =
