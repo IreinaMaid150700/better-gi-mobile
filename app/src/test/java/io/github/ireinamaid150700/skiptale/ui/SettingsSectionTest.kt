@@ -10,21 +10,21 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
@@ -161,6 +161,7 @@ class SettingsSectionTest : UiTestBase() {
     @Test fun `no warning while connecting or connected`() {
         listOf(AccessibilityState.CONNECTING, AccessibilityState.CONNECTED).forEach {
             showSettings(hideUidOn = true, accessibility = it)
+            compose.onNodeWithText(hideUidLabel).assertIsOn()
             compose.onNodeWithText(warningOff).assertDoesNotExist()
             compose.onNodeWithText(warningNotResponding).assertDoesNotExist()
             compose.onNodeWithText("Mở Thiết lập").assertDoesNotExist()
@@ -170,6 +171,7 @@ class SettingsSectionTest : UiTestBase() {
     @Test fun `no warning when switch is off even if accessibility is off`() {
         listOf(AccessibilityState.OFF, AccessibilityState.NOT_RESPONDING).forEach {
             showSettings(hideUidOn = false, accessibility = it)
+            compose.onNodeWithText(hideUidLabel).assertIsOff()
             compose.onNodeWithText(warningOff).assertDoesNotExist()
             compose.onNodeWithText(warningNotResponding).assertDoesNotExist()
             compose.onNodeWithText("Mở Thiết lập").assertDoesNotExist()
@@ -183,7 +185,7 @@ class SettingsSectionTest : UiTestBase() {
         compose.onNodeWithText(warningOff).assertExists()
     }
 
-    @Test fun `limits note shows whether the switch is on or off`() {
+    @Test fun `description and limits note show whether the switch is on or off`() {
         showSettings(hideUidOn = false)
         compose.onNodeWithText(limits).assertExists()
         showSettings(hideUidOn = true)

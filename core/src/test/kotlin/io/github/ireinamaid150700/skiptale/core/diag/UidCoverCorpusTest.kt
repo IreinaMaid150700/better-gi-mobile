@@ -16,7 +16,7 @@ import org.opencv.core.Rect
 import org.opencv.core.Scalar
 
 /**
- * Mảng che UID trên màn hình (`#50586B`) không làm đổi kết quả nhận diện: với mọi ảnh trong corpus, ảnh gốc và ảnh
+ * Mảng che UID trên màn hình ([UidMask.SCREEN_COVER_RGB]) không làm đổi kết quả nhận diện: với mọi ảnh trong corpus, ảnh gốc và ảnh
  * đã tô vùng [UidMask.region] cho cùng hội thoại, cùng các bong bóng, cùng chấm than, cùng màn đen và cùng điểm
  * chạm của [AutoSkipEngine].
  *
@@ -40,7 +40,7 @@ class UidCoverCorpusTest(private val sample: CorpusSample) {
             val before = detector.detect(original)
             val after = detector.detect(covered)
             assertThat(after.talk).isEqualTo(before.talk)
-            assertThat(after.bubbles.map { it.box }).isEqualTo(before.bubbles.map { it.box })
+            assertThat(after.bubbles).isEqualTo(before.bubbles)
             assertThat(after.exclamation).isEqualTo(before.exclamation)
             assertThat(after.isClickableBlack).isEqualTo(before.isClickableBlack)
             assertThat(tapOf(after, covered)).isEqualTo(tapOf(before, original))
