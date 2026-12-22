@@ -33,20 +33,20 @@ class SystemCancelsWithoutUnavoidableTest {
 
     private val systemCancel get() = cancel(0x820)
 
-    @Test fun `a system cancel with an unavoidable record of the same part 100 ms before is not counted`() {
-        assertThat(score(listOf(systemCancel), listOf(unavoidable(cancelAt - 100 * NS_PER_MS))).measured()).isEqualTo(0.0)
+    @Test fun `an unavoidable record of the same part 40 ms before covers the cancel`() {
+        assertThat(score(listOf(systemCancel), listOf(unavoidable(cancelAt - 40 * NS_PER_MS))).measured()).isEqualTo(0.0)
     }
 
-    @Test fun `a record exactly 500 ms before still covers the cancel`() {
-        assertThat(score(listOf(systemCancel), listOf(unavoidable(cancelAt - 500 * NS_PER_MS))).measured()).isEqualTo(0.0)
+    @Test fun `a record exactly 50 ms before still covers the cancel`() {
+        assertThat(score(listOf(systemCancel), listOf(unavoidable(cancelAt - 50 * NS_PER_MS))).measured()).isEqualTo(0.0)
     }
 
-    @Test fun `an unavoidable record 600 ms before does not cover the cancel`() {
-        assertThat(score(listOf(systemCancel), listOf(unavoidable(cancelAt - 600 * NS_PER_MS))).measured()).isEqualTo(1.0)
+    @Test fun `an unavoidable record 60 ms before does not cover the cancel`() {
+        assertThat(score(listOf(systemCancel), listOf(unavoidable(cancelAt - 60 * NS_PER_MS))).measured()).isEqualTo(1.0)
     }
 
     @Test fun `an unavoidable record of another part does not cover the cancel`() {
-        val other = unavoidable(cancelAt - 100 * NS_PER_MS, TouchTestPart.GAME)
+        val other = unavoidable(cancelAt - 40 * NS_PER_MS, TouchTestPart.GAME)
         assertThat(score(listOf(systemCancel), listOf(other)).measured()).isEqualTo(1.0)
     }
 
@@ -55,7 +55,7 @@ class SystemCancelsWithoutUnavoidableTest {
     }
 
     @Test fun `other kinds of rule records do not cover the cancel`() {
-        val dropped = RuleRecord(TouchTestPart.RANDOM, cancelAt - 100 * NS_PER_MS, RuleKind.DROPPED, setOf(1), holds = setOf(0, 2))
+        val dropped = RuleRecord(TouchTestPart.RANDOM, cancelAt - 40 * NS_PER_MS, RuleKind.DROPPED, setOf(1), holds = setOf(0, 2))
         assertThat(score(listOf(systemCancel), listOf(dropped)).measured()).isEqualTo(1.0)
     }
 
@@ -79,7 +79,7 @@ class SystemCancelsWithoutUnavoidableTest {
 
     @Test fun `the criterion is reference only and never changes the verdict`() {
         val without = score(listOf(systemCancel), emptyList())
-        val with = score(listOf(systemCancel), listOf(unavoidable(cancelAt - 100 * NS_PER_MS)))
+        val with = score(listOf(systemCancel), listOf(unavoidable(cancelAt - 40 * NS_PER_MS)))
         assertThat(without.measured()).isEqualTo(1.0)
         assertThat(with.measured()).isEqualTo(0.0)
         val criterion = without.criteria.single { it.code == CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE }

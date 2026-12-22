@@ -42,10 +42,10 @@ data class TouchTestInput(
 
 /**
  * Một sự kiện hủy của hệ thống được coi là có báo trước nếu có dòng UNAVOIDABLE cùng bài trong khoảng này trước nó, ms.
- * Dòng UNAVOIDABLE ghi lúc gửi cử chỉ; ColorOS hủy sau khi ngón thứ 3 đặt xuống, nên khoảng là cửa sổ 350 ms của luật
- * ba ngón cộng biên.
+ * Dòng UNAVOIDABLE ghi lúc gửi cử chỉ; log 20:24 cho thấy ColorOS hủy 2–14 ms sau lần nhấn làm đủ 3 ngón, nên cửa sổ
+ * 50 ms đủ rộng cho độ trễ đó mà không gộp nhầm các lần hủy ở chỗ khác.
  */
-const val UNAVOIDABLE_LOOKBACK_MS = 500L
+const val UNAVOIDABLE_LOOKBACK_MS = 50L
 
 /** Độ lệch tối đa so với điểm của làn, px. */
 const val MAX_LANE_OFFSET_PX = 20f
