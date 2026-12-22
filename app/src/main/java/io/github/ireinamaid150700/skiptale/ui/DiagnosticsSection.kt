@@ -14,7 +14,7 @@ import io.github.ireinamaid150700.skiptale.ui.components.SectionCard
 /** Một thao tác chạy nền của màn Chẩn đoán; [FAILED] giữ đến lần thử sau. */
 enum class TaskState { IDLE, RUNNING, FAILED }
 
-/** Chẩn đoán: chụp ảnh mẫu (chỉ khi đang chia sẻ màn hình) và xuất log. */
+/** Chẩn đoán: chụp ảnh mẫu (chỉ khi đang chia sẻ màn hình), thử chạm và xuất log. */
 @Composable
 fun DiagnosticsSection(
     sharing: Boolean,
@@ -24,6 +24,7 @@ fun DiagnosticsSection(
     onSampleCapture: () -> Unit,
     onOpenSetup: () -> Unit,
     onExportLogs: () -> Unit,
+    onOpenTouchTest: () -> Unit,
 ) {
     ScreenColumn(stringResource(R.string.diagnostics_title)) {
         SectionCard(stringResource(R.string.samples_title)) {
@@ -42,6 +43,10 @@ fun DiagnosticsSection(
                 Text(stringResource(R.string.sample_needs_capture), style = MaterialTheme.typography.bodyMedium)
                 AppButton(stringResource(R.string.open_setup), onOpenSetup, kind = ButtonKind.TEXT)
             }
+        }
+        SectionCard(stringResource(R.string.touch_test_title)) {
+            CardNote(stringResource(R.string.touch_test_card_body))
+            AppButton(stringResource(R.string.touch_test_open), onOpenTouchTest, kind = ButtonKind.OUTLINED)
         }
         SectionCard(stringResource(R.string.log_title)) {
             CardNote(stringResource(R.string.log_body))

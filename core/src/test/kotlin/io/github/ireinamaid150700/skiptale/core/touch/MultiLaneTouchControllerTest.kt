@@ -1,0 +1,404 @@
+package io.github.ireinamaid150700.skiptale.core.touch
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class MultiLaneTouchControllerTest {
+
+    private val lanes = (0 until 6).map { LanePoint(100f + it * 200f, 500f) }
+
+    /** Bộ gửi giả: nhận mọi cử chỉ, kết quả do test báo về. */
+    private class RecordingDispatcher(var accept: Boolean = true) : GestureDispatcher {
+        val sent = mutableListOf<Pair<Long, GesturePlan>>()
+        var onDispatch: (Long) -> Unit = {}
+        override fun dispatch(id: Long, plan: GesturePlan): Boolean {
+            sent += id to plan
+            onDispatch(id)
+            return accept
+        }
+    }
+
+    private val dispatcher = RecordingDispatcher()
+    private val events = mutableListOf<ControllerEvent>()
+    private var now = 0L
+    private val controller = MultiLaneTouchController(lanes, dispatcher, { now }, { events += it })
+
+    private fun lastPlan() = dispatcher.sent.last().second
+    private fun lastId() = dispatcher.sent.last().first
+    private fun complete(id: Long = lastId()) = controller.onGestureResult(id, GestureOutcome.COMPLETED)
+
+    private fun stroke(lane: Int, start: Long, continues: Boolean, willContinue: Boolean) =
+        StrokePlan(lane, lanes[lane], start, 1, continues, willContinue)
+
+    @Test fun `first press is a plain gesture starting at 0 ms`() {
+        controller.press(2)
+        assertThat(lastPlan().strokes).containsExactly(stroke(2, 0, continues = false, willContinue = true))
+        assertThat(controller.held).containsExactly(2)
+    }
+
+    @Test fun `chord from nothing held is one plain gesture with every stroke at 0 ms`() {
+        controller.apply(pressed = setOf(0, 3, 5), released = emptySet())
+        assertThat(dispatcher.sent).hasSize(1)
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(0, 0, continues = false, willContinue = true),
+            stroke(3, 0, continues = false, willContinue = true),
+            stroke(5, 0, continues = false, willContinue = true),
+        )
+    }
+
+    @Test fun `new press while holding continues every held lane once and starts the new stroke at 1 ms`() {
+        controller.apply(setOf(0, 1), emptySet())
+        complete()
+        controller.press(4)
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(0, 0, continues = true, willContinue = true),
+            stroke(1, 0, continues = true, willContinue = true),
+            stroke(4, 1, continues = false, willContinue = true),
+        )
+        assertThat(lastPlan().strokes.count { it.lane == 0 }).isEqualTo(1)
+        assertThat(controller.held).containsExactly(0, 1, 4)
+    }
+
+    @Test fun `release is a continued stroke that does not continue`() {
+        controller.apply(setOf(1, 2), emptySet())
+        complete()
+        controller.release(1)
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(1, 0, continues = true, willContinue = false),
+            stroke(2, 0, continues = true, willContinue = true),
+        )
+        assertThat(controller.held).containsExactly(2)
+    }
+
+    @Test fun `release and press in one batch share one gesture`() {
+        controller.apply(setOf(0), emptySet())
+        complete()
+        controller.apply(pressed = setOf(3), released = setOf(0))
+        assertThat(dispatcher.sent).hasSize(2)
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(0, 0, continues = true, willContinue = false),
+            stroke(3, 1, continues = false, willContinue = true),
+        )
+    }
+
+    @Test fun `strokes go held lanes first, then new presses, then releases`() {
+        controller.apply(setOf(1, 3, 5), emptySet())
+        complete()
+        controller.apply(pressed = setOf(0, 4), released = setOf(1))
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(3, 0, continues = true, willContinue = true),
+            stroke(5, 0, continues = true, willContinue = true),
+            stroke(0, 1, continues = false, willContinue = true),
+            stroke(4, 1, continues = false, willContinue = true),
+            stroke(1, 0, continues = true, willContinue = false),
+        ).inOrder()
+    }
+
+    @Test fun `a new press on a lower lane than a held one still comes after it`() {
+        controller.press(3)
+        complete()
+        controller.press(1)
+        assertThat(lastPlan().strokes.map { it.lane }).containsExactly(3, 1).inOrder()
+    }
+
+    @Test fun `planned changes put presses at the stroke start and releases at the stroke end`() {
+        controller.apply(setOf(0), emptySet())
+        complete()
+        controller.apply(pressed = setOf(3), released = setOf(0))
+        assertThat(lastPlan().changes()).containsExactly(
+            PlannedChange(0, down = false, offsetMs = 1),
+            PlannedChange(3, down = true, offsetMs = 1),
+        )
+    }
+
+    @Test fun `no change sends nothing`() {
+        controller.press(1)
+        complete()
+        controller.press(1)
+        controller.release(4)
+        controller.apply(emptySet(), emptySet())
+        assertThat(dispatcher.sent).hasSize(1)
+    }
+
+    @Test fun `release all releases every held lane in one gesture`() {
+        controller.apply(setOf(0, 2, 5), emptySet())
+        complete()
+        controller.releaseAll()
+        assertThat(lastPlan().strokes.map { it.willContinue }).containsExactly(false, false, false)
+        assertThat(lastPlan().strokes.all { it.continuesPrevious }).isTrue()
+        assertThat(controller.held).isEmpty()
+    }
+
+    @Test fun `stopping while a release is in flight and a press waits, release all still lifts the waiting press`() {
+        // Màn thử dừng đúng lúc: cử chỉ nhả cuối cùng đang chạy, lô nhấn kế tiếp đang chờ nó xong.
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.press(1)
+        assertThat(dispatcher.sent).hasSize(2)
+        assertThat(controller.held).isEmpty()
+
+        controller.releaseAll()
+        complete(releaseId)
+
+        // Lô nhấn đang chờ đi ra, rồi được nhả ngay; không còn làn nào giữ sau khi màn thử dừng.
+        assertThat(dispatcher.sent.drop(2).map { it.second.heldAfter }).containsExactly(setOf(1), emptySet<Int>()).inOrder()
+        assertThat(controller.held).isEmpty()
+    }
+
+    @Test fun `without release all, a press waiting behind the last release stays held`() {
+        // Vì sao màn thử phải gọi releaseAll() cả khi held rỗng: lô nhấn đang chờ vẫn được gửi sau đó.
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.press(1)
+        complete(releaseId)
+        assertThat(controller.held).containsExactly(1)
+    }
+
+    @Test fun `continued gestures may be sent while the previous one is in flight`() {
+        controller.press(0)
+        controller.press(1)
+        controller.release(0)
+        assertThat(dispatcher.sent).hasSize(3)
+    }
+
+    @Test fun `plain gesture waits until the current gestures finish, then goes`() {
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.press(2)
+        // Gửi ngay sẽ khiến Android hủy sự kiện nhả còn chờ tiêm của cử chỉ trước.
+        assertThat(dispatcher.sent).hasSize(2)
+        complete(releaseId)
+        assertThat(dispatcher.sent).hasSize(3)
+        assertThat(lastPlan().strokes).containsExactly(stroke(2, 0, continues = false, willContinue = true))
+    }
+
+    @Test fun `batches queued behind a waiting gesture keep their order`() {
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.press(2)
+        controller.press(3)
+        controller.release(2)
+        complete(releaseId)
+        assertThat(dispatcher.sent.drop(2).map { it.second.heldAfter }).containsExactly(
+            setOf(2), setOf(2, 3), setOf(3),
+        ).inOrder()
+    }
+
+    @Test fun `cancel resets every lane, reports it, and the next press is a plain gesture`() {
+        controller.apply(setOf(1, 4), emptySet())
+        val id = lastId()
+        controller.onGestureResult(id, GestureOutcome.CANCELLED)
+        assertThat(controller.held).isEmpty()
+        assertThat(events.filterIsInstance<ControllerEvent.Reset>())
+            .containsExactly(ControllerEvent.Reset(0, id, setOf(1, 4)))
+        controller.press(4)
+        assertThat(lastPlan().strokes).containsExactly(stroke(4, 0, continues = false, willContinue = true))
+    }
+
+    @Test fun `gestures sent before a reset do not reset again when they are cancelled too`() {
+        controller.press(0)
+        val first = lastId()
+        controller.press(1)
+        val second = lastId()
+        controller.onGestureResult(first, GestureOutcome.CANCELLED)
+        controller.press(5)
+        controller.onGestureResult(second, GestureOutcome.CANCELLED)
+        assertThat(controller.held).containsExactly(5)
+        assertThat(events.filterIsInstance<ControllerEvent.Reset>()).hasSize(1)
+    }
+
+    @Test fun `old gestures still in flight after a reset do not hold back the next plain gesture`() {
+        controller.press(0)
+        val first = lastId()
+        controller.press(1)
+        controller.onGestureResult(first, GestureOutcome.CANCELLED)
+        controller.press(5)
+        assertThat(lastPlan().strokes).containsExactly(stroke(5, 0, continues = false, willContinue = true))
+    }
+
+    @Test fun `queued batches after a cancel apply to the reset state`() {
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.press(2)
+        controller.release(2)
+        controller.onGestureResult(releaseId, GestureOutcome.CANCELLED)
+        // Lần nhấn 2 và nhả 2 vẫn được gửi, mỗi lô một cử chỉ.
+        assertThat(dispatcher.sent.drop(2).map { it.second.heldAfter }).containsExactly(setOf(2), emptySet<Int>()).inOrder()
+    }
+
+    @Test fun `dispatch refused is reported as rejected and resets`() {
+        controller.press(0)
+        complete()
+        dispatcher.accept = false
+        controller.press(3)
+        val id = lastId()
+        assertThat(events.filterIsInstance<ControllerEvent.Result>().last())
+            .isEqualTo(ControllerEvent.Result(0, id, GestureOutcome.REJECTED))
+        assertThat(events.last()).isEqualTo(ControllerEvent.Reset(0, id, setOf(0)))
+        assertThat(controller.held).isEmpty()
+    }
+
+    @Test fun `sent event carries the time read just before dispatch and the lanes held before`() {
+        controller.press(0)
+        complete()
+        now = 5_000_000
+        dispatcher.onDispatch = { now = 9_000_000 }
+        controller.press(1)
+        assertThat(events.filterIsInstance<ControllerEvent.Sent>().last())
+            .isEqualTo(ControllerEvent.Sent(5_000_000, lastId(), lastPlan(), setOf(0), accepted = true, newPressesInRun = 2))
+    }
+
+    private fun sentEvents() = events.filterIsInstance<ControllerEvent.Sent>()
+
+    @Test fun `the count starts again once the last finger lifts`() {
+        controller.press(0)
+        complete()
+        controller.press(1)
+        controller.releaseAll()
+        complete(); complete(lastId() - 1)
+        controller.press(2)
+        assertThat(sentEvents().map { it.newPressesInRun }).containsExactly(1, 2, 0, 1).inOrder()
+    }
+
+    @Test fun `when the last finger lifts in the same gesture as a new press, only that press counts`() {
+        controller.press(0)
+        complete()
+        controller.press(1)
+        controller.apply(pressed = setOf(4), released = setOf(0, 1))
+        assertThat(sentEvents().map { it.newPressesInRun }).containsExactly(1, 2, 1).inOrder()
+    }
+
+    /**
+     * Giữ các làn [held] suốt, nhấn rồi nhả lần lượt các làn [cycle] cho tới khi lượt có đủ
+     * [MAX_NEW_PRESSES_PER_RUN] lần nhấn mới.
+     */
+    private fun fillRun(held: Set<Int> = setOf(0), cycle: List<Int> = listOf(1, 2, 3, 4, 5)) {
+        controller.apply(held, emptySet())
+        complete()
+        var i = 0
+        while (sentEvents().last().newPressesInRun < MAX_NEW_PRESSES_PER_RUN) {
+            val lane = cycle[i++ % cycle.size]
+            controller.press(lane)
+            controller.release(lane)
+        }
+    }
+
+    @Test fun `after a cancel the run starts again from the next plain gesture`() {
+        fillRun()
+        controller.press(3)
+        controller.onGestureResult(lastId(), GestureOutcome.CANCELLED)
+        controller.apply(setOf(1, 2), emptySet())
+        assertThat(lastPlan().breaksRun).isFalse()
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(2)
+    }
+
+    @Test fun `after a break the run counts on from the lanes pressed by the break`() {
+        fillRun()
+        controller.press(3)
+        val afterBreak = sentEvents().size
+        repeat(MAX_NEW_PRESSES_PER_RUN - 2) {
+            controller.press(1)
+            controller.release(1)
+        }
+        assertThat(sentEvents().drop(afterBreak).none { it.plan.breaksRun }).isTrue()
+        controller.press(1)
+        assertThat(lastPlan().breaksRun).isTrue()
+        assertThat(sentEvents().maxOf { it.newPressesInRun }).isEqualTo(MAX_NEW_PRESSES_PER_RUN)
+    }
+
+    @Test fun `at the cap, a press in the same gesture as the last finger lifting needs no break`() {
+        fillRun()
+        controller.apply(pressed = setOf(2), released = setOf(0))
+        assertThat(lastPlan().breaksRun).isFalse()
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(1)
+    }
+
+    @Test fun `a break also lifts the lanes released in that batch and presses back only the kept ones`() {
+        fillRun(held = setOf(0, 4), cycle = listOf(1, 2, 3))
+        controller.apply(pressed = setOf(2), released = setOf(4))
+        assertThat(lastPlan().breaksRun).isTrue()
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(0, 1, continues = false, willContinue = true),
+            stroke(2, 1, continues = false, willContinue = true),
+            stroke(0, 0, continues = true, willContinue = false),
+            stroke(4, 0, continues = true, willContinue = false),
+        ).inOrder()
+        assertThat(controller.held).containsExactly(0, 2)
+    }
+
+    @Test fun `the press after the cap breaks the run in one gesture with no gap on held lanes`() {
+        fillRun()
+        controller.press(3)
+        val plan = lastPlan()
+        assertThat(plan.breaksRun).isTrue()
+        assertThat(plan.strokes).containsExactly(
+            stroke(0, 1, continues = false, willContinue = true),
+            stroke(3, 1, continues = false, willContinue = true),
+            stroke(0, 0, continues = true, willContinue = false),
+        ).inOrder()
+        assertThat(plan.changes()).containsExactly(
+            PlannedChange(0, down = false, offsetMs = 1),
+            PlannedChange(0, down = true, offsetMs = 1),
+            PlannedChange(3, down = true, offsetMs = 1),
+        ).inOrder()
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(2)
+        assertThat(controller.held).containsExactly(0, 3)
+    }
+
+    @Test fun `new presses are counted while some lane stays held, releases do not lower the count`() {
+        controller.press(0)
+        complete()
+        controller.press(1)
+        controller.release(1)
+        controller.apply(setOf(2, 3), emptySet())
+        assertThat(sentEvents().map { it.newPressesInRun }).containsExactly(1, 2, 2, 4).inOrder()
+    }
+
+    @Test fun `a result reported from inside dispatch is handled after dispatch returns`() {
+        dispatcher.onDispatch = { id -> controller.onGestureResult(id, GestureOutcome.CANCELLED) }
+        controller.press(0)
+        assertThat(controller.held).isEmpty()
+        assertThat(events.map { it::class }).containsExactly(
+            ControllerEvent.Sent::class, ControllerEvent.Result::class, ControllerEvent.Reset::class,
+        ).inOrder()
+    }
+
+    @Test fun `unknown gesture ids are ignored`() {
+        controller.press(0)
+        controller.onGestureResult(999, GestureOutcome.CANCELLED)
+        assertThat(controller.held).containsExactly(0)
+    }
+
+    @Test fun `ids increase by one per gesture`() {
+        controller.press(0)
+        controller.press(1)
+        controller.press(2)
+        assertThat(dispatcher.sent.map { it.first }).containsExactly(1L, 2L, 3L).inOrder()
+    }
+
+    @Test fun `lane indexes and lane counts are checked`() {
+        assertThrows(IllegalArgumentException::class.java) { controller.press(6) }
+        assertThrows(IllegalArgumentException::class.java) { controller.release(-1) }
+        assertThrows(IllegalArgumentException::class.java) {
+            MultiLaneTouchController((0..6).map { LanePoint(0f, 0f) }, dispatcher, { 0 })
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            MultiLaneTouchController(emptyList(), dispatcher, { 0 })
+        }
+    }
+
+    @Test fun `pressing and releasing the same lane in one batch is refused`() {
+        assertThrows(IllegalArgumentException::class.java) { controller.apply(setOf(1), setOf(1)) }
+    }
+}

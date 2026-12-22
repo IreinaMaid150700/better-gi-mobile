@@ -56,10 +56,11 @@ class DiagnosticsTest : UiTestBase() {
         sample: TaskState = TaskState.IDLE,
         export: TaskState = TaskState.IDLE,
         onExport: () -> Unit = {},
+        onOpenTouchTest: () -> Unit = {},
     ) = show {
         SkipTaleTheme {
             Scaffold(bottomBar = { SectionBar(MainSection.DIAGNOSTICS) {} }) { pad ->
-                Box(Modifier.padding(pad)) { DiagnosticsSection(sharing, 3, sample, export, {}, {}, onExport) }
+                Box(Modifier.padding(pad)) { DiagnosticsSection(sharing, 3, sample, export, {}, {}, onExport, onOpenTouchTest) }
             }
         }
     }.also { applyInsets(it) }
@@ -106,6 +107,13 @@ class DiagnosticsTest : UiTestBase() {
         compose.waitForIdle()
         compose.onNodeWithText(failed).assertExists()
         compose.onNodeWithText("Chụp mẫu").assertIsEnabled()
+    }
+
+    @Test fun `touch test button opens the touch test`() {
+        var opened = 0
+        showSection(onOpenTouchTest = { opened++ })
+        compose.onNodeWithText("Mở Thử chạm").performClick()
+        assertThat(opened).isEqualTo(1)
     }
 
     @Test fun `exporting blocks the button`() {

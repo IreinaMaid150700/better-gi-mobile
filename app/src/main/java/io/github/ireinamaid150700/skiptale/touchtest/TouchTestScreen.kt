@@ -1,0 +1,314 @@
+package io.github.ireinamaid150700.skiptale.touchtest
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
+import io.github.ireinamaid150700.skiptale.core.touch.MAX_LANES
+import io.github.ireinamaid150700.skiptale.core.touchtest.Criterion
+import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
+import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionStatus
+import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionUnit
+import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
+import io.github.ireinamaid150700.skiptale.core.touchtest.TAP_COUNT
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
+import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
+import io.github.ireinamaid150700.skiptale.ui.components.AppButton
+import io.github.ireinamaid150700.skiptale.ui.components.ButtonKind
+import io.github.ireinamaid150700.skiptale.ui.components.InlineMessage
+import io.github.ireinamaid150700.skiptale.ui.theme.Spacing
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+/** Làn nằm trong khoảng này của chiều rộng, tránh mép màn hình (ColorOS nhận cử chỉ vuốt quay lại ở mép). */
+private const val LANES_LEFT = 0.14f
+private const val LANES_RIGHT = 0.86f
+
+/** Điểm chạm của các làn ở độ cao này; nút và chữ nằm ở phần trên, cách xa. */
+private const val LANE_Y = 0.66f
+
+/**
+ * Giao diện màn Thử chạm. 6 làn ngang theo chiều rộng, sáng lên khi bị chạm; nút và chữ ở phần trên.
+ * [onLanes] nhận điểm chạm của các làn và [onStopButton] nhận vùng nút Dừng, cả hai theo tọa độ màn hình thật.
+ */
+@Composable
+internal fun TouchTestScreen(
+    state: StateFlow<TouchTestState>,
+    lit: SnapshotStateList<Boolean>,
+    block: StartBlock?,
+    onLanes: (List<LanePoint>) -> Unit,
+    onStopButton: (Rect) -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val current by state.collectAsState()
+    val view = LocalView.current
+    val colors = MaterialTheme.colorScheme
+    val laneRadius = with(LocalDensity.current) { 28.dp.toPx() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .onGloballyPositioned { coords ->
+                val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+                val origin = coords.positionInRoot() + Offset(loc[0].toFloat(), loc[1].toFloat())
+                val w = coords.size.width.toFloat()
+                val h = coords.size.height.toFloat()
+                onLanes(laneCenters(w, h).map { LanePoint(origin.x + it.x, origin.y + it.y) })
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val centers = laneCenters(size.width, size.height)
+            val laneWidth = size.width * (LANES_RIGHT - LANES_LEFT) / MAX_LANES
+            centers.forEachIndexed { i, c ->
+                val on = lit.getOrElse(i) { false }
+                drawRect(
+                    color = if (on) colors.primaryContainer else colors.surfaceContainer,
+                    topLeft = Offset(c.x - laneWidth / 2 + 4f, size.height * 0.4f),
+                    size = androidx.compose.ui.geometry.Size(laneWidth - 8f, size.height * 0.6f),
+                )
+                if (on) {
+                    drawCircle(colors.primary, laneRadius, c)
+                } else {
+                    drawCircle(colors.outline, laneRadius, c, style = Stroke(width = 3f))
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
+                StatusText(current)
+                when (block) {
+                    StartBlock.ACCESSIBILITY -> InlineMessage(stringResource(R.string.touch_test_need_a11y))
+                    StartBlock.AUTOSKIP -> InlineMessage(stringResource(R.string.touch_test_autoskip_busy))
+                    null -> Unit
+                }
+            }
+            Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                val running = current is TouchTestState.Starting || current is TouchTestState.Running
+                when {
+                    running -> AppButton(
+                        stringResource(R.string.touch_test_stop),
+                        onStop,
+                        modifier = Modifier.onGloballyPositioned { c ->
+                            val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+                            onStopButton(c.boundsInRoot().translate(loc[0].toFloat(), loc[1].toFloat()))
+                        },
+                        kind = ButtonKind.OUTLINED,
+                    )
+                    current is TouchTestState.Scoring -> AppButton(stringResource(R.string.touch_test_scoring), {}, loading = true)
+                    else -> {
+                        AppButton(
+                            stringResource(if (current is TouchTestState.Finished) R.string.touch_test_again else R.string.touch_test_start),
+                            onStart,
+                        )
+                        if (block == StartBlock.ACCESSIBILITY) {
+                            AppButton(stringResource(R.string.touch_test_need_a11y_action), onOpenAccessibility, kind = ButtonKind.TEXT)
+                        }
+                        AppButton(stringResource(R.string.touch_test_close), onClose, kind = ButtonKind.TEXT)
+                    }
+                }
+            }
+        }
+        val finished = current as? TouchTestState.Finished
+        if (finished != null) {
+            Surface(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(0.7f)
+                    .fillMaxHeight(0.62f)
+                    .padding(bottom = Spacing.lg),
+                shape = MaterialTheme.shapes.large,
+                tonalElevation = 3.dp,
+                shadowElevation = 3.dp,
+            ) {
+                ResultPanel(finished)
+            }
+        }
+    }
+}
+
+/** Tâm 6 làn trong khung rộng [w], cao [h]. */
+private fun laneCenters(w: Float, h: Float): List<Offset> {
+    val left = w * LANES_LEFT
+    val laneWidth = w * (LANES_RIGHT - LANES_LEFT) / MAX_LANES
+    return (0 until MAX_LANES).map { Offset(left + laneWidth * (it + 0.5f), h * LANE_Y) }
+}
+
+@Composable
+private fun StatusText(state: TouchTestState) {
+    val style = MaterialTheme.typography.bodyLarge
+    when (state) {
+        TouchTestState.Idle, is TouchTestState.Finished -> Text(stringResource(R.string.touch_test_intro), style = style)
+        is TouchTestState.Starting -> {
+            var now by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
+            LaunchedEffect(state) {
+                while (true) {
+                    now = android.os.SystemClock.uptimeMillis()
+                    delay(200)
+                }
+            }
+            val seconds = ceil((state.untilUptimeMs - now).coerceAtLeast(0) / 1000.0).toInt()
+            Text(stringResource(R.string.touch_test_starting, seconds), style = style)
+        }
+        is TouchTestState.Running -> {
+            val p = state.progress
+            val line = when (p.part) {
+                TouchTestPart.TAPS -> stringResource(R.string.touch_test_taps_progress, (p.doneChanges + 1) / 2, TAP_COUNT)
+                TouchTestPart.RANDOM -> stringResource(
+                    R.string.touch_test_random_progress,
+                    minutesCeil(p.remainingMs),
+                )
+            }
+            Text(line, style = style)
+            Text(stringResource(R.string.touch_test_total_remaining, minutesCeil(p.remainingMs)), style = MaterialTheme.typography.bodyMedium)
+        }
+        TouchTestState.Scoring -> Text(stringResource(R.string.touch_test_scoring), style = style)
+    }
+}
+
+private fun minutesCeil(ms: Long): Int = ceil(ms / 60_000.0).toInt()
+
+@Composable
+private fun ResultPanel(finished: TouchTestState.Finished) {
+    val report = finished.report
+    Column(
+        Modifier.padding(Spacing.lg).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        val (title, body) = when (report.verdict) {
+            Verdict.PASSED_ON_TEST_SCREEN -> stringResource(R.string.touch_test_passed) to stringResource(R.string.touch_test_passed_body)
+            Verdict.FAILED -> stringResource(R.string.touch_test_failed) to stringResource(R.string.touch_test_failed_body)
+            Verdict.INVALID -> stringResource(R.string.touch_test_invalid) to stringResource(
+                R.string.touch_test_invalid_body,
+                stringResource(reasonLabel(report.invalidReason)),
+            )
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(body, style = MaterialTheme.typography.bodyMedium)
+        report.criteria.forEach { CriterionRow(it) }
+        Text(
+            stringResource(if (finished.logFile != null) R.string.touch_test_log_saved else R.string.touch_test_log_failed),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun CriterionRow(c: Criterion) {
+    val colors = MaterialTheme.colorScheme
+    val (mark, color) = when (c.status) {
+        CriterionStatus.PASSED -> "✓" to colors.primary
+        CriterionStatus.FAILED -> "✗" to colors.error
+        CriterionStatus.INFO -> "·" to colors.onSurfaceVariant
+        CriterionStatus.NOT_RUN -> "–" to colors.onSurfaceVariant
+    }
+    val value = when (c.status) {
+        CriterionStatus.NOT_RUN -> stringResource(R.string.touch_test_not_run)
+        else -> buildString {
+            append(format(c.measured, c.unit))
+            when {
+                c.status == CriterionStatus.INFO -> append(" (").append(stringResource(R.string.touch_test_info)).append(')')
+                c.threshold != null -> append(" (").append(stringResource(R.string.touch_test_limit, format(c.threshold, c.unit))).append(')')
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text(mark, color = color, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(criterionLabel(c)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = if (c.status == CriterionStatus.FAILED) colors.error else colors.onSurface)
+    }
+}
+
+@Composable
+private fun format(value: Double?, unit: CriterionUnit): String = when {
+    value == null -> "–"
+    unit == CriterionUnit.COUNT -> value.roundToInt().toString()
+    unit == CriterionUnit.MS -> stringResource(R.string.touch_test_value_ms, String.format(Locale.ROOT, "%.1f", value))
+    else -> stringResource(R.string.touch_test_value_per_minute, String.format(Locale.ROOT, "%.2f", value))
+}
+
+@StringRes
+internal fun reasonLabel(reason: InvalidReason?): Int = when (reason) {
+    InvalidReason.HAND_TOUCH, null -> R.string.touch_test_reason_hand
+    InvalidReason.ACCESSIBILITY_OFF -> R.string.touch_test_reason_a11y
+    InvalidReason.SCREEN_OFF -> R.string.touch_test_reason_screen
+    InvalidReason.INCOMING_CALL -> R.string.touch_test_reason_call
+    InvalidReason.FOCUS_LOST -> R.string.touch_test_reason_focus_lost
+    InvalidReason.BACKGROUND -> R.string.touch_test_reason_background
+    InvalidReason.RECREATED -> R.string.touch_test_reason_recreated
+    InvalidReason.USER_STOPPED -> R.string.touch_test_reason_stopped
+}
+
+@StringRes
+internal fun criterionLabel(c: Criterion): Int = when (c.code) {
+    CriterionCode.TAPS_ALL_RECEIVED -> R.string.crit_taps_all_received
+    CriterionCode.TAPS_PRESS_P95_MINUS_P50 -> R.string.crit_taps_press_p95_p50
+    CriterionCode.TAPS_PRESS_P99_MINUS_P50 -> R.string.crit_taps_press_p99_p50
+    CriterionCode.TAPS_PRESS_P95 -> R.string.crit_taps_press_p95
+    CriterionCode.TAPS_RELEASE_P95_MINUS_P50 -> R.string.crit_taps_release_p95_p50
+    CriterionCode.TAPS_RELEASE_P99_MINUS_P50 -> R.string.crit_taps_release_p99_p50
+    CriterionCode.TAPS_RELEASE_P95 -> R.string.crit_taps_release_p95
+    CriterionCode.TAPS_MAX_LATENCY -> R.string.crit_taps_max
+    CriterionCode.TAPS_SLOW_COUNT -> R.string.crit_taps_slow
+    CriterionCode.RANDOM_NO_CANCELLED_GESTURES -> R.string.crit_random_cancelled
+    CriterionCode.RANDOM_NO_CANCEL_EVENTS -> R.string.crit_random_cancel_events
+    CriterionCode.RANDOM_ORDER_MATCHES -> R.string.crit_random_order
+    CriterionCode.RANDOM_CANCELS_PER_MINUTE -> R.string.crit_random_cancels_per_minute
+    CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE -> R.string.crit_random_run_breaks_per_minute
+    CriterionCode.RANDOM_HOLD_DEVIATION_P50 -> R.string.crit_random_hold_p50
+    CriterionCode.RANDOM_HOLD_DEVIATION_P95 -> R.string.crit_random_hold_p95
+    CriterionCode.RANDOM_HOLD_DEVIATION_MAX -> R.string.crit_random_hold_max
+    CriterionCode.ANOMALY_OFF_LANE -> R.string.crit_off_lane
+    CriterionCode.ANOMALY_EXTRA_POINTERS -> R.string.crit_extra_pointers
+    CriterionCode.ANOMALY_UNEXPECTED_DOWN -> R.string.crit_unexpected_down
+    CriterionCode.RUN_MAX_NEW_PRESSES -> R.string.crit_run_max_new_presses
+    CriterionCode.PART_NOT_RUN ->
+        if (c.part == TouchTestPart.RANDOM) R.string.crit_random_not_run else R.string.crit_taps_not_run
+}

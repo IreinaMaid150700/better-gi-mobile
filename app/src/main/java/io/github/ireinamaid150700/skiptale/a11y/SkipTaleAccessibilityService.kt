@@ -122,6 +122,28 @@ class SkipTaleAccessibilityService : AccessibilityService() {
         return dispatchGesture(gesture, callback, mainHandler)
     }
 
+    /**
+     * Gửi [gesture] cho bộ điều khiển chạm nhiều làn (màn Thử chạm, 千音雅集). Trả `false` khi hệ thống không nhận;
+     * trả `true` thì [onResult] được gọi đúng một lần trên [handler]: `true` khi hoàn thành, `false` khi bị hủy.
+     * Không đụng vào [tap] của AutoSkip.
+     */
+    fun dispatchLaneGesture(gesture: GestureDescription, handler: Handler, onResult: (completed: Boolean) -> Unit): Boolean {
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = onResult(true)
+
+            override fun onCancelled(gestureDescription: GestureDescription?) = onResult(false)
+        }
+        return dispatchGesture(gesture, callback, handler)
+    }
+
+    /**
+     * Ẩn hoặc hiện lại nút nổi, giữ nguyên vị trí (xem [OverlayController.setVisible]).
+     * Gọi được từ bất kỳ luồng nào; việc đổi chạy trên main thread.
+     */
+    fun setBubbleVisible(visible: Boolean) {
+        mainHandler.post { overlay?.setVisible(visible) }
+    }
+
     companion object {
         @Volatile
         var instance: SkipTaleAccessibilityService? = null

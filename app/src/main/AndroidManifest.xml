@@ -22,6 +22,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Màn Thử chạm (issue 8): nằm ngang; tự xử lý các thay đổi cấu hình thường gặp để không bị tạo lại giữa lúc chạy. -->
+        <activity
+            android:name=".touchtest.TouchTestActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection" />
+
         <service
             android:name=".a11y.SkipTaleAccessibilityService"
             android:exported="true"

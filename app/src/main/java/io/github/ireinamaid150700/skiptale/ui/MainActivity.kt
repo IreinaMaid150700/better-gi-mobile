@@ -43,6 +43,7 @@ import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.permission.ACCESSIBILITY_GRACE_MS
 import io.github.ireinamaid150700.skiptale.permission.PermissionReader
 import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
+import io.github.ireinamaid150700.skiptale.touchtest.TouchTestActivity
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -288,6 +289,7 @@ class MainActivity : ComponentActivity() {
                             onSampleCapture = { captureSample() },
                             onOpenSetup = { section = MainSection.SETUP },
                             onExportLogs = { exportLogs() },
+                            onOpenTouchTest = { startActivity(Intent(this@MainActivity, TouchTestActivity::class.java)) },
                         )
                         MainSection.ABOUT -> AboutSection(versionName = BuildConfig.VERSION_NAME, onOpenBetterGi = { openBetterGi() })
                     }
