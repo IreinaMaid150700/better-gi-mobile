@@ -97,6 +97,9 @@ private val GAME_CYCLE = listOf(
  */
 fun generateGameChanges(seed: Long = GAME_DEFAULT_SEED): List<LaneChange> = GameBuilder(Random(seed)).build()
 
+/** Bài 3 với [seed]: kịch bản [TouchTestPart.GAME] gồm các lần đổi của [generateGameChanges]. Cùng [seed] ra cùng kết quả. */
+fun generateGameScenario(seed: Long = GAME_DEFAULT_SEED): Scenario = Scenario(TouchTestPart.GAME, seed, generateGameChanges(seed))
+
 private class GameBuilder(private val rnd: Random) {
     private val changes = ArrayList<LaneChange>(GAME_EXPECTED_CHANGES)
 

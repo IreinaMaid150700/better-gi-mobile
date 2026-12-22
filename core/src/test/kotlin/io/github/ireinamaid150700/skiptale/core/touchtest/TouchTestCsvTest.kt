@@ -2,7 +2,9 @@ package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
+import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
+import io.github.ireinamaid150700.skiptale.core.touch.PressKind
 import org.junit.Test
 
 /** Giờ bắt đầu bài 1 của log giả, ms. */
@@ -15,10 +17,10 @@ private const val CSV_RANDOM_START_MS = 2_000_000L
 private val GAME_CSV_SCENARIO = Scenario(
     TouchTestPart.GAME, 1,
     listOf(
-        io.github.ireinamaid150700.skiptale.core.touch.LaneChange(0, 0, true, io.github.ireinamaid150700.skiptale.core.touch.PressKind.HOLD),
-        io.github.ireinamaid150700.skiptale.core.touch.LaneChange(100, 1, true, io.github.ireinamaid150700.skiptale.core.touch.PressKind.SHORT),
-        io.github.ireinamaid150700.skiptale.core.touch.LaneChange(150, 1, false),
-        io.github.ireinamaid150700.skiptale.core.touch.LaneChange(500, 0, false),
+        LaneChange(0, 0, true, PressKind.HOLD),
+        LaneChange(100, 1, true, PressKind.SHORT),
+        LaneChange(150, 1, false),
+        LaneChange(500, 0, false),
     ),
 )
 

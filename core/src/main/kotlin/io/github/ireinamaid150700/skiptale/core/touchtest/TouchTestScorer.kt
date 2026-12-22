@@ -14,7 +14,7 @@ import kotlin.math.ceil
  * @property lanePoints điểm của các làn; số phần tử là số làn hợp lệ.
  * @property scenarios kịch bản của các bài đã lên kế hoạch chạy trong lần này (một bài có trong đây mà không có cử chỉ
  *   nào là "chưa chạy", và làm lần chạy hợp lệ trượt); bài không có trong đây thì bỏ qua hoàn toàn.
- * @property gestures mọi cử chỉ đã gửi, cả hai bài.
+ * @property gestures mọi cử chỉ đã gửi, mọi bài.
  * @property touches mọi sự kiện chạm màn thử nhận được.
  * @property interruptions các việc làm gián đoạn lần chạy.
  * @property partStartNanos giờ bắt đầu của từng bài đã chạy, ns, cùng gốc `System.nanoTime`; giờ dự kiến của một
@@ -141,7 +141,7 @@ object TouchTestScorer {
     private class OrderResult(val mismatches: Int, val holdDeviationsNanos: List<Long>)
 
     /** Kết quả của một bài so thứ tự (bài 2 hoặc bài 3). */
-    private class RandomResult(
+    private class OrderedPartResult(
         val lost: Int,
         val cancelEvents: Int,
         val order: OrderResult,
@@ -301,21 +301,21 @@ object TouchTestScorer {
 
     /**
      * Cặp ngắt lượt mà UP lẫn DOWN đều đã nhận được. [events] là sự kiện của các cặp đó, bộ chấm bỏ qua khi so thứ
-     * tự. [split] là số cặp của bài 2 có hai sự kiện lệch giờ: Android tạo cả hai trong một bước, nên lệch giờ nghĩa là
-     * nốt giữ bị gián đoạn thật.
+     * tự. [split] là số cặp của từng bài (bài 2 và bài 3) có hai sự kiện lệch giờ: Android tạo cả hai trong một bước,
+     * nên lệch giờ nghĩa là nốt giữ bị gián đoạn thật.
      */
-    private class BreakPairs(val events: Set<TouchRecord>, val split: Int)
+    private class BreakPairs(val events: Set<TouchRecord>, val split: Map<TouchTestPart, Int>)
 
     private fun receivedBreakPairs(matching: Matching): BreakPairs {
         val events = Collections.newSetFromMap(IdentityHashMap<TouchRecord, Boolean>())
-        var split = 0
+        val split = HashMap<TouchTestPart, Int>()
         for (list in matching.cmds.values) for (c in list) {
             if (c.down) continue // mỗi cặp xét một lần, từ lệnh nhả
             val up = c.event ?: continue
             val down = c.breakPartner?.event ?: continue
             events += up
             events += down
-            if (c.part != TouchTestPart.TAPS && up.eventNanos != down.eventNanos) split++
+            if (c.part != TouchTestPart.TAPS && up.eventNanos != down.eventNanos) split.merge(c.part, 1, Int::plus)
         }
         return BreakPairs(events, split)
     }
@@ -446,7 +446,6 @@ object TouchTestScorer {
 
     // ---- Bài 1
 
-    
     /** Một lần nhấn của kịch bản bài 1 và các lệnh đã gửi gắn với nó. */
     private class TapSlot(val lane: Int, val level: Long, val downNanos: Long, val upNanos: Long) {
         var down: Cmd? = null
@@ -522,7 +521,7 @@ object TouchTestScorer {
         held: List<List<Interval>>,
         matching: Matching,
         laneCount: Int,
-    ): RandomResult {
+    ): OrderedPartResult {
         val gestures = input.gestures.filter { it.part == part }
         val cancelEventTimes = cancelEventTimes(touches) { it.part == part }
         val start = input.partStartNanos[part]
@@ -541,7 +540,7 @@ object TouchTestScorer {
             breaks = countByMinute(gestures, start, end) { it.runBreak && it.outcome != GestureOutcome.REJECTED }
             cancelEventCounts = countTimesByMinute(cancelEventTimes, start, end)
         }
-        return RandomResult(
+        return OrderedPartResult(
             gestures.count { it.isLost() }, cancelEventTimes.size, order, ruleStats(rules, gestures),
             cancels.mapIndexed { i, n -> MinuteCancels(i + 1, n) },
             if (elapsedMinutes > 0) cancels.sum() / elapsedMinutes else null,
@@ -637,7 +636,7 @@ object TouchTestScorer {
         val firstCancel = (markers + rec.filter { it.action == TouchAction.CANCEL }.map { it.eventNanos }).minOrNull()
         val expected = expectedNotes(scenario, startNanos, rules, laneCount)
         val scenarioCount = IntArray(laneCount) { expected[it].size * 2 }
-        var mismatches = breaks.split
+        var mismatches = breaks.split[part] ?: 0
         val deviations = ArrayList<Long>()
         for (lane in 0 until laneCount) {
             val events = rec.filter { it.lane == lane }.sortedBy { it.eventNanos }
@@ -716,8 +715,8 @@ object TouchTestScorer {
 
     private fun buildCriteria(
         taps: TapsResult,
-        random: RandomResult,
-        game: RandomResult,
+        random: OrderedPartResult,
+        game: OrderedPartResult,
         anomalies: Anomalies,
         maxNewPresses: Int,
         planned: Set<TouchTestPart>,
@@ -774,8 +773,8 @@ object TouchTestScorer {
             b.info(CriterionCode.GAME_UNAVOIDABLE, gp, gameRun, r.unavoidable.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_DROPPED, gp, gameRun, r.dropped.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_DELAYED, gp, gameRun, r.delayed.toDouble(), CriterionUnit.COUNT)
-            b.info(CriterionCode.GAME_MAX_DELAY_MS, gp, gameRun, (r.maxDelayMs ?: 0L).toDouble(), CriterionUnit.MS)
-            b.info(CriterionCode.GAME_MAX_SHORT_OF_MIN_MS, gp, gameRun, (r.maxShortOfMinMs ?: 0L).toDouble(), CriterionUnit.MS)
+            b.info(CriterionCode.GAME_MAX_DELAY_MS, gp, gameRun, r.maxDelayMs?.toDouble(), CriterionUnit.MS)
+            b.info(CriterionCode.GAME_MAX_SHORT_OF_MIN_MS, gp, gameRun, r.maxShortOfMinMs?.toDouble(), CriterionUnit.MS)
             b.info(CriterionCode.GAME_RUN_BREAKS, gp, gameRun, r.breaks.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_CANCEL_EVENTS_PER_MINUTE, gp, gameRun, game.cancelEventsPerMinute, CriterionUnit.PER_MINUTE)
         }

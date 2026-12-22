@@ -72,7 +72,7 @@ enum class CriterionCode {
     /** Chung: số lần làn nhận DOWN khi không có lệnh nhấn nào chưa ghép. */
     ANOMALY_UNEXPECTED_DOWN,
 
-    /** Chung, tham khảo: số lần nhấn mới lớn nhất trong một lượt chạm (`newPressesInRun`), mọi cử chỉ cả hai bài. */
+    /** Chung, tham khảo: số lần nhấn mới lớn nhất trong một lượt chạm (`newPressesInRun`), mọi cử chỉ của mọi bài. */
     RUN_MAX_NEW_PRESSES,
 
     /** Bài 2, tham khảo: số lần nhấn bị bỏ vì chạm trần khi giữ từ 2 nốt giữ (số làn bị bỏ, cộng mọi lần). */
@@ -136,7 +136,7 @@ enum class CriterionUnit { MS, COUNT, PER_MINUTE }
 /**
  * Một dòng của danh sách tiêu chí.
  *
- * @property part bài của tiêu chí; `null` = chung cho cả hai bài.
+ * @property part bài của tiêu chí; `null` = chung cho mọi bài.
  * @property measured giá trị đo được; `null` khi không đo được (chưa chạy, hoặc không có mẫu).
  * @property threshold ngưỡng: đạt khi [measured] ≤ ngưỡng; `null` với tiêu chí chỉ tham khảo.
  */
@@ -205,7 +205,7 @@ data class MinuteCancels(val minute: Int, val count: Int)
  * @property cancelEventsPerMinute số sự kiện hủy màn thử nhận được mỗi phút của bài 2, trung bình; `null` như
  *   [cancelsPerMinute]. Khác [cancelsPerMinute]: đây đếm sự kiện chạm `ACTION_CANCEL`, kể cả khi cử chỉ không báo hủy.
  * @property cancelEventsByMinute số sự kiện hủy màn thử nhận được của từng phút bài 2 đã chạy.
- * @property systemCanceledEvents số sự kiện hủy màn thử nhận được có cờ [FLAG_CANCELED] và thuộc bài 1 hoặc bài 2 (bỏ sự kiện không thuộc bài nào); mỗi sự kiện tính một
+ * @property systemCanceledEvents số sự kiện hủy màn thử nhận được có cờ [FLAG_CANCELED] và thuộc một bài (bài 1, 2 hoặc 3; bỏ sự kiện không thuộc bài nào); mỗi sự kiện tính một
  *   lần dù có nhiều con trỏ. Lớn hơn 0 nghĩa là hệ thống Android đã giành chạm.
  * @property gameHoldDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản ở Bài 3, chỉ tính nốt giữ
  *   ([io.github.ireinamaid150700.skiptale.core.touch.PressKind.HOLD]); `null` khi Bài 3 chưa chạy.

@@ -3,6 +3,7 @@ package io.github.ireinamaid150700.skiptale.core.touchtest
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
+import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
 import io.github.ireinamaid150700.skiptale.core.touch.PressKind
 import org.junit.Test
 
@@ -24,6 +25,18 @@ private val BREAK_GAME = Scenario(
     listOf(
         LaneChange(0, 0, true, PressKind.HOLD), LaneChange(100, 1, true, PressKind.SHORT), LaneChange(150, 1, false),
         LaneChange(1000, 2, true, PressKind.SHORT), LaneChange(1050, 2, false), LaneChange(2000, 0, false),
+    ),
+)
+
+/**
+ * Bài 3 có cử chỉ ngắt lúc chạm trần: làn 0 giữ 0..2000; làn 2 nốt ngắn 900..950 (bị nhả sớm); làn 4 nốt ngắn 930..980,
+ * nhấn lúc đang giữ làn 0 và làn 2 nên bộ điều khiển ngắt lượt ở 930.
+ */
+private val CEILING_GAME = Scenario(
+    TouchTestPart.GAME, 1,
+    listOf(
+        LaneChange(0, 0, true, PressKind.HOLD), LaneChange(900, 2, true, PressKind.SHORT), LaneChange(930, 4, true, PressKind.SHORT),
+        LaneChange(950, 2, false), LaneChange(980, 4, false), LaneChange(2000, 0, false),
     ),
 )
 
@@ -175,5 +188,84 @@ class GameScoringTest {
         assertThat(withRule.measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(0.0)
         assertThat(withRule.measured(CriterionCode.RANDOM_DROPPED)).isEqualTo(1.0)
         assertThat(withRule.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
+    }
+
+    /**
+     * Log của [CEILING_GAME]: ở lần nhấn làn 4 là một cử chỉ ngắt lượt `[0:U@1, 2:U@1, 0:D@1, 4:D@1]` (nhả nốt ngắn làn 2,
+     * nhả rồi nhấn lại nốt giữ làn 0, nhấn làn 4); lần nhả theo lịch của làn 2 không bao giờ được gửi. [rePressLateMs] làm
+     * DOWN nhấn lại làn 0 tới trễ so với UP.
+     */
+    private fun ceilingLog(startNanos: Long, scenario: Scenario = CEILING_GAME, rePressLateMs: Long = 0): FakeLog {
+        val log = FakeLog(scenario, startNanos)
+        val i = scenario.changes.indexOfFirst { it.lane == 4 && it.down }
+        log.gestures[i] = log.gestures[i].copy(
+            heldBefore = 2, heldAfter = 2, strokeCount = 4, runBreak = true, newPressesInRun = 3,
+            changes = listOf(PlannedChange(0, false, 1), PlannedChange(2, false, 1), PlannedChange(0, true, 1), PlannedChange(4, true, 1)),
+        )
+        val down4 = log.touches[i]
+        fun at(lane: Int, action: TouchAction, pointerCount: Int) =
+            down4.copy(action = action, pointerId = lane, lane = lane, x = LANE_POINTS[lane].x, y = LANE_POINTS[lane].y, pointerCount = pointerCount)
+        log.touches.removeAt(i)
+        log.touches.addAll(
+            i,
+            listOf(
+                at(2, TouchAction.UP, 2), at(0, TouchAction.UP, 1), at(0, TouchAction.DOWN, 1).shifted(rePressLateMs),
+                at(4, TouchAction.DOWN, 2),
+            ),
+        )
+        val early = scenario.changes.indexOfFirst { it.lane == 2 && !it.down }
+        // Lần nhả theo lịch của làn 2 bị bỏ qua: không có cử chỉ, không có sự kiện (các chỉ số sau i đã dịch thêm 3 sự kiện).
+        log.gestures.removeAt(early)
+        log.touches.removeAt(early + 3)
+        return log
+    }
+
+    private val earlyRelease = RuleRecord(TouchTestPart.GAME, g0 + 931 * NS_PER_MS, RuleKind.EARLY_RELEASE, setOf(2), laneMs = mapOf(2 to 31L))
+
+    @Test fun `a ceiling break with an early release of a short note passes when every event arrives`() {
+        val r = score(ceilingLog(g0), listOf(earlyRelease), CEILING_GAME)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(r.failedCriteria).isEmpty()
+        assertThat(r.measured(CriterionCode.GAME_RUN_BREAKS)).isEqualTo(1.0)
+        assertThat(r.measured(CriterionCode.GAME_EARLY_RELEASES)).isEqualTo(1.0)
+        assertThat(r.measured(CriterionCode.ANOMALY_UNEXPECTED_DOWN)).isEqualTo(0.0)
+    }
+
+    @Test fun `a ceiling break whose held note is pressed again late counts one order error`() {
+        val r = score(ceilingLog(g0, rePressLateMs = 5), listOf(earlyRelease), CEILING_GAME)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(1.0)
+        assertThat(r.verdict).isEqualTo(Verdict.FAILED)
+    }
+
+    private fun twoPartInput(randomLateMs: Long, gameLateMs: Long): TouchTestInput {
+        val r0 = g0 + 100_000_000_000L
+        val random = breakLog(r0, reDownLateMs = randomLateMs)
+        val game = breakLog(g0, scenario = BREAK_GAME, reDownLateMs = gameLateMs)
+        return TouchTestInput(
+            LANE_POINTS, mapOf(TouchTestPart.RANDOM to BREAK_RANDOM, TouchTestPart.GAME to BREAK_GAME),
+            random.gestures + game.gestures, (random.touches + game.touches).sortedBy { it.eventNanos }, emptyList(),
+            mapOf(TouchTestPart.RANDOM to r0, TouchTestPart.GAME to g0),
+            mapOf(TouchTestPart.RANDOM to r0 + BREAK_RANDOM_END_AFTER_MS * NS_PER_MS, TouchTestPart.GAME to g0 + endAfterMs * NS_PER_MS),
+            true,
+        )
+    }
+
+    @Test fun `a split break pair of part two is not counted against part three`() {
+        val r = TouchTestScorer.score(twoPartInput(randomLateMs = 5, gameLateMs = 0))
+        assertThat(r.measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(1.0)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+    }
+
+    @Test fun `a split break pair of part three is not counted against part two`() {
+        val r = TouchTestScorer.score(twoPartInput(randomLateMs = 0, gameLateMs = 5))
+        assertThat(r.measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(1.0)
+    }
+
+    @Test fun `without delayed or unavoidable records the maximum criteria have no value`() {
+        val r = score(FakeLog(SMALL_GAME, g0))
+        assertThat(r.measured(CriterionCode.GAME_MAX_DELAY_MS)).isNull()
+        assertThat(r.measured(CriterionCode.GAME_MAX_SHORT_OF_MIN_MS)).isNull()
+        assertThat(r.criteria.single { it.code == CriterionCode.GAME_MAX_DELAY_MS }.status).isEqualTo(CriterionStatus.INFO)
     }
 }
