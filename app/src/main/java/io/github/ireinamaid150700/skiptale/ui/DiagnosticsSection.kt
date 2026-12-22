@@ -5,9 +5,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.core.music.MeasurePhase
 import io.github.ireinamaid150700.skiptale.core.music.MeasureStopReason
 import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
-import io.github.ireinamaid150700.skiptale.music.MeasurePhase
 import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
 import io.github.ireinamaid150700.skiptale.ui.components.ButtonKind

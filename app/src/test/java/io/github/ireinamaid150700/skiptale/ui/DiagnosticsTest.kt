@@ -20,9 +20,9 @@ import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
+import io.github.ireinamaid150700.skiptale.core.music.MeasurePhase
 import io.github.ireinamaid150700.skiptale.core.music.MeasureStopReason
 import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
-import io.github.ireinamaid150700.skiptale.music.MeasurePhase
 import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
 import kotlinx.coroutines.CoroutineScope
