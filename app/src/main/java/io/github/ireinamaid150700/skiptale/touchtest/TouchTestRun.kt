@@ -5,6 +5,7 @@ import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
 import io.github.ireinamaid150700.skiptale.core.touch.ChangeBatch
+import io.github.ireinamaid150700.skiptale.core.touch.ControllerTimer
 import io.github.ireinamaid150700.skiptale.core.touch.ControllerEvent
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
@@ -102,7 +103,11 @@ class TouchTestRun(
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
                 .onFailure { AppLog.w("touch test: cannot raise thread priority: $it") }
             dispatcher = AccessibilityLaneDispatcher(handler) { id, outcome -> controller.onGestureResult(id, outcome) }
-            controller = MultiLaneTouchController(lanes, dispatcher, clockNanos, ::onControllerEvent)
+            val timer = ControllerTimer { delayNanos, action ->
+                val delayMs = (delayNanos + 999_999) / 1_000_000 // làm tròn lên
+                handler.postAtTime({ action() }, token, SystemClock.uptimeMillis() + delayMs)
+            }
+            controller = MultiLaneTouchController(lanes, dispatcher, clockNanos, timer, listener = ::onControllerEvent)
             scheduleWatchdog()
             handler.postAtTime({ startPart(0) }, token, SystemClock.uptimeMillis() + leadMs)
         }
@@ -148,7 +153,7 @@ class TouchTestRun(
         val now = SystemClock.uptimeMillis()
         while (batchIndex < batches.size && partStartUptimeMs + batches[batchIndex].atMs <= now) {
             val b = batches[batchIndex++]
-            controller.apply(b.pressed, b.released)
+            controller.apply(b)
         }
         reportProgress(now)
         if (batchIndex < batches.size) {
@@ -204,6 +209,9 @@ class TouchTestRun(
                 dispatcher.forget()
                 AppLog.w("touch test reset after gesture ${event.causeId}, lanes lost ${event.lanesLost}")
             }
+            // Ghi log các luật né: phần nối Bài 3 (#15) thêm vào CSV.
+            is ControllerEvent.EarlyRelease, is ControllerEvent.Unavoidable,
+            is ControllerEvent.Dropped, is ControllerEvent.Delayed -> Unit
         }
     }
 

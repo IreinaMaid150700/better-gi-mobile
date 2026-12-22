@@ -15,6 +15,37 @@ const val MAX_LANES = 6
  */
 const val MAX_NEW_PRESSES_PER_RUN = 10
 
+/**
+ * Tham số của các luật né cử chỉ hệ thống của ColorOS trong [MultiLaneTouchController] (issue #15, thư Tech lead
+ * ngày 2026-12-22).
+ *
+ * @property thirdFingerWindowMs luật 300 ms: không để có ngón thứ 3 đang giữ khi ngón thứ 3 tính từ mới nhất đặt xuống
+ *   chưa quá số ms này. Mặc định 350 (300 cộng biên an toàn).
+ * @property minShortHoldMs nốt ngắn chỉ được nhả sớm khi đã giữ ít nhất số ms này. Mặc định 30.
+ * @property proactiveBreakPresses ngắt lượt chủ động khi lượt đã có từ số lần nhấn mới này trở lên mà chỉ còn một ngón
+ *   giữ, và ngón đó là nốt giữ. Mặc định 6.
+ */
+data class TouchRules(
+    val thirdFingerWindowMs: Long = 350,
+    val minShortHoldMs: Long = 30,
+    val proactiveBreakPresses: Int = 6,
+) {
+    init {
+        require(thirdFingerWindowMs >= 0) { "thirdFingerWindowMs $thirdFingerWindowMs < 0" }
+        require(minShortHoldMs >= 0) { "minShortHoldMs $minShortHoldMs < 0" }
+        require(proactiveBreakPresses in 1..MAX_NEW_PRESSES_PER_RUN) { "proactiveBreakPresses $proactiveBreakPresses" }
+    }
+}
+
+/**
+ * Hẹn giờ của [MultiLaneTouchController], chỉ dùng khi phải đợi một nốt ngắn giữ đủ [TouchRules.minShortHoldMs]
+ * (tối đa chừng ấy ms). Phần Android dùng `Handler.postDelayed` trên luồng của bộ điều khiển; [action] phải chạy trên
+ * luồng đó.
+ */
+fun interface ControllerTimer {
+    fun schedule(delayNanos: Long, action: () -> Unit)
+}
+
 /** Điểm chạm cố định của một làn, tọa độ pixel trên màn hình thật. */
 data class LanePoint(val x: Float, val y: Float)
 
@@ -144,4 +175,35 @@ sealed interface ControllerEvent {
      * [lanesLost] là các làn đang giữ lúc đặt lại.
      */
     data class Reset(override val atNanos: Long, val causeId: Long, val lanesLost: Set<Int>) : ControllerEvent
+
+    // Các sự kiện dưới đây báo một luật né (xem [TouchRules]) đã đổi lô đang xử lý. Mỗi sự kiện đến ngay trước [Sent]
+    // của cử chỉ mà nó đổi, trừ [Delayed] (đến lúc bắt đầu đợi) và [Dropped] khi lô không còn gì để gửi.
+
+    /** Cử chỉ kế tiếp nhả sớm các nốt ngắn trong [heldMs] (làn → số ms đã giữ). Lần nhả theo lịch sau đó bị bỏ qua. */
+    data class EarlyRelease(override val atNanos: Long, val heldMs: Map<Int, Long>) : ControllerEvent
+
+    /**
+     * Không né được luật 300 ms: cử chỉ kế tiếp vẫn nhấn [pressed], khi đó có [fingersInWindow] ngón (tính cả các lần
+     * nhấn này) đặt xuống chưa quá [TouchRules.thirdFingerWindowMs]. [shortOfMinMs]: các nốt ngắn đang giữ mà chưa đủ
+     * [TouchRules.minShortHoldMs] nên không nhả sớm được, kèm số ms còn thiếu.
+     */
+    data class Unavoidable(
+        override val atNanos: Long,
+        val pressed: Set<Int>,
+        val fingersInWindow: Int,
+        val shortOfMinMs: Map<Int, Long>,
+    ) : ControllerEvent
+
+    /**
+     * Chạm trần [MAX_NEW_PRESSES_PER_RUN] khi đang giữ từ 2 nốt giữ ([holds]): bỏ lần nhấn [lanes], không ngắt lượt.
+     * Lần nhả theo lịch sau đó của các làn này bị bỏ qua.
+     */
+    data class Dropped(override val atNanos: Long, val lanes: Set<Int>, val holds: Set<Int>) : ControllerEvent
+
+    /**
+     * Chạm trần khi còn nốt ngắn chưa giữ đủ [TouchRules.minShortHoldMs]: lô đang xử lý đợi [delayMs] ms rồi mới gửi
+     * (một cử chỉ nhả các nốt ngắn, ngắt lượt nốt giữ và nhấn làn mới). [shortOfMinMs]: làn → số ms còn thiếu. Các lô
+     * đến sau xếp hàng sau lô này.
+     */
+    data class Delayed(override val atNanos: Long, val delayMs: Long, val shortOfMinMs: Map<Int, Long>) : ControllerEvent
 }

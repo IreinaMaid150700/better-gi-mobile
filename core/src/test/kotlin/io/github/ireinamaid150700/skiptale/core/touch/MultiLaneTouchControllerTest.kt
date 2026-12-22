@@ -22,7 +22,10 @@ class MultiLaneTouchControllerTest {
     private val dispatcher = RecordingDispatcher()
     private val events = mutableListOf<ControllerEvent>()
     private var now = 0L
-    private val controller = MultiLaneTouchController(lanes, dispatcher, { now }, { events += it })
+    /** Hẹn giờ giả: chỉ ghi lại (lúc tới hạn, việc cần chạy); test tự chạy. */
+    private val timers = mutableListOf<Pair<Long, () -> Unit>>()
+    private val timer = ControllerTimer { delayNanos, action -> timers += (now + delayNanos) to action }
+    private val controller = MultiLaneTouchController(lanes, dispatcher, { now }, timer, listener = { events += it })
 
     private fun lastPlan() = dispatcher.sent.last().second
     private fun lastId() = dispatcher.sent.last().first
@@ -391,10 +394,10 @@ class MultiLaneTouchControllerTest {
         assertThrows(IllegalArgumentException::class.java) { controller.press(6) }
         assertThrows(IllegalArgumentException::class.java) { controller.release(-1) }
         assertThrows(IllegalArgumentException::class.java) {
-            MultiLaneTouchController((0..6).map { LanePoint(0f, 0f) }, dispatcher, { 0 })
+            MultiLaneTouchController((0..6).map { LanePoint(0f, 0f) }, dispatcher, { 0 }, timer)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            MultiLaneTouchController(emptyList(), dispatcher, { 0 })
+            MultiLaneTouchController(emptyList(), dispatcher, { 0 }, timer)
         }
     }
 

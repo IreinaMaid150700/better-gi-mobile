@@ -168,7 +168,9 @@ class ControllerAgainstAndroidRulesTest {
 
         /** Sự kiện của bộ điều khiển xen với lúc kết quả cử chỉ được đưa về, theo thứ tự xảy ra. */
         val timeline = ArrayList<Any>()
-        val controller = MultiLaneTouchController(lanes, fake, { sim.scheduler.nowNanos }, {
+        val controller = MultiLaneTouchController(lanes, fake, { sim.scheduler.nowNanos }, { delayNanos, action ->
+            sim.scheduler.postAt(sim.scheduler.nowMs + (delayNanos + 999_999) / 1_000_000) { action() }
+        }, listener = {
             events += it
             timeline += it
             fake.onControllerEvent(it) // như AccessibilityLaneDispatcher.forget() khi có Reset

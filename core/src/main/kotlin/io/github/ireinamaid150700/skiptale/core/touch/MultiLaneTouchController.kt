@@ -20,13 +20,17 @@ package io.github.ireinamaid150700.skiptale.core.touch
  * Không an toàn khi gọi từ nhiều luồng: mọi hàm, kể cả [onGestureResult], gọi trên cùng một luồng.
  *
  * @param lanes điểm chạm của từng làn, từ 1 đến [MAX_LANES] làn.
- * @param clockNanos đồng hồ đơn điệu cho [ControllerEvent.atNanos].
+ * @param clockNanos đồng hồ đơn điệu cho [ControllerEvent.atNanos] và cho các luật né.
+ * @param timer hẹn giờ cho lần đợi nốt ngắn giữ đủ thời gian tối thiểu (xem [ControllerEvent.Delayed]).
+ * @param rules tham số các luật né cử chỉ hệ thống.
  * @param listener nhận mọi sự kiện để ghi log; gọi đồng bộ.
  */
 class MultiLaneTouchController(
     lanes: List<LanePoint>,
     private val dispatcher: GestureDispatcher,
     private val clockNanos: () -> Long,
+    private val timer: ControllerTimer,
+    private val rules: TouchRules = TouchRules(),
     private val listener: (ControllerEvent) -> Unit = {},
 ) {
     private val lanes: List<LanePoint> = lanes.toList()
@@ -57,22 +61,28 @@ class MultiLaneTouchController(
     /** Làn đang giữ theo cử chỉ cuối cùng đã gửi (chưa tính các lô đang chờ). */
     val held: Set<Int> get() = sent
 
-    fun press(lane: Int) = apply(pressed = setOf(lane), released = emptySet())
+    fun press(lane: Int, kind: PressKind = PressKind.HOLD) =
+        apply(pressed = setOf(lane), released = emptySet(), short = if (kind == PressKind.SHORT) setOf(lane) else emptySet())
 
     fun release(lane: Int) = apply(pressed = emptySet(), released = setOf(lane))
 
     /** Nhả mọi làn đang giữ, kể cả làn sẽ được giữ sau các lô đang chờ. */
     fun releaseAll() = apply(pressed = emptySet(), released = lanes.indices.toSet())
 
+    /** Áp lô [batch] (xem [apply]). */
+    fun apply(batch: ChangeBatch) = apply(batch.pressed, batch.released, batch.short)
+
     /**
      * Áp một lô: nhấn các làn [pressed], nhả các làn [released], gửi đúng một cử chỉ (hoặc không gửi gì nếu
      * không có gì đổi). Nhấn làn đang giữ hay nhả làn không giữ thì bỏ qua. Một làn không được vừa nhấn vừa nhả
-     * trong cùng một lô; cặp nhả rồi nhấn lại phải đi hai lô (xem [batchChanges]).
+     * trong cùng một lô; cặp nhả rồi nhấn lại phải đi hai lô (xem [batchChanges]). [short] là các làn của [pressed]
+     * là nốt ngắn; còn lại là nốt giữ.
      */
-    fun apply(pressed: Set<Int>, released: Set<Int>) {
+    fun apply(pressed: Set<Int>, released: Set<Int>, short: Set<Int> = emptySet()) {
         (pressed + released).forEach { require(it in lanes.indices) { "lane $it not in ${lanes.indices}" } }
         require(pressed.intersect(released).isEmpty()) { "lanes ${pressed.intersect(released)} pressed and released in one batch" }
-        queue.addLast(Batch(pressed.toSet(), released.toSet()))
+        require(pressed.containsAll(short)) { "short lanes ${short - pressed} not pressed" }
+        queue.addLast(Batch(pressed.toSet(), released.toSet(), short.toSet()))
         pump()
     }
 
@@ -154,7 +164,7 @@ class MultiLaneTouchController(
         }
     }
 
-    private class Batch(val pressed: Set<Int>, val released: Set<Int>)
+    private class Batch(val pressed: Set<Int>, val released: Set<Int>, val short: Set<Int>)
 }
 
 /** Thời lượng mỗi nét, ms. */
