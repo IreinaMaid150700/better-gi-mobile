@@ -123,6 +123,37 @@ class TouchTestScorerTest {
         assertThat(r.invalidAtNanos).isEqualTo(e.eventNanos + 1)
     }
 
+    @Test fun `pressing the stop button is user stopped, not hand touch`() {
+        val e = someEvent
+        val press = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val move = press.copy(action = TouchAction.MOVE, eventNanos = press.eventNanos + 8 * NS_PER_MS, handledNanos = press.handledNanos + 8 * NS_PER_MS)
+        val stopAt = press.handledNanos + NS_PER_MS
+        val r = TouchTestScorer.score(
+            input(extraTouches = listOf(press, move), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt))),
+        )
+        assertThat(r.verdict).isEqualTo(Verdict.INVALID)
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(r.invalidAtNanos).isEqualTo(stopAt)
+    }
+
+    @Test fun `hand touch elsewhere stays hand touch when the stop button is pressed later`() {
+        val e = someEvent
+        val elsewhere = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 7, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val press = elsewhere.copy(pointerId = 8, eventNanos = e.eventNanos + 500 * NS_PER_MS, handledNanos = e.eventNanos + 501 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(extraTouches = listOf(elsewhere, press), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, press.handledNanos + NS_PER_MS))),
+        )
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
+        assertThat(r.invalidAtNanos).isEqualTo(elsewhere.eventNanos)
+    }
+
+    @Test fun `hand touch elsewhere without a stop is hand touch`() {
+        val e = someEvent
+        val elsewhere = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val r = TouchTestScorer.score(input(extraTouches = listOf(elsewhere)))
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
+    }
+
     @Test fun `other device id makes the run invalid`() {
         val e = someEvent
         val r = TouchTestScorer.score(input(extraTouches = listOf(e.copy(deviceId = 3))))

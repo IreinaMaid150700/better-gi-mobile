@@ -40,6 +40,9 @@ const val MAX_LANE_OFFSET_PX = 20f
 /** Cử chỉ bị hủy cách chạm tay không quá khoảng này thì lần chạy Không hợp lệ, ms. */
 const val CANCEL_NEAR_HAND_MS = 100L
 
+/** Từ lúc màn thử xử lý cú chạm vào nút Dừng tới lúc ghi lần dừng không quá khoảng này, ms. */
+const val STOP_PRESS_WINDOW_MS = 200L
+
 /** Ngưỡng bài 1 cho độ trễ lúc nhấn và lúc nhả (tính riêng): p95 − p50, ms. */
 const val MAX_P95_MINUS_P50_MS = 8L
 
@@ -202,7 +205,8 @@ object TouchTestScorer {
     private fun firstInvalid(input: TouchTestInput, hand: List<TouchRecord>): Pair<Long, InvalidReason>? {
         val candidates = ArrayList<Pair<Long, InvalidReason>>()
         input.interruptions.forEach { candidates += it.atNanos to it.reason }
-        hand.forEach { candidates += it.eventNanos to InvalidReason.HAND_TOUCH }
+        val stopPress = stopButtonPress(input.interruptions, hand)
+        hand.filter { it !in stopPress }.forEach { candidates += it.eventNanos to InvalidReason.HAND_TOUCH }
         for (g in input.gestures) {
             val r = g.resultNanos ?: continue
             if (g.outcome == GestureOutcome.CANCELLED &&
@@ -212,6 +216,24 @@ object TouchTestScorer {
             }
         }
         return candidates.minByOrNull { it.first }
+    }
+
+    /**
+     * Các bản ghi chạm tay của chính lần bấm nút Dừng. Cú chạm vào nút Dừng cũng là chạm tay và có giờ sự kiện sớm hơn
+     * giờ ghi lần dừng [InvalidReason.USER_STOPPED] (ghi ngay khi màn thử xử lý cú chạm đó), nên không loại ra thì lý do
+     * sớm nhất sẽ là chạm tay. Đó là các bản ghi cùng con trỏ, từ lần `DOWN` chạm tay mới nhất mà màn thử đã xử lý
+     * không quá [STOP_PRESS_WINDOW_MS] trước lần dừng đầu tiên, tới lúc ghi lần dừng. Chạm tay ở chỗ khác không bị loại.
+     */
+    private fun stopButtonPress(interruptions: List<Interruption>, hand: List<TouchRecord>): Set<TouchRecord> {
+        val stop = interruptions.filter { it.reason == InvalidReason.USER_STOPPED }.minByOrNull { it.atNanos }
+            ?: return emptySet()
+        val down = hand.filter {
+            it.action == TouchAction.DOWN && it.handledNanos <= stop.atNanos &&
+                stop.atNanos - it.handledNanos <= STOP_PRESS_WINDOW_MS * NS_PER_MS
+        }.maxByOrNull { it.eventNanos } ?: return emptySet()
+        return hand.filter {
+            it.pointerId == down.pointerId && it.eventNanos >= down.eventNanos && it.eventNanos <= stop.atNanos
+        }.toSet()
     }
 
     // ---- Lệnh và ghép
