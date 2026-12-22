@@ -60,7 +60,8 @@ Che UID phủ một mảng màu đặc lên UID ở góc dưới bên phải khi
 
 - UID trong menu Paimon, hồ sơ, danh sách bạn bè và các màn khác của game: người xem vẫn đọc được số ở đó.
 - Khi quay hoặc chia sẻ kiểu "một ứng dụng" (Android 14 trở lên): video nhiều khả năng không có mảng che. Hãy chọn chia sẻ toàn màn hình.
-- Hình thu nhỏ của game ở màn Đa nhiệm có thể còn UID.
+- Hình thu nhỏ của game ở màn Đa nhiệm và lúc vuốt thoát có thể còn UID.
+- Ảnh do chế độ chụp ảnh trong game tạo ra, nếu ảnh đó không qua màn hình: có thể không có mảng che.
 - Game ở nửa màn hình hoặc trong cửa sổ nổi: mảng che ẩn.
 - Mỗi lần mở game, quay lại game hoặc mở khóa máy, số có thể lộ một nhịp ngắn trước khi mảng che hiện.
 
