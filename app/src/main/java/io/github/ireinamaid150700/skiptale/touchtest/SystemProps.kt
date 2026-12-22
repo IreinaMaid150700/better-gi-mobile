@@ -1,6 +1,8 @@
 package io.github.ireinamaid150700.skiptale.touchtest
 
 import io.github.ireinamaid150700.skiptale.log.AppLog
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Thuộc tính hệ thống ghi bản ColorOS (máy OPPO, và OnePlus, realme đời mới), ghi vào đầu log Thử chạm. Máy khác không
@@ -12,18 +14,22 @@ internal val COLOR_OS_PROPS = listOf(
     "ro.build.version.oplusrom.display", // tên hiển thị, có ở một số bản mới
 )
 
-/** Đọc [keys] bằng lệnh `getprop` (không dùng API ẩn). Không đọc được thì mọi giá trị rỗng. */
-internal fun readSystemProps(keys: List<String>): Map<String, String> {
-    val output = runCatching {
-        val process = ProcessBuilder("getprop").redirectErrorStream(true).start()
-        val text = process.inputStream.bufferedReader().use { it.readText() }
-        process.waitFor()
-        text
-    }.getOrElse {
-        AppLog.w("getprop failed: $it")
-        ""
+/**
+ * Đọc [keys] bằng lệnh `getprop` (không dùng API ẩn), chờ tối đa [timeoutMs] ms. Quá thời gian thì hủy tiến trình, ghi
+ * log và trả giá trị rỗng cho mọi khóa; lỗi khác cũng vậy. Chạy chặn luồng gọi, nên không gọi trên luồng chính.
+ */
+internal fun readSystemProps(keys: List<String>, timeoutMs: Long = 2_000): Map<String, String> = runCatching {
+    val process = ProcessBuilder("getprop").redirectErrorStream(true).start()
+    val output = CompletableFuture.supplyAsync { process.inputStream.bufferedReader().use { it.readText() } }
+    if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+        process.destroyForcibly()
+        AppLog.w("getprop timed out after $timeoutMs ms")
+        return keys.associateWith { "" }
     }
-    return parseGetprop(output, keys)
+    parseGetprop(output.get(timeoutMs, TimeUnit.MILLISECONDS), keys)
+}.getOrElse {
+    AppLog.w("getprop failed: $it")
+    keys.associateWith { "" }
 }
 
 /** Lấy giá trị của [keys] từ đầu ra của `getprop` (mỗi dòng `[khóa]: [giá trị]`); khóa không có thì rỗng. */

@@ -54,6 +54,9 @@ class TouchTestActivity : ComponentActivity() {
 
     private var message by mutableStateOf<StartBlock?>(null)
 
+    /** Thuộc tính ColorOS, đọc một lần trên luồng nền khi màn mở; rỗng cho tới khi đọc xong. */
+    @Volatile private var colorOsProps: Map<String, String> = COLOR_OS_PROPS.associateWith { "" }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Activity bị tạo lại giữa lúc chạy: lần chạy đó không còn tin được.
@@ -71,6 +74,7 @@ class TouchTestActivity : ComponentActivity() {
         }
         requestHighestRefreshRate()
         hideSystemBars()
+        Thread { colorOsProps = readSystemProps(COLOR_OS_PROPS) }.apply { isDaemon = true }.start()
         setContent {
             SkipTaleTheme {
                 TouchTestScreen(
@@ -252,7 +256,7 @@ class TouchTestActivity : ComponentActivity() {
             "android.sdk" to Build.VERSION.SDK_INT.toString(),
             "rom.display" to Build.DISPLAY,
             "rom.incremental" to Build.VERSION.INCREMENTAL,
-        ) + readSystemProps(COLOR_OS_PROPS).toList() + listOf(
+        ) + colorOsProps.toList() + listOf(
             "screen.real" to "${w}x$h",
             "screen.densityDpi" to ScreenMetrics.densityDpi(this).toString(),
             "display.modes" to display?.supportedModes?.joinToString(" ") { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}" }.orEmpty(),
