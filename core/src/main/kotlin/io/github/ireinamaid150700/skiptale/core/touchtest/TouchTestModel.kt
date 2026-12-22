@@ -1,6 +1,8 @@
 package io.github.ireinamaid150700.skiptale.core.touchtest
 
+import io.github.ireinamaid150700.skiptale.core.touch.ControllerEvent
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
+import io.github.ireinamaid150700.skiptale.core.touch.GesturePlan
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
 
@@ -30,6 +32,10 @@ data class Scenario(val part: TouchTestPart, val seed: Long, val changes: List<L
  * @property heldAfter số làn còn giữ sau cử chỉ.
  * @property changes các lần nhấn, nhả cử chỉ này tạo ra, kèm lúc xảy ra tính từ [sentNanos].
  * @property outcome `null` khi lần chạy kết thúc trước lúc có kết quả.
+ * @property runBreak cử chỉ ngắt lượt chạm (xem [GesturePlan.breaksRun]): mỗi làn giữ tiếp có một cặp nhả rồi nhấn
+ *   cùng mốc trong [changes]; bộ chấm chấp nhận cặp đó.
+ * @property newPressesInRun số lần nhấn mới của lượt chạm hiện tại tính cả cử chỉ này
+ *   (xem [ControllerEvent.Sent.newPressesInRun]).
  */
 data class GestureRecord(
     val part: TouchTestPart,
@@ -41,6 +47,8 @@ data class GestureRecord(
     val changes: List<PlannedChange>,
     val outcome: GestureOutcome?,
     val resultNanos: Long?,
+    val runBreak: Boolean = false,
+    val newPressesInRun: Int = 0,
 )
 
 /** Loại sự kiện chạm, đã gộp `POINTER_DOWN` vào [DOWN] và `POINTER_UP` vào [UP]. */

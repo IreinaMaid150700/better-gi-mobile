@@ -10,6 +10,10 @@ package io.github.ireinamaid150700.skiptale.core.touch
  *   cử chỉ thường kế tiếp chờ tới khi các cử chỉ đang bay (sau lần đặt lại gần nhất) có kết quả rồi mới gửi.
  *   Các lô đến trong lúc chờ được xếp hàng, mỗi lô vẫn là một cử chỉ, đúng thứ tự.
  *
+ * Android chỉ có 10 mã ngón cho một lượt chạm liên tục (xem [MAX_NEW_PRESSES_PER_RUN]). Bộ điều khiển đếm số lần
+ * nhấn mới của lượt hiện tại, đếm lại từ đầu khi không còn ngón nào giữ qua một cử chỉ hoặc khi đặt lại. Lần nhấn
+ * mới nào làm lượt vượt trần thì cử chỉ của lô đó là cử chỉ ngắt lượt ([planRunBreak]): không bỏ lần nhấn nào.
+ *
  * Khi một cử chỉ bị hủy hoặc bị từ chối, coi như mọi làn đã nhả: đặt lại trạng thái và báo [ControllerEvent.Reset].
  * Các cử chỉ gửi trước lần đặt lại mà bị hủy sau đó không đặt lại lần nữa.
  *
@@ -39,6 +43,9 @@ class MultiLaneTouchController(
 
     /** Cử chỉ đã gửi, chưa có kết quả: mã → lượt (số lần đặt lại lúc gửi). */
     private val inFlight = HashMap<Long, Int>()
+
+    /** Số lần nhấn mới của lượt chạm hiện tại, tính tới cử chỉ cuối cùng đã gửi (xem [MAX_NEW_PRESSES_PER_RUN]). */
+    private var pressesInRun = 0
 
     private var epoch = 0
     private var nextId = 1L
@@ -91,6 +98,9 @@ class MultiLaneTouchController(
     private fun reset(causeId: Long) {
         val lost = sent
         sent = emptySet()
+        // Cử chỉ bị hủy thì Android xóa bảng mã ngón; cử chỉ bị từ chối chưa tới Android, nhưng cử chỉ kế tiếp là cử
+        // chỉ thường nên bảng cũng được xóa.
+        pressesInRun = 0
         epoch++
         listener(ControllerEvent.Reset(clockNanos(), causeId, lost))
     }
@@ -106,11 +116,20 @@ class MultiLaneTouchController(
             }
             if (sent.isEmpty() && inFlight.values.any { it == epoch }) return
             queue.removeFirst()
-            send(planGesture(lanes, sent, target))
+            val newPresses = (target - sent).size
+            // Không còn ngón nào giữ qua cử chỉ này: Android xóa bảng mã ngón khi ngón cuối nhả, trước các lần nhấn
+            // mới cùng mốc, nên chỉ các lần nhấn mới của cử chỉ này được tính.
+            val kept = sent.intersect(target)
+            when {
+                kept.isEmpty() -> send(planGesture(lanes, sent, target), newPresses)
+                pressesInRun + newPresses > MAX_NEW_PRESSES_PER_RUN ->
+                    send(planRunBreak(lanes, sent, target), target.size)
+                else -> send(planGesture(lanes, sent, target), pressesInRun + newPresses)
+            }
         }
     }
 
-    private fun send(plan: GesturePlan) {
+    private fun send(plan: GesturePlan, pressesAfter: Int) {
         val id = nextId++
         val before = sent
         val at = clockNanos()
@@ -120,9 +139,10 @@ class MultiLaneTouchController(
         } finally {
             dispatching = false
         }
-        listener(ControllerEvent.Sent(at, id, plan, before, accepted))
+        listener(ControllerEvent.Sent(at, id, plan, before, accepted, pressesAfter))
         if (accepted) {
             sent = plan.heldAfter
+            pressesInRun = pressesAfter
             inFlight[id] = epoch
         } else {
             listener(ControllerEvent.Result(clockNanos(), id, GestureOutcome.REJECTED))
@@ -142,6 +162,29 @@ const val STROKE_DURATION_MS = 1L
 
 /** Lúc bắt đầu của nét mới trong cử chỉ nối tiếp, ms. Không đặt ở 0 ms. */
 const val NEW_STROKE_START_IN_CONTINUATION_MS = 1L
+
+/**
+ * Cử chỉ ngắt lượt chạm, đưa các làn từ [held] (không rỗng) sang [target] khi lượt hiện tại đã đủ
+ * [MAX_NEW_PRESSES_PER_RUN] lần nhấn mới (issue 8, điều chỉnh 2026-12-22):
+ * - mọi làn đang giữ: nối nét, bắt đầu 0 ms, dài 1 ms, không tiếp nữa, tức nhả ở mốc 1 ms;
+ * - mọi làn của [target], kể cả làn giữ tiếp: nét mới, bắt đầu 1 ms, dài 1 ms, còn tiếp, tức nhấn ở mốc 1 ms.
+ *
+ * Ở mốc 1 ms, Android tạo mọi sự kiện nhả trước rồi mới tới sự kiện nhấn (`MotionEventInjector`, `appendUpEvents`
+ * rồi `appendDownEvents`). Khi ngón cuối nhả, bảng mã ngón được xóa, nên các ngón nhấn lại nhận mã từ 0 và lượt mới
+ * bắt đầu với `target.size` lần nhấn. Làn giữ tiếp bị gián đoạn 0 ms.
+ *
+ * Thứ tự nét: nét mới (theo số làn) rồi nét nhả (theo số làn), cùng lý do như [planGesture].
+ */
+fun planRunBreak(lanes: List<LanePoint>, held: Set<Int>, target: Set<Int>): GesturePlan {
+    require(held.isNotEmpty()) { "nothing held, no run to break" }
+    val pressed = target.sorted().map { lane ->
+        StrokePlan(lane, lanes[lane], NEW_STROKE_START_IN_CONTINUATION_MS, STROKE_DURATION_MS, continuesPrevious = false, willContinue = true)
+    }
+    val released = held.sorted().map { lane ->
+        StrokePlan(lane, lanes[lane], 0, STROKE_DURATION_MS, continuesPrevious = true, willContinue = false)
+    }
+    return GesturePlan(pressed + released, breaksRun = true)
+}
 
 /**
  * Cử chỉ đưa các làn từ [held] sang [target] (khác nhau), theo cách nối nét của Tech lead (issue 8):
