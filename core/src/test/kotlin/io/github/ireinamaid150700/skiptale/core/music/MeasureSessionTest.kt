@@ -43,10 +43,10 @@ class MeasureSessionTest {
         return f
     }
 
-    /** Khung đếm ngược có một bông hoa vàng ở nửa trên cột làn 0 (cột từ y 253 tới 485). */
-    private fun withNote(): SyntheticFrame {
+    /** Khung đếm ngược có một bông hoa vàng ở nửa trên cột làn 0 (cột từ y 253 tới 485), đỉnh hoa ở [top]. */
+    private fun withNote(top: Int = 280): SyntheticFrame {
         val f = countdownFrame(xs, List(6) { y }, width = 1188, height = 540, radius = 10)
-        for (yy in 280..320) for (x in xs[0] - 25..xs[0] + 25) f.set(x, yy, 250, 220, 60)
+        for (yy in top..top + 40) for (x in xs[0] - 25..xs[0] + 25) f.set(x, yy, 250, 220, 60)
         return f
     }
 
@@ -66,7 +66,7 @@ class MeasureSessionTest {
     }
 
     @Test
-    fun `finding the lanes saves them and the first probe taps lanes 1 and 4 for 20 ms after the baseline frames`() {
+    fun `finding the lanes saves them and the first probe taps lanes 1 and 4 for 50 ms after the baseline frames`() {
         val rig = Rig()
         val first = rig.frame()
         assertThat(first).contains(MeasureAction.PhaseChanged(MeasurePhase.PROBING))
@@ -74,7 +74,7 @@ class MeasureSessionTest {
         found.xs.zip(xs).forEach { (got, want) -> assertThat(got).isIn(want - 2..want + 2) }
         assertThat(rig.taps()).isEmpty()
         rig.frames(2)
-        assertThat(rig.taps()).containsExactly(MeasureAction.Tap(1, listOf(0, 3), 20))
+        assertThat(rig.taps()).containsExactly(MeasureAction.Tap(1, listOf(0, 3), 50))
     }
 
     @Test
@@ -88,7 +88,7 @@ class MeasureSessionTest {
         val expectedMs = (rig.now - sentAt) / MS.toDouble()
         assertThat(done.map { it.lane }).containsExactly(0, 3)
         done.forEach {
-            assertThat(it.holdMs).isEqualTo(20)
+            assertThat(it.holdMs).isEqualTo(50)
             assertThat(it.accepted).isTrue()
             assertThat(it.roundTripMs).isWithin(0.001).of(expectedMs)
         }
@@ -114,7 +114,7 @@ class MeasureSessionTest {
     }
 
     @Test
-    fun `probes cover every lane at 20, 30 and 50 ms in pairs, then recording starts and nothing is touched again`() {
+    fun `probes cover every lane at 50, 30 and 20 ms in pairs, each round trying every hold, then nothing is touched again`() {
         val rig = Rig()
         rig.frames(3)
         while (rig.session.phase == MeasurePhase.PROBING) {
@@ -123,9 +123,9 @@ class MeasureSessionTest {
             if (pending != null) rig.frame(lit(pending.lanes))
         }
         assertThat(rig.taps().map { it.lanes to it.holdMs }).containsExactly(
-            listOf(0, 3) to 20L, listOf(1, 4) to 20L, listOf(2, 5) to 20L,
-            listOf(0, 3) to 30L, listOf(1, 4) to 30L, listOf(2, 5) to 30L,
-            listOf(0, 3) to 50L, listOf(1, 4) to 50L, listOf(2, 5) to 50L,
+            listOf(0, 3) to 50L, listOf(1, 4) to 30L, listOf(2, 5) to 20L,
+            listOf(1, 4) to 50L, listOf(2, 5) to 30L, listOf(0, 3) to 20L,
+            listOf(2, 5) to 50L, listOf(0, 3) to 30L, listOf(1, 4) to 20L,
         ).inOrder()
         assertThat(rig.session.probes).hasSize(18)
         assertThat(rig.session.probes.all { it.roundTripMs != null }).isTrue()
@@ -133,6 +133,38 @@ class MeasureSessionTest {
         rig.frames(600)
         assertThat(rig.taps()).hasSize(tapsBefore)
         assertThat(rig.session.stopped).isNull()
+    }
+
+    @Test
+    fun `when no lane ever lights up, every hold is still tried on at least two pairs before probing time runs out`() {
+        val rig = Rig()
+        rig.frames(3 + 60 * 4)
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
+        val byHold = rig.taps().groupBy({ it.holdMs }, { it.lanes })
+        assertThat(byHold.keys).containsExactly(50L, 30L, 20L)
+        byHold.values.forEach { pairs -> assertThat(pairs.distinct().size).isAtLeast(2) }
+        assertThat(rig.session.probes.all { it.roundTripMs == null }).isTrue()
+    }
+
+    @Test
+    fun `notes already falling while the baseline is taken skip the probes without touching anything`() {
+        val rig = Rig()
+        rig.frame(withNote(top = 270))
+        rig.frame(withNote(top = 290))
+        rig.frame(withNote(top = 310))
+        assertThat(rig.actions).contains(MeasureAction.ProbesSkipped)
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
+        rig.frames(300)
+        assertThat(rig.taps()).isEmpty()
+        assertThat(rig.session.probes).isEmpty()
+    }
+
+    @Test
+    fun `a flower that stays still while the baseline is taken does not stop the probes`() {
+        val rig = Rig()
+        rig.frames(3, withNote())
+        assertThat(rig.actions).doesNotContain(MeasureAction.ProbesSkipped)
+        assertThat(rig.taps()).hasSize(1)
     }
 
     @Test

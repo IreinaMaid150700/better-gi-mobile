@@ -19,6 +19,9 @@ enum class MeasurePhase {
  * Các mốc thời gian và ngưỡng của một lần đo (issue #13, định dạng chốt với Tech lead ngày 2026-12-22).
  *
  * @property probeHoldsMs các mức thời gian giữ khi chạm thử; mỗi mức chạm mọi làn một lần, theo cặp làn ở [probePairs].
+ *   Các lần chạm xếp thành từng vòng, mỗi vòng thử đủ các mức theo thứ tự này, mỗi mức một cặp làn khác nhau. Vì vậy
+ *   nếu hết giờ chạm thử giữa chừng (làn không sáng thì mỗi lần tốn [probeTimeoutMs] + [probeGapMs]), mức nào cũng đã
+ *   được thử.
  * @property probePairs các cặp làn chạm cùng lúc, cách xa nhau để ánh sáng của làn này không lẫn sang làn kia. Mỗi lần
  *   chỉ 2 ngón, nên không chạm tới cử chỉ ba ngón của ColorOS.
  * @property columnWindowsMs các cửa sổ ghi cột thô, tính từ lúc bắt đầu ghi: mỗi cửa sổ `[bắt đầu, bắt đầu + dài)`.
@@ -28,7 +31,7 @@ enum class MeasurePhase {
 data class MeasureConfig(
     val findTimeoutMs: Long = 2_000,
     val baselineFrames: Int = 3,
-    val probeHoldsMs: List<Long> = listOf(20, 30, 50),
+    val probeHoldsMs: List<Long> = listOf(50, 30, 20),
     val probePairs: List<List<Int>> = listOf(listOf(0, 3), listOf(1, 4), listOf(2, 5)),
     val probeTimeoutMs: Long = 400,
     val probeGapMs: Long = 150,
@@ -71,6 +74,9 @@ sealed interface MeasureAction {
     /** Một lần chạm thử đã có kết quả cho từng làn. */
     data class ProbeDone(val results: List<ProbeResult>) : MeasureAction
 
+    /** Nửa trên của cột đã có nốt chuyển động lúc lấy nền (bài đang chạy): bỏ chạm thử, chuyển sang ghi. */
+    data object ProbesSkipped : MeasureAction
+
     /** Lần đo kết thúc. [miss] chỉ có khi [reason] là [MeasureStopReason.NO_LANES]. */
     data class Stopped(val reason: MeasureStopReason, val miss: LaneMiss?) : MeasureAction
 }
@@ -82,8 +88,9 @@ sealed interface MeasureAction {
  * Trình tự:
  * 1. [MeasurePhase.FINDING_LANES]: tìm làn trên từng khung ([findLanes]). Quá [MeasureConfig.findTimeoutMs] mà chưa
  *    thấy thì dừng với [MeasureStopReason.NO_LANES].
- * 2. [MeasurePhase.PROBING]: lấy nền của vành quanh chấm và của cột trong [MeasureConfig.baselineFrames] khung, rồi
- *    chạm thử từng cặp làn với từng mức giữ. Một lần chạm có kết quả khi mọi làn của nó sáng xanh (độ xanh của vành
+ * 2. [MeasurePhase.PROBING]: lấy nền của vành quanh chấm và của cột trong [MeasureConfig.baselineFrames] khung. Nếu
+ *    nửa trên của cột đổi giữa các khung nền như khi có nốt đang rơi (bài đã chạy, ví dụ chủ chạm nút nổi giữa bài),
+ *    thì bỏ chạm thử ([MeasureAction.ProbesSkipped]) và ghi luôn. Nếu không, chạm thử từng cặp làn với từng mức giữ. Một lần chạm có kết quả khi mọi làn của nó sáng xanh (độ xanh của vành
  *    tăng ít nhất [MeasureConfig.litDelta] so với nền) hoặc quá [MeasureConfig.probeTimeoutMs]. Thời gian một vòng là
  *    từ lúc gửi tới mốc của khung đầu tiên thấy sáng. Giai đoạn này kết thúc khi chạm xong, khi quá
  *    [MeasureConfig.probeMaxMs], hoặc khi thấy nốt xuất hiện ở nửa trên của cột (bài sắp bắt đầu).
@@ -110,6 +117,10 @@ class MeasureSession(
 
     private val _probes = ArrayList<ProbeResult>()
     val probes: List<ProbeResult> get() = _probes
+
+    /** Đã bỏ chạm thử vì bài đang chạy lúc lấy nền (xem [MeasureAction.ProbesSkipped]). */
+    var probesSkipped = false
+        private set
 
     private var startedAt = 0L
     private var lastMiss: LaneMiss? = null
@@ -158,7 +169,7 @@ class MeasureSession(
                     sampler = FrameSampler(LaneGeometry(search.layout, frame.width, frame.height))
                     lanesFoundAt = now
                     lastLanesSeenAt = now
-                    config.probeHoldsMs.forEach { hold -> config.probePairs.forEach { plan.addLast(it to hold) } }
+                    planProbes()
                     phase = MeasurePhase.PROBING
                     out += MeasureAction.LanesFound(search.layout)
                     out += MeasureAction.PhaseChanged(MeasurePhase.PROBING)
@@ -214,6 +225,13 @@ class MeasureSession(
             baselineBlue += blueness(sample, lanes)
             baselineSamples += sample
             if (baselineBlue.size < config.baselineFrames) return
+            if (notesMoving(baselineSamples, lanes)) {
+                probesSkipped = true
+                plan.clear()
+                out += MeasureAction.ProbesSkipped
+                beginRecording(now, out)
+                return
+            }
             ringBase = IntArray(lanes) { lane -> baselineBlue.sumOf { it[lane] } / baselineBlue.size }
             columnBase = List(lanes) { lane ->
                 FloatArray(LaneGeometry.PROFILE_BLOCKS * 3) { i ->
@@ -262,6 +280,40 @@ class MeasureSession(
         }
         _probes += results
         out += MeasureAction.ProbeDone(results)
+    }
+
+    /**
+     * Xếp lịch chạm thử thành từng vòng: vòng `r` chạm mức thứ `i` của [MeasureConfig.probeHoldsMs] trên cặp làn thứ
+     * `(i + r) mod số cặp`. Sau đủ số vòng bằng số cặp, mọi cặp đã được chạm với mọi mức đúng một lần.
+     */
+    private fun planProbes() {
+        val pairs = config.probePairs
+        if (pairs.isEmpty()) return
+        for (round in pairs.indices) {
+            config.probeHoldsMs.forEachIndexed { i, hold -> plan.addLast(pairs[(i + round) % pairs.size] to hold) }
+        }
+    }
+
+    /**
+     * Nửa trên của cột đổi giữa các khung nền: ở một làn có hai khối liền nhau của dải giữa mà một kênh màu chênh giữa
+     * khung sáng nhất và tối nhất hơn [MeasureConfig.noteDelta]. Cảnh đếm ngược đứng yên nên không đổi; nốt đang rơi
+     * thì dời vài khối mỗi khung.
+     */
+    private fun notesMoving(samples: List<FrameSample>, lanes: Int): Boolean {
+        if (samples.size < 2) return false
+        val upper = LaneGeometry.PROFILE_BLOCKS / 2
+        for (lane in 0 until lanes) {
+            var run = 0
+            for (b in 0 until upper) {
+                val differs = (0..2).any { c ->
+                    val values = samples.map { it.core(lane, b, c) }
+                    values.max() - values.min() > config.noteDelta
+                }
+                run = if (differs) run + 1 else 0
+                if (run >= 2) return true
+            }
+        }
+        return false
     }
 
     /**
