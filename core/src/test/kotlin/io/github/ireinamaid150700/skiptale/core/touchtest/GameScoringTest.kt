@@ -363,6 +363,30 @@ class GameScoringTest {
         assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(1.0)
     }
 
+    /** Nốt giữ làn 0 (100..3000 ms) còn giữ lúc dừng ở 1500 ms; lần nhả theo lịch sau mốc dừng, làn 2 chưa chạy tới. */
+    private val HELD_AT_STOP_GAME = Scenario(
+        TouchTestPart.GAME, 1,
+        listOf(
+            LaneChange(100, 0, true, PressKind.HOLD), LaneChange(500, 1, true, PressKind.SHORT), LaneChange(550, 1, false),
+            LaneChange(3000, 0, false), LaneChange(4000, 2, true, PressKind.SHORT), LaneChange(4050, 2, false),
+        ),
+    )
+
+    /** Bộ điều khiển nhả mọi làn đang giữ ngay lúc dừng ([stopMs]): thêm UP thật của làn 0. */
+    private fun FakeLog.releaseAtStop(stopMs: Long) {
+        touches += touches[0].copy(action = TouchAction.UP, eventNanos = g0 + stopMs * NS_PER_MS, handledNanos = g0 + (stopMs + 3) * NS_PER_MS)
+    }
+
+    @Test fun `a part three stopped while a hold is held has no order errors when the release arrives at the stop`() {
+        val r = stoppedScore(HELD_AT_STOP_GAME, ranMs = 550, stopMs = 1500) { it.releaseAtStop(1500) }
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+    }
+
+    @Test fun `a part three stopped while a hold is held counts one error when the release at the stop is missing`() {
+        val r = stoppedScore(HELD_AT_STOP_GAME, ranMs = 550, stopMs = 1500)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(1.0)
+    }
+
     private val LONG_RANDOM = Scenario(
         TouchTestPart.RANDOM, 1,
         listOf(
