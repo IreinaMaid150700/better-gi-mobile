@@ -128,16 +128,13 @@ internal fun TouchTestScreen(
                 StatusText(current, mode)
                 if (current is TouchTestState.Idle || current is TouchTestState.Finished) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        FilterChip(
-                            selected = mode == TouchTestMode.TAPS_AND_RANDOM,
-                            onClick = { onMode(TouchTestMode.TAPS_AND_RANDOM) },
-                            label = { Text(stringResource(R.string.touch_test_mode_taps_random)) },
-                        )
-                        FilterChip(
-                            selected = mode == TouchTestMode.GAME,
-                            onClick = { onMode(TouchTestMode.GAME) },
-                            label = { Text(stringResource(R.string.touch_test_mode_game)) },
-                        )
+                        for (m in TouchTestMode.entries) {
+                            FilterChip(
+                                selected = mode == m,
+                                onClick = { onMode(m) },
+                                label = { Text(stringResource(modeLabel(m))) },
+                            )
+                        }
                     }
                 }
                 when (block) {
@@ -195,6 +192,12 @@ private fun laneCenters(w: Float, h: Float): List<Offset> {
     val left = w * LANES_LEFT
     val laneWidth = w * (LANES_RIGHT - LANES_LEFT) / MAX_LANES
     return (0 until MAX_LANES).map { Offset(left + laneWidth * (it + 0.5f), h * LANE_Y) }
+}
+
+@StringRes
+private fun modeLabel(mode: TouchTestMode): Int = when (mode) {
+    TouchTestMode.TAPS_AND_RANDOM -> R.string.touch_test_mode_taps_random
+    TouchTestMode.GAME -> R.string.touch_test_mode_game
 }
 
 @Composable
@@ -353,6 +356,6 @@ internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.PART_NOT_RUN -> when (c.part) {
         TouchTestPart.RANDOM -> R.string.crit_random_not_run
         TouchTestPart.GAME -> R.string.crit_game_not_run
-        else -> R.string.crit_taps_not_run
+        TouchTestPart.TAPS, null -> R.string.crit_taps_not_run
     }
 }

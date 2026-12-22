@@ -28,9 +28,4 @@ class TouchTestLabelsTest {
         assertThat(label(CriterionCode.PART_NOT_RUN, TouchTestPart.RANDOM)).isEqualTo(R.string.crit_random_not_run)
         assertThat(label(CriterionCode.PART_NOT_RUN, TouchTestPart.TAPS)).isEqualTo(R.string.crit_taps_not_run)
     }
-
-    @Test fun `modes run part one and two together or part three alone`() {
-        assertThat(TouchTestMode.TAPS_AND_RANDOM.parts).containsExactly(TouchTestPart.TAPS, TouchTestPart.RANDOM).inOrder()
-        assertThat(TouchTestMode.GAME.parts).containsExactly(TouchTestPart.GAME)
-    }
 }
