@@ -183,6 +183,33 @@ class TouchTestScorerTest {
         assertThat(r.invalidAtNanos).isEqualTo(elsewhere.eventNanos)
     }
 
+    @Test fun `stop button press that cancels a gesture is still user stopped`() {
+        val taps = tapsLog()
+        val g = taps.gestures[10]
+        val press = taps.touches[10].copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 9, eventNanos = g.sentNanos + 20 * NS_PER_MS, handledNanos = g.sentNanos + 21 * NS_PER_MS)
+        val stopAt = press.handledNanos + NS_PER_MS
+        // Cử chỉ bị hủy lúc 5 ms sau cú bấm, sớm hơn lần dừng.
+        taps.gestures[10] = g.copy(outcome = GestureOutcome.CANCELLED, resultNanos = press.eventNanos + 5 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(taps = taps, extraTouches = listOf(press), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt))),
+        )
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(r.invalidAtNanos).isEqualTo(stopAt)
+    }
+
+    @Test fun `real hand touch elsewhere that cancels a gesture is hand touch even when stop is pressed later`() {
+        val taps = tapsLog()
+        val g = taps.gestures[10]
+        val elsewhere = taps.touches[10].copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 7, eventNanos = g.sentNanos + 20 * NS_PER_MS, handledNanos = g.sentNanos + 21 * NS_PER_MS)
+        val press = elsewhere.copy(pointerId = 9, eventNanos = g.sentNanos + 900 * NS_PER_MS, handledNanos = g.sentNanos + 901 * NS_PER_MS)
+        taps.gestures[10] = g.copy(outcome = GestureOutcome.CANCELLED, resultNanos = elsewhere.eventNanos + 5 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(taps = taps, extraTouches = listOf(elsewhere, press), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, press.handledNanos + NS_PER_MS))),
+        )
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
+        assertThat(r.invalidAtNanos).isEqualTo(elsewhere.eventNanos)
+    }
+
     @Test fun `hand touch elsewhere without a stop is hand touch`() {
         val e = someEvent
         val elsewhere = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)

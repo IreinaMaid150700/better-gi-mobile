@@ -213,7 +213,9 @@ object TouchTestScorer {
         val candidates = ArrayList<Pair<Long, InvalidReason>>()
         input.interruptions.forEach { candidates += it.atNanos to it.reason }
         val stopPress = stopButtonPress(input.interruptions, hand)
-        hand.filter { it !in stopPress }.forEach { candidates += it.eventNanos to InvalidReason.HAND_TOUCH }
+        // Cú bấm Dừng không tính là chạm tay ở cả hai luật dưới đây (kể cả cử chỉ bị nó làm hủy).
+        val hand = hand.filter { it !in stopPress }
+        hand.forEach { candidates += it.eventNanos to InvalidReason.HAND_TOUCH }
         for (g in input.gestures) {
             val r = g.resultNanos ?: continue
             if (g.outcome == GestureOutcome.CANCELLED &&
