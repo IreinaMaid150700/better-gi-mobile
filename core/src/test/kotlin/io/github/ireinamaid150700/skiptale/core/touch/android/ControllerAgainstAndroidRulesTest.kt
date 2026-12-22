@@ -120,7 +120,7 @@ class ControllerAgainstAndroidRulesTest {
         assertWithMessage(context).that(changes.size).isAtLeast(MIN_CHANGES)
         assertWithMessage(context).that(maxHeld(changes)).isEqualTo(MAX_LANES)
         if (limitedRuns) assertWithMessage(context).that(maxPressesPerRun(changes)).isAtMost(MAX_PRESSES_PER_RUN)
-        // Đoạn dày phải tới ít nhất 30 thay đổi/giây.
+        // Đoạn dày phải tới DENSE_TARGET_CHANGES_PER_SECOND; bộ sinh vượt mức này vì hợp âm.
         assertWithMessage(context).that(maxChangesPerSecond(changes)).isAtLeast(DENSE_TARGET_CHANGES_PER_SECOND)
         assertWithMessage(context).that(maxChangesPerSecond(changes)).isAtMost(DENSE_MAX_CHANGES_PER_SECOND)
         val byLane = changes.groupBy { it.lane }
@@ -240,7 +240,7 @@ class ControllerAgainstAndroidRulesTest {
         //  - tập ngón trên màn ngay khi cử chỉ hoàn tất (ảnh chụp, ghép theo số thứ tự) bằng tập làn giữ theo
         //    KỊCH BẢN sau lô đó, và bằng heldAfter của cử chỉ;
         //  - cử chỉ được gửi muộn nhất sau giờ của lô một khoảng trễ tiêm + trễ báo kết quả + SEND_SLACK_MS.
-        assertThat(rig.fake.dispatches.size).isEqualTo(batches.size)
+        assertWithMessage("số cử chỉ so với số lô").that(rig.fake.dispatches.size).isEqualTo(batches.size)
         val scriptHeld = HashSet<Int>()
         val deadlineMs = injectLatencyMs + resultLatencyMs + SEND_SLACK_MS
         for ((k, b) in batches.withIndex()) {
@@ -314,15 +314,11 @@ class ControllerAgainstAndroidRulesTest {
             i > resetAt && e is ControllerEvent.Sent && e.plan.strokes.any { it.lane == 2 && !it.continuesPrevious }
         }
         assertWithMessage("timeline=${rig.timeline}").that(plainAt).isAtLeast(0)
-        val plain = rig.timeline.withIndex().filter { (i, e) ->
-            i > resetAt && e is ControllerEvent.Sent && e.plan.strokes.any { it.lane == 2 && !it.continuesPrevious }
-        }.first().value as ControllerEvent.Sent
+        val plain = rig.timeline[plainAt] as ControllerEvent.Sent
         val staleAt = rig.timeline.withIndex().indexOfFirst { (i, e) ->
-            e is Delivered && e.outcome == GestureOutcome.CANCELLED && e.id < plain.id &&
-                i > rig.timeline.indexOf(plain)
+            i > plainAt && e is Delivered && e.outcome == GestureOutcome.CANCELLED && e.id < plain.id
         }
         assertWithMessage("không có kết quả hủy cũ đến sau cử chỉ thường; timeline=${rig.timeline}").that(staleAt).isAtLeast(0)
-        assertThat(resetAt).isLessThan(rig.timeline.indexOf(plain))
 
         val before = rig.events.size
         rig.at(150) { rig.controller.press(3) }
