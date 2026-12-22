@@ -68,7 +68,8 @@ object TouchTestSession {
 
     /**
      * Bắt đầu một lần chạy sau [LEAD_MS] ms. Gọi khi Trợ năng đã kết nối và AutoSkip không chạm
-     * ([autoSkipState] để ghi log). [mode] là các bài sẽ chạy. [header] đi vào đầu file log; [refreshRate] đọc tần số màn hình hiện tại.
+     * ([autoSkipState] để ghi log). [mode] là các bài sẽ chạy. [header] đi vào đầu file log, tiếp theo là [lateHeader]
+     * (lấy lúc ghi log, trên luồng nền, cho giá trị đọc chậm); [refreshRate] đọc tần số màn hình hiện tại.
      */
     fun start(
         context: Context,
@@ -77,13 +78,14 @@ object TouchTestSession {
         header: List<Pair<String, String>>,
         autoSkipState: String,
         refreshRate: () -> Float,
+        lateHeader: () -> List<Pair<String, String>> = { emptyList() },
     ) {
         check(run == null) { "touch test already running" }
         val app = context.applicationContext
         val scenarios = mode.parts.map { generateScenario(it) }
         val touchRules = TouchRules()
         val refresh = mutableListOf<RefreshRateSample>()
-        val fullHeader = header + scenarios.map { "seed.${it.part.name.lowercase()}" to it.seed.toString() } + listOf(
+        val headerTail = scenarios.map { "seed.${it.part.name.lowercase()}" to it.seed.toString() } + listOf(
             "rules.third_finger_window_ms" to touchRules.thirdFingerWindowMs.toString(),
             "rules.min_short_hold_ms" to touchRules.minShortHoldMs.toString(),
             "rules.proactive_break_presses" to touchRules.proactiveBreakPresses.toString(),
@@ -105,7 +107,7 @@ object TouchTestSession {
             onEnd = { result ->
                 _state.value = TouchTestState.Scoring
                 refresh += RefreshRateSample(RefreshPhase.END, System.nanoTime(), refreshRate())
-                val (report, file) = scoreAndLog(app, lanes, scenarios, result, fullHeader, refresh)
+                val (report, file) = scoreAndLog(app, lanes, scenarios, result, header + lateHeader() + headerTail, refresh)
                 SkipTaleAccessibilityService.instance?.setBubbleVisible(true)
                 mainPost {
                     if (run === created) run = null

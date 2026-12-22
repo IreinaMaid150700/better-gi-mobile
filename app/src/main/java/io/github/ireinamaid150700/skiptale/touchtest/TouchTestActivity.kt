@@ -21,7 +21,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.lifecycleScope
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
@@ -33,9 +32,11 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.TouchAction
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchRecord
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import java.util.concurrent.CompletableFuture
 import kotlin.math.hypot
+
+/** Lúc ghi log, chờ lần đọc thuộc tính ColorOS thêm tối đa chừng này nếu chưa xong, ms. */
+private const val COLOR_OS_WAIT_MS = 2_000L
 
 /**
  * Màn Thử chạm (issue 8): nằm ngang, che thanh hệ thống, giữ màn hình sáng, xin tần số màn hình cao nhất.
@@ -60,8 +61,8 @@ class TouchTestActivity : ComponentActivity() {
     /** Các bài sẽ chạy ở lần Bắt đầu kế tiếp. */
     private var mode by mutableStateOf(TouchTestMode.TAPS_AND_RANDOM)
 
-    /** Thuộc tính ColorOS, đọc một lần trên luồng nền khi màn mở; rỗng cho tới khi đọc xong. */
-    @Volatile private var colorOsProps: Map<String, String> = COLOR_OS_PROPS.associateWith { "" }
+    /** Thuộc tính ColorOS, đọc một lần trên luồng nền khi màn mở; lấy kết quả lúc ghi log (xem [colorOsHeader]). */
+    private lateinit var colorOsProps: CompletableFuture<Map<String, String>>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,7 +81,7 @@ class TouchTestActivity : ComponentActivity() {
         }
         requestHighestRefreshRate()
         hideSystemBars()
-        lifecycleScope.launch(Dispatchers.IO) { colorOsProps = readSystemProps(COLOR_OS_PROPS) }
+        colorOsProps = CompletableFuture.supplyAsync { readSystemProps(COLOR_OS_PROPS) }
         setContent {
             SkipTaleTheme {
                 TouchTestScreen(
@@ -151,7 +152,10 @@ class TouchTestActivity : ComponentActivity() {
         message = null
         lit.indices.forEach { lit[it] = false }
         pointerLane.clear()
-        TouchTestSession.start(this, mode, points, header(), autoSkip, ::currentRefreshRate)
+        val props = colorOsProps
+        TouchTestSession.start(this, mode, points, header(), autoSkip, ::currentRefreshRate) {
+            colorOsHeader(props, COLOR_OS_WAIT_MS)
+        }
     }
 
     private fun screenOff(): Boolean {
@@ -264,7 +268,7 @@ class TouchTestActivity : ComponentActivity() {
             "android.sdk" to Build.VERSION.SDK_INT.toString(),
             "rom.display" to Build.DISPLAY,
             "rom.incremental" to Build.VERSION.INCREMENTAL,
-        ) + colorOsProps.toList() + listOf(
+        ) + listOf(
             "screen.real" to "${w}x$h",
             "screen.densityDpi" to ScreenMetrics.densityDpi(this).toString(),
             "display.modes" to display?.supportedModes?.joinToString(" ") { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}" }.orEmpty(),

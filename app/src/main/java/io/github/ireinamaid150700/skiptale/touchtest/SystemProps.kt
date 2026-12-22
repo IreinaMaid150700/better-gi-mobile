@@ -2,6 +2,7 @@ package io.github.ireinamaid150700.skiptale.touchtest
 
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
@@ -32,6 +33,21 @@ internal fun readSystemProps(keys: List<String>, timeoutMs: Long = 2_000): Map<S
 }.getOrElse {
     AppLog.w("getprop failed: $it")
     keys.associateWith { "" }
+}
+
+/** Khóa đầu log cho biết các thuộc tính ColorOS đã đọc xong lúc ghi log chưa (`true`/`false`). */
+internal const val COLOR_OS_PROPS_READ_KEY = "coloros.props.read"
+
+/**
+ * Các dòng ColorOS cho đầu log, từ lần đọc [props] bắt đầu lúc mở màn. Gọi lúc ghi log (sau khi chạy xong), nên lần đọc
+ * thường đã xong dù bấm Bắt đầu ngay khi mở màn; chờ thêm tối đa [timeoutMs] ms. Chưa xong hay lỗi thì mọi khóa rỗng và
+ * [COLOR_OS_PROPS_READ_KEY] là `false`. Chặn luồng gọi, nên không gọi trên luồng chính.
+ */
+internal fun colorOsHeader(props: Future<Map<String, String>>, timeoutMs: Long): List<Pair<String, String>> {
+    // Lỗi hay quá giờ của chính lệnh getprop đã được readSystemProps ghi log.
+    val read = runCatching { props.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrNull()
+    val values = COLOR_OS_PROPS.map { it to read?.get(it).orEmpty() }
+    return values + (COLOR_OS_PROPS_READ_KEY to (read != null).toString())
 }
 
 /** Lấy giá trị của [keys] từ đầu ra của `getprop` (mỗi dòng `[khóa]: [giá trị]`); khóa không có thì rỗng. */
