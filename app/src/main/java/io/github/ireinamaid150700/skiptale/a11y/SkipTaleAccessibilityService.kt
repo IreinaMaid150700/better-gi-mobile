@@ -100,6 +100,6 @@ class SkipTaleAccessibilityService : AccessibilityService() {
         var instance: SkipTaleAccessibilityService? = null
             private set
 
-        const val TAP_DURATION_MS = 50L
+        const val TAP_DURATION_MS = 15L
     }
 }

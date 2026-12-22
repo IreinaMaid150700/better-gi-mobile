@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
+import io.github.ireinamaid150700.skiptale.core.engine.PickupFilterMode
 import io.github.ireinamaid150700.skiptale.core.engine.clampDelayMs
 import io.github.ireinamaid150700.skiptale.core.engine.decodeAutoSkipSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,26 @@ class SettingsRepository private constructor(context: Context) {
         _settings.update { it.copy(quickSkip = v) }
     }
 
+    fun setAutoPickup(v: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_PICKUP, v).apply()
+        _settings.update { it.copy(autoPickup = v) }
+    }
+
+    fun setPickupBlacklist(v: String) {
+        prefs.edit().putString(KEY_PICKUP_BLACKLIST, v).apply()
+        _settings.update { it.copy(pickupBlacklist = v) }
+    }
+
+    fun setPickupFilterMode(v: PickupFilterMode) {
+        prefs.edit().putString(KEY_PICKUP_FILTER_MODE, v.name).apply()
+        _settings.update { it.copy(pickupFilterMode = v) }
+    }
+
+    fun setPickupWhitelist(v: String) {
+        prefs.edit().putString(KEY_PICKUP_WHITELIST, v).apply()
+        _settings.update { it.copy(pickupWhitelist = v) }
+    }
+
     /** Thiếu khóa thì dùng mặc định của [AutoSkipSettings]; giá trị lạ được xử lý trong [decodeAutoSkipSettings]. */
     private fun load(): AutoSkipSettings {
         val defaults = AutoSkipSettings()
@@ -46,6 +67,10 @@ class SettingsRepository private constructor(context: Context) {
             strategyName = prefs.getString(KEY_OPTION_STRATEGY, null),
             delayMs = prefs.getLong(KEY_DELAY_BEFORE_CHOOSE_MS, defaults.delayBeforeChooseMs),
             quickSkip = prefs.getBoolean(KEY_QUICK_SKIP, defaults.quickSkip),
+            autoPickup = prefs.getBoolean(KEY_AUTO_PICKUP, defaults.autoPickup),
+            pickupFilterModeName = prefs.getString(KEY_PICKUP_FILTER_MODE, null),
+            pickupBlacklist = prefs.getString(KEY_PICKUP_BLACKLIST, defaults.pickupBlacklist) ?: defaults.pickupBlacklist,
+            pickupWhitelist = prefs.getString(KEY_PICKUP_WHITELIST, defaults.pickupWhitelist) ?: defaults.pickupWhitelist,
         )
     }
 
@@ -54,6 +79,10 @@ class SettingsRepository private constructor(context: Context) {
         private const val KEY_OPTION_STRATEGY = "option_strategy"
         private const val KEY_DELAY_BEFORE_CHOOSE_MS = "delay_before_choose_ms"
         private const val KEY_QUICK_SKIP = "quick_skip"
+        private const val KEY_AUTO_PICKUP = "auto_pickup"
+        private const val KEY_PICKUP_FILTER_MODE = "pickup_filter_mode"
+        private const val KEY_PICKUP_BLACKLIST = "pickup_blacklist"
+        private const val KEY_PICKUP_WHITELIST = "pickup_whitelist"
 
         @Volatile
         private var instance: SettingsRepository? = null

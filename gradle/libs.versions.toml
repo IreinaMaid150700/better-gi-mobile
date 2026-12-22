@@ -5,6 +5,7 @@ coreKtx = "1.17.0"
 activityCompose = "1.13.0"
 composeBom = "2026.02.01"
 coroutines = "1.10.2"
+mlkitTextRecognition = "16.0.1"
 opencvAndroid = "4.9.0"
 opencvDesktop = "4.9.0-0"
 junit = "4.13.2"
@@ -22,6 +23,7 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 opencv-android = { module = "org.opencv:opencv", version.ref = "opencvAndroid" }
+mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitTextRecognition" }
 opencv-desktop = { module = "org.openpnp:opencv", version.ref = "opencvDesktop" }
 junit = { module = "junit:junit", version.ref = "junit" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
