@@ -66,8 +66,7 @@
     <string name="open_setup">Mở Thiết lập</string>
     <string name="measure_title">Đo 千音雅集</string>
     <string name="measure_switch">Bật công cụ Đo 千音雅集</string>
-    <string name="measure_off_body">Đo nhịp khung, tốc độ rơi của nốt và độ trễ chạm trong game để tính xem máy này có chơi được không. Bật công cụ thì AutoSkip tự\u00A0tắt.</string>
-    <string name="measure_step_autoskip">Công cụ đang bật nên AutoSkip đã tắt.</string>
+    <string name="measure_step_autoskip">Bật công cụ thì AutoSkip tự\u00A0tắt.</string>
     <string name="measure_step_enter">Vào một bài 传说 ở kiểu rơi thẳng đứng. Chạm nút nổi lúc game đang đếm ngược, và đừng chạm màn hình cho tới khi bài bắt đầu.</string>
     <string name="measure_step_play">Sau đó tự chơi bằng tay tới hết bài. Chạm nút nổi lần nữa để dừng; app cũng tự dừng sau 10 phút hoặc khi hết bài.</string>
     <string name="measure_step_export">Xong thì bấm Xuất log ở bên dưới.</string>

@@ -62,17 +62,13 @@ fun DiagnosticsSection(
         }
         SectionCard(stringResource(R.string.measure_title)) {
             SwitchRow(stringResource(R.string.measure_switch), measureOn, onMeasureChange)
-            if (measureOn) {
-                CardNote(stringResource(R.string.measure_step_autoskip))
-                CardNote(stringResource(R.string.measure_step_enter))
-                CardNote(stringResource(R.string.measure_step_play))
-                CardNote(stringResource(R.string.measure_step_export))
-                if (!sharing) {
-                    Text(stringResource(R.string.measure_needs_capture), style = MaterialTheme.typography.bodyMedium)
-                    AppButton(stringResource(R.string.open_setup), onOpenSetup, kind = ButtonKind.TEXT)
-                }
-            } else {
-                CardNote(stringResource(R.string.measure_off_body))
+            CardNote(stringResource(R.string.measure_step_autoskip))
+            CardNote(stringResource(R.string.measure_step_enter))
+            CardNote(stringResource(R.string.measure_step_play))
+            CardNote(stringResource(R.string.measure_step_export))
+            if (!sharing) {
+                Text(stringResource(R.string.measure_needs_capture), style = MaterialTheme.typography.bodyMedium)
+                AppButton(stringResource(R.string.open_setup), onOpenSetup, kind = ButtonKind.TEXT)
             }
             MeasureStatusLines(measureStatus)
         }

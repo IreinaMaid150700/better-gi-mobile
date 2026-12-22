@@ -76,7 +76,7 @@ class DiagnosticsTest : UiTestBase() {
     @Test fun `without sharing it points to setup`() = launchDiagnostics(sharing = false) {
         compose.onAllNodesWithText("Chụp mẫu").assertCountEquals(0)
         compose.onNodeWithText("Chia sẻ màn hình ở mục Thiết lập trước khi\u00A0chụp.").assertExists()
-        compose.onNodeWithText("Mở Thiết lập").performClick()
+        compose.onAllNodesWithText("Mở Thiết lập")[0].performClick()
         tab("Thiết lập").assertIsSelected()
     }
 
@@ -133,15 +133,25 @@ class DiagnosticsTest : UiTestBase() {
         compose.waitForIdle()
         assertThat(AppState.exclusiveTool.value).isEqualTo(ExclusiveTool.MUSIC_MEASURE)
         assertThat(AppState.autoSkipEnabled.value).isFalse()
-        compose.onNodeWithText("Công cụ đang bật nên AutoSkip đã tắt.").assertExists()
+        compose.onNodeWithText("Bật công cụ thì AutoSkip tự\u00A0tắt.").assertExists()
         compose.onNodeWithText("Bật công cụ Đo 千音雅集").performClick()
         compose.waitForIdle()
         assertThat(AppState.exclusiveTool.value).isEqualTo(ExclusiveTool.NONE)
     }
 
-    @Test fun `measure card shows setup link when not sharing`() {
-        showSection(sharing = false, measureOn = true)
+    @Test fun `measure card points to setup when not sharing even with the switch off`() {
+        var opened = 0
+        show {
+            SkipTaleTheme {
+                DiagnosticsSection(false, 3, TaskState.IDLE, TaskState.IDLE, {}, { opened++ }, {}, {}, false, MeasureStatus.Idle, {})
+            }
+        }
         compose.onNodeWithText("Chia sẻ màn hình ở mục Thiết lập trước khi đo.").assertExists()
+        compose.onNodeWithText("Vào một bài 传说", substring = true).assertExists()
+        compose.onAllNodesWithText("Mở Thiết lập").assertCountEquals(2)
+        compose.onAllNodesWithText("Mở Thiết lập")[1].performScrollTo()
+        compose.onAllNodesWithText("Mở Thiết lập")[1].performClick()
+        assertThat(opened).isEqualTo(1)
     }
 
     @Test fun `no lanes result explains what to do`() {
