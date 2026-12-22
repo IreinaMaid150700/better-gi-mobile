@@ -1,0 +1,69 @@
+package io.github.ireinamaid150700.skiptale.core.music
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+
+class TouchPatternSummaryTest {
+    private fun tap(lane: Int, at: Long) = NoteSpan(lane, at, at)
+
+    @Test
+    fun `12 not cham cach nhau 100 ms moi luot chi co 1 lan nhan`() {
+        // Mỗi nốt giữ 50 ms rồi nhả (lúc t+50), nốt kế ở t+100 nên lúc nhấn chưa có ngón nào giữ: 12 lượt, mỗi lượt 1.
+        val p = touchPattern(List(12) { tap(it % 6, it * 100L) })
+        assertThat(p.notes).isEqualTo(12)
+        assertThat(p.maxNewPressesInRun).isEqualTo(1)
+    }
+
+    @Test
+    fun `not giu 3 giay cung 12 not cham o lan khac thi luot chay 13 lan nhan`() {
+        // Nốt giữ làn 0 từ 0 đến 3000 luôn có 1 ngón giữ; 12 nốt chạm làn 1..5 ở 100..1200 nằm trọn trong đó.
+        // Cả 13 lần nhấn cùng một lượt.
+        val notes = listOf(NoteSpan(0, 0, 3000)) + List(12) { tap(1 + it % 5, 100L * (it + 1)) }
+        val p = touchPattern(notes)
+        assertThat(p.maxNewPressesInRun).isEqualTo(13)
+        assertThat(p.holdNotes).isEqualTo(1)
+        assertThat(p.holdMinMs).isEqualTo(3000)
+        assertThat(p.holdP50Ms).isEqualTo(3000)
+        assertThat(p.holdMaxMs).isEqualTo(3000)
+    }
+
+    @Test
+    fun `hop am 3 lan dem la 1 hop am`() {
+        // 3 nốt ở 3 làn cùng mốc 1000: một nhóm có 3 làn. Nốt lẻ ở 2000 là nhóm 1 làn, không tính.
+        val p = touchPattern(listOf(tap(0, 1000), tap(2, 1000), tap(4, 1005), tap(1, 2000)))
+        assertThat(p.threeLaneChords).isEqualTo(1)
+    }
+
+    @Test
+    fun `3 not cach nhau 120 ms co o ba lan nhan trong cua so nhung khong co o ba ngon giu`() {
+        // Nhấn ở 0, 120, 240: 240 - 0 < 300 nên đếm 1. Với giữ 50 ms, lúc nhấn lần 3 hai nốt trước đã nhả: chỉ 1 ngón giữ.
+        val p = touchPattern(listOf(tap(0, 0), tap(1, 120), tap(2, 240)))
+        assertThat(p.threeDownsWithinWindow).isEqualTo(1)
+        assertThat(p.threeHeldWithinWindow).isEqualTo(0)
+        assertThat(p.threeLaneChords).isEqualTo(0)
+    }
+
+    @Test
+    fun `not giu cung 2 not cham sat nhau co o ba ngon giu`() {
+        // Nốt giữ 0..1000 làn 0, chạm làn 1 ở 100 (nhả 150) và làn 2 ở 130: sau lần nhấn thứ 3 có 3 ngón.
+        val p = touchPattern(listOf(NoteSpan(0, 0, 1000), tap(1, 100), tap(2, 130)))
+        assertThat(p.threeDownsWithinWindow).isEqualTo(1)
+        assertThat(p.threeHeldWithinWindow).isEqualTo(1)
+    }
+
+    @Test
+    fun `cung moc thi nha truoc nhan va not moi tren lan dang giu cat not truoc`() {
+        // Nốt giữ làn 0 từ 0 đến 100; nốt chạm làn 1 ở đúng 100: nhả trước nhấn nên lúc đó chỉ 1 ngón, 2 lượt riêng.
+        val a = touchPattern(listOf(NoteSpan(0, 0, 100), tap(1, 100)))
+        assertThat(a.maxNewPressesInRun).isEqualTo(1)
+        // Nốt giữ làn 0 từ 0 đến 1000, nốt mới cùng làn ở 200: nốt giữ nhả ở 200 rồi nhấn lại, luôn 1 ngón → 1 lượt, 2 lần nhấn.
+        val b = touchPattern(listOf(NoteSpan(0, 0, 1000), tap(0, 200)))
+        assertThat(b.maxNewPressesInRun).isEqualTo(1)
+    }
+
+    @Test
+    fun `danh sach rong cho moi so dem bang 0 va do dai not giu la null`() {
+        val p = touchPattern(emptyList())
+        assertThat(p).isEqualTo(TouchPattern(0, 0, 0, 0, 0, 0, null, null, null))
+    }
+}
