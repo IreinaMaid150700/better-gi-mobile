@@ -3,11 +3,10 @@ package io.github.ireinamaid150700.skiptale.core.engine
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.geometry.FramePoint
 import io.github.ireinamaid150700.skiptale.core.vision.Scene
-import kotlin.math.abs
 import kotlin.random.Random
 
 /** Lý do của một lần chạm. */
-enum class TapReason { ADVANCE, EXCLAMATION, ORANGE, OPTION_FIRST, OPTION_LAST, OPTION_RANDOM, BLACK_SCREEN, PICKUP }
+enum class TapReason { ADVANCE, EXCLAMATION, ORANGE, OPTION_FIRST, OPTION_LAST, OPTION_RANDOM, BLACK_SCREEN }
 
 /** Một lần chạm tại [point] trên khung chuẩn hóa. */
 data class Tap(val point: FramePoint, val reason: TapReason)
@@ -29,11 +28,6 @@ class AutoSkipEngine(private val random: Random = Random.Default) {
     private var lastAdvanceTap: Long? = null
     private var lastOptionTap: Long? = null
     private var lastBlackTap: Long? = null
-    private var lastPickupTap: Long? = null
-    private var pickupStuckTries: Int = 0
-    private var pickupSeenFrames: Int = 0
-    private var lastPickupCount: Int = 0
-    private var lastPickupY: Int? = null
     private var optionsSince: Long? = null
 
     /** Xử lý [scene] của khung [frameWidth] × [frameHeight] tại thời điểm [nowMs]. */
@@ -42,47 +36,12 @@ class AutoSkipEngine(private val random: Random = Random.Default) {
         val adv = TapPoints.advance(frameWidth, frameHeight)
         if (!scene.talk) {
             optionsSince = null
-            val tap = when {
-                scene.isClickableBlack ->
-                    if (elapsed(lastBlackTap, now) >= BLACK_TAP_COOLDOWN_MS)
-                        Tap(adv, TapReason.BLACK_SCREEN).also { lastBlackTap = now }
-                    else null
-                settings.autoPickup && scene.pickups.isNotEmpty() -> {
-                    val first = scene.pickups.first()
-                    val changed = scene.pickups.size != lastPickupCount ||
-                        (lastPickupY != null && abs(first.y - lastPickupY!!) > PICKUP_SHIFT_PX)
-                    if (changed) pickupStuckTries = 0
-                    pickupSeenFrames++
-                    val cooldown = if (pickupStuckTries >= 1) PICKUP_STUCK_COOLDOWN_MS else PICKUP_TAP_COOLDOWN_MS
-                    if (pickupSeenFrames >= PICKUP_CONFIRM_FRAMES && elapsed(lastPickupTap, now) >= cooldown) {
-                        lastPickupCount = scene.pickups.size
-                        lastPickupY = first.y
-                        pickupStuckTries++
-                        Tap(first.center, TapReason.PICKUP).also { lastPickupTap = now }
-                    } else null
-                }
-                else -> {
-                    pickupStuckTries = 0
-                    pickupSeenFrames = 0
-                    lastPickupCount = 0
-                    lastPickupY = null
-                    null
-                }
-            }
-            val fastTalk = lastTalkAt != null && now - lastTalkAt!! <= ACTIVE_WINDOW_MS
-            val interval = when {
-                settings.autoPickup && scene.pickups.isNotEmpty() -> PICKUP_ACTIVE_INTERVAL_MS
-                fastTalk -> FAST_INTERVAL_MS
-                settings.autoPickup -> PICKUP_SCAN_INTERVAL_MS
-                else -> IDLE_INTERVAL_MS
-            }
-            return EngineStep(tap, RunnerStatus.IDLE, interval)
+            val tap = if (scene.isClickableBlack && elapsed(lastBlackTap, now) >= BLACK_TAP_COOLDOWN_MS)
+                Tap(adv, TapReason.BLACK_SCREEN).also { lastBlackTap = now } else null
+            val fast = lastTalkAt != null && now - lastTalkAt!! <= ACTIVE_WINDOW_MS
+            return EngineStep(tap, RunnerStatus.IDLE, if (fast) FAST_INTERVAL_MS else IDLE_INTERVAL_MS)
         }
         lastTalkAt = now
-        pickupStuckTries = 0
-        pickupSeenFrames = 0
-        lastPickupCount = 0
-        lastPickupY = null
         if (scene.hasOptions) {
             if (settings.optionStrategy == OptionStrategy.NONE) {
                 optionsSince = null
@@ -113,11 +72,6 @@ class AutoSkipEngine(private val random: Random = Random.Default) {
         lastAdvanceTap = null
         lastOptionTap = null
         lastBlackTap = null
-        lastPickupTap = null
-        pickupStuckTries = 0
-        pickupSeenFrames = 0
-        lastPickupCount = 0
-        lastPickupY = null
         optionsSince = null
     }
 
@@ -132,24 +86,6 @@ class AutoSkipEngine(private val random: Random = Random.Default) {
 
         /** Hai lần chạm màn đen cách nhau ít nhất (ms). */
         const val BLACK_TAP_COOLDOWN_MS = 1200L
-
-        /** Số khung liên tiếp phải thấy vật nhặt mới chạm, tránh nhận nhầm 1 khung khi đang quay camera. */
-        const val PICKUP_CONFIRM_FRAMES = 2
-
-        /** Độ lệch `y` tối thiểu (px) để coi là danh sách vật nhặt đã đổi sang món khác. */
-        const val PICKUP_SHIFT_PX = 20
-
-        /** Hai lần chạm nhặt đồ cách nhau ít nhất (ms) khi danh sách đang đổi. */
-        const val PICKUP_TAP_COOLDOWN_MS = 200L
-
-        /** Cooldown khi vật nhặt vẫn giữ nguyên vị trí/số lượng sau 1 lần chạm, tránh ngắt tay di chuyển/xoay camera. */
-        const val PICKUP_STUCK_COOLDOWN_MS = 2500L
-
-        /** Khoảng chụp khi đang có vật nhặt (ms). */
-        const val PICKUP_ACTIVE_INTERVAL_MS = 60L
-
-        /** Khoảng chụp quét vật nhặt khi đang đi lại ngoài hội thoại (ms). */
-        const val PICKUP_SCAN_INTERVAL_MS = 120L
 
         /** Giữ tần suất nhanh trong khoảng này (ms) kể từ lần cuối thấy hội thoại. */
         const val ACTIVE_WINDOW_MS = 10_000L

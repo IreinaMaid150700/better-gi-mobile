@@ -17,10 +17,7 @@ class AutoSkipEngineTest {
     private fun step(s: Scene, t: Long, set: AutoSkipSettings = AutoSkipSettings()) = e.step(s, W, H, set, t)
 
     @Test fun `idle scene does nothing slowly`() {
-        assertThat(step(Scene.EMPTY, 0, AutoSkipSettings(autoPickup = false)))
-            .isEqualTo(EngineStep(null, RunnerStatus.IDLE, 500))
-        assertThat(step(Scene.EMPTY, 0, AutoSkipSettings(autoPickup = true)))
-            .isEqualTo(EngineStep(null, RunnerStatus.IDLE, AutoSkipEngine.PICKUP_SCAN_INTERVAL_MS))
+        assertThat(step(Scene.EMPTY, 0)).isEqualTo(EngineStep(null, RunnerStatus.IDLE, 500))
     }
     @Test fun `talk without options taps advance point`() {
         assertThat(step(talk(), 0)).isEqualTo(EngineStep(Tap(ADV, TapReason.ADVANCE), RunnerStatus.IN_TALK, 100))
@@ -82,41 +79,10 @@ class AutoSkipEngineTest {
     }
     @Test fun `interval stays fast for 10s after last talk`() {
         step(talk(), 0)
-        assertThat(step(Scene.EMPTY, 9_000, AutoSkipSettings(autoPickup = false)).nextIntervalMs).isEqualTo(100)
-        assertThat(step(Scene.EMPTY, 10_001, AutoSkipSettings(autoPickup = false)).nextIntervalMs).isEqualTo(500)
-        assertThat(step(Scene.EMPTY, 10_001, AutoSkipSettings(autoPickup = true)).nextIntervalMs)
-            .isEqualTo(AutoSkipEngine.PICKUP_SCAN_INTERVAL_MS)
+        assertThat(step(Scene.EMPTY, 9_000).nextIntervalMs).isEqualTo(100)
+        assertThat(step(Scene.EMPTY, 10_001).nextIntervalMs).isEqualTo(500)
     }
     @Test fun `reset clears timers`() {
         step(talk(), 0); e.reset(); assertThat(step(talk(), 50).tap).isNotNull()
-    }
-    @Test fun `single pickup requires 2 frames then taps directly and backs off if unchanged`() {
-        val box = Box(1400, 508, 400, 52)
-        val pickupScene = Scene(false, null, emptyList(), null, 0.0, listOf(box))
-        // Khung đầu mới thấy -> chưa chạm ngay để chống nhiễu 1 khung khi xoay camera.
-        assertThat(step(pickupScene, 0).tap).isNull()
-        val confirmed = step(pickupScene, 60)
-        assertThat(confirmed.tap?.reason).isEqualTo(TapReason.PICKUP)
-        assertThat(confirmed.tap?.point).isEqualTo(box.center)
-        assertThat(confirmed.nextIntervalMs).isEqualTo(AutoSkipEngine.PICKUP_ACTIVE_INTERVAL_MS)
-        // Cùng 1 vật chưa biến mất -> giãn 2500 ms để không ngắt tay di chuyển/xoay camera.
-        assertThat(step(pickupScene, 1_000).tap).isNull()
-        assertThat(step(pickupScene, 2_560).tap?.reason).isEqualTo(TapReason.PICKUP)
-    }
-    @Test fun `multiple pickups tap each item quickly as list shrinks`() {
-        val b1 = Box(1400, 450, 400, 52)
-        val b2 = Box(1400, 510, 400, 52)
-        val multi = Scene(false, null, emptyList(), null, 0.0, listOf(b1, b2))
-        val single = Scene(false, null, emptyList(), null, 0.0, listOf(b2))
-        assertThat(step(multi, 0).tap).isNull()
-        assertThat(step(multi, 60).tap?.point).isEqualTo(b1.center)
-        // Món 1 biến mất (còn 1 món) -> chạm ngay món 2 sau 200 ms.
-        assertThat(step(single, 260).tap?.point).isEqualTo(b2.center)
-    }
-    @Test fun `pickup disabled or black screen takes precedence`() {
-        val pickupScene = Scene(false, null, emptyList(), null, 0.0, listOf(Box(1400, 508, 400, 52)))
-        assertThat(step(pickupScene, 0, AutoSkipSettings(autoPickup = false)).tap).isNull()
-        val blackWithPickup = Scene(false, null, emptyList(), null, 0.9, listOf(Box(1400, 508, 400, 52)))
-        assertThat(step(blackWithPickup, 0).tap?.reason).isEqualTo(TapReason.BLACK_SCREEN)
     }
 }
