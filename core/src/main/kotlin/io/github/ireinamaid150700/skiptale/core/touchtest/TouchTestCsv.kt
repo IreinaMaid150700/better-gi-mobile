@@ -20,7 +20,7 @@ data class RefreshRateSample(val phase: RefreshPhase, val atNanos: Long, val hz:
  *   (cờ ghi thập phân)
  * - `interruption,lý do,nanos`
  * - `cancels_per_minute,phút,số lần hủy` (một dòng cho mỗi phút của bài 2, phút tính từ 1; không có dòng nào khi bài 2
- *   chưa chạy; trung bình nằm ở dòng `criterion` của `RANDOM_CANCELS_PER_MINUTE`)
+ *   chưa chạy, hoặc khi thiếu giờ bắt đầu hay giờ dừng của bài 2; trung bình nằm ở dòng `criterion` của `RANDOM_CANCELS_PER_MINUTE`)
  * - `latency,phạm vi,số mẫu,p50,p95,p99,max` (ms; phạm vi: `all` gộp, `press`, `release`, `hold_<ms>_press`,
  *   `hold_<ms>_release`, `send_to_inject`, `inject_to_handled`)
  * - `taps_level,mức giữ ms,số lần nhấn cần nhận,số lần nhận đủ DOWN và UP` (một dòng mỗi mức giữ của bài 1)

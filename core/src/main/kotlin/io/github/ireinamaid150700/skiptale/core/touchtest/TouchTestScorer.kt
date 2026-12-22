@@ -283,7 +283,7 @@ object TouchTestScorer {
         for (e in touches) {
             if (e.distancePx > MAX_LANE_OFFSET_PX) offLane++
             if (e.action == TouchAction.CANCEL) continue
-            // Sự kiện đã ghép: đếm làn giữ ở giờ của lệnh. Sự kiện còn lại: đếm làn giữ trong LATE_NS trước đó.
+            // Sự kiện đã ghép: đếm làn giữ ở giờ của lệnh. Sự kiện còn lại: đếm làn giữ từ 50 ms trước tới 1 ms sau giờ sự kiện.
             val cmdAt = matching.cmdTimeOf[e]
             val from = cmdAt ?: (e.eventNanos - LATE_NS)
             val to = cmdAt ?: (e.eventNanos + SLACK_NS)
@@ -390,6 +390,9 @@ object TouchTestScorer {
 
     private fun scoreTaps(input: TouchTestInput, matching: Matching, laneCount: Int): TapsResult {
         val start = input.partStartNanos[TouchTestPart.TAPS]
+        require(start != null || input.gestures.none { it.part == TouchTestPart.TAPS }) {
+            "partStartNanos thiếu giờ bắt đầu của bài 1 dù bài 1 đã có cử chỉ"
+        }
         val slots = tapSlots(input.tapsScenario, start ?: 0L, laneCount)
         if (start != null) bindCommands(slots, matching, laneCount)
         val samples = ArrayList<Sample>()

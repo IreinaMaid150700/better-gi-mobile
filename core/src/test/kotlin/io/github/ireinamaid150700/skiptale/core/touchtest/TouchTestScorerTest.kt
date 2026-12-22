@@ -10,9 +10,6 @@ class TouchTestScorerTest {
     private val t0 = 1_000_000_000_000L
     private val r0 = t0 + 1_000_000L * NS_PER_MS
 
-    /** Bài 2 nhỏ kết thúc ở 1200 ms; màn thử dừng ngay sau đó. */
-    private val RANDOM_END_AFTER_MS = 1_300L
-
     private fun tapsLog(inject: Long = 2, handle: Long = 3) = FakeLog(GENERATED_TAPS, t0, inject, handle)
     private fun randomLog() = FakeLog(SMALL_RANDOM, r0)
 
@@ -28,7 +25,7 @@ class TouchTestScorerTest {
         (taps?.touches.orEmpty() + random?.touches.orEmpty() + extraTouches).sortedBy { it.eventNanos },
         interruptions,
         listOfNotNull(taps?.let { TouchTestPart.TAPS to t0 }, random?.let { TouchTestPart.RANDOM to r0 }).toMap(),
-        random?.let { r0 + RANDOM_END_AFTER_MS * NS_PER_MS },
+        random?.let { r0 + SMALL_RANDOM_END_AFTER_MS * NS_PER_MS },
         supported,
     )
 
@@ -450,7 +447,13 @@ class TouchTestScorerTest {
         assertThat(r.failedCodes()).contains(CriterionCode.RANDOM_NO_CANCEL_EVENTS)
     }
 
-    // ---- Lượt 2
+    // ---- Ghép theo lệnh gần nhất, mức giữ theo kịch bản, giờ bắt đầu từng bài
+
+    /** Cử chỉ thứ [index] gửi trễ [ms] ms, sự kiện của nó đến trễ theo. */
+    private fun FakeLog.sendLater(index: Int, ms: Long) {
+        gestures[index] = gestures[index].let { it.copy(sentNanos = it.sentNanos + ms * NS_PER_MS) }
+        touches[index] = touches[index].shifted(ms)
+    }
 
     /** Gắn [log] vào một đầu vào bài 1 và chấm. */
     private fun scoreTaps(log: FakeLog) = TouchTestScorer.score(input(taps = log, random = null))
@@ -459,7 +462,7 @@ class TouchTestScorerTest {
         val log = tapsLog()
         log.touches[100] = log.touches[100].shifted(180)
         val r = scoreTaps(log).also { assertThat(it.verdict).isEqualTo(Verdict.FAILED) } // chỉ vì bài 2 chưa chạy
-        assertThat(r.failedCriteria.map { it.code }).containsExactly(CriterionCode.PART_NOT_RUN)
+        assertThat(r.failedCodes()).containsExactly(CriterionCode.PART_NOT_RUN)
         assertThat(r.measured(CriterionCode.TAPS_ALL_RECEIVED)).isEqualTo(0.0)
         assertThat(r.measured(CriterionCode.ANOMALY_UNEXPECTED_DOWN)).isEqualTo(0.0)
         assertThat(r.measured(CriterionCode.TAPS_MAX_LATENCY)).isWithin(1e-6).of(185.0)
@@ -471,8 +474,7 @@ class TouchTestScorerTest {
     @Test fun `a press sent 15 ms late still belongs to its scenario level`() {
         val log = tapsLog()
         val (down, _) = tapOf(log, 50, 7)
-        log.gestures[down] = log.gestures[down].let { it.copy(sentNanos = it.sentNanos + 15 * NS_PER_MS) }
-        log.touches[down] = log.touches[down].shifted(15)
+        log.sendLater(down, 15)
         val r = TouchTestScorer.score(input(taps = log))
         assertThat(r.tapLevels.map { it.expected - it.received }).containsExactly(0, 0, 0)
         assertThat(r.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
@@ -481,8 +483,7 @@ class TouchTestScorerTest {
     @Test fun `a release sent 60 ms late still pairs with its press`() {
         val log = tapsLog()
         val (_, up) = tapOf(log, 30, 9)
-        log.gestures[up] = log.gestures[up].let { it.copy(sentNanos = it.sentNanos + 60 * NS_PER_MS) }
-        log.touches[up] = log.touches[up].shifted(60)
+        log.sendLater(up, 60)
         val r = TouchTestScorer.score(input(taps = log))
         assertThat(r.tapLevels.map { it.expected - it.received }).containsExactly(0, 0, 0)
         assertThat(r.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
@@ -531,5 +532,16 @@ class TouchTestScorerTest {
         )
         assertThat(r.failedCodes()).doesNotContain(CriterionCode.ANOMALY_EXTRA_POINTERS)
         assertThat(r.failedCodes()).doesNotContain(CriterionCode.ANOMALY_UNEXPECTED_DOWN)
+    }
+
+    @Test fun `part one run without its start time is a programming error`() {
+        val log = tapsLog()
+        val bad = input(taps = log, random = null).copy(partStartNanos = emptyMap())
+        try {
+            TouchTestScorer.score(bad)
+            throw AssertionError("expected IllegalArgumentException")
+        } catch (e: IllegalArgumentException) {
+            assertThat(e).hasMessageThat().contains("bài 1")
+        }
     }
 }

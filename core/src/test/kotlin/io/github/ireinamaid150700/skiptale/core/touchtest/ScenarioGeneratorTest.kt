@@ -1,7 +1,11 @@
 package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import com.google.common.truth.Truth.assertThat
+import io.github.ireinamaid150700.skiptale.core.touch.MAX_LANES
 import org.junit.Test
+
+/** Spec: có những đoạn dày tới khoảng 30 lần đổi mỗi giây; dưới mức này là không đủ dày. */
+private const val MIN_DENSEST_PER_SECOND = 28
 
 class ScenarioGeneratorTest {
     private val seeds = listOf(RANDOM_DEFAULT_SEED, 1L, 2L, 3L, 4L, 5L)
@@ -52,12 +56,12 @@ class ScenarioGeneratorTest {
 
     private fun checkWellFormed(s: Scenario) {
         assertThat(s.changes.map { it.atMs }).isInOrder()
-        for (lane in 0..5) {
+        for (lane in 0 until MAX_LANES) {
             val seq = s.changes.filter { it.lane == lane }.map { it.down }
             assertThat(seq.size % 2).isEqualTo(0)
             seq.forEachIndexed { i, d -> assertThat(d).isEqualTo(i % 2 == 0) }
         }
-        assertThat(s.changes.all { it.lane in 0..5 }).isTrue()
+        assertThat(s.changes.all { it.lane in 0 until MAX_LANES }).isTrue()
     }
 
     @Test fun `scenarios are alternating, sorted and in six lanes`() {
@@ -86,7 +90,7 @@ class ScenarioGeneratorTest {
         for (seed in seeds) {
             var held = 0; var max = 0
             for (c in generateRandomScenario(seed).changes) { held += if (c.down) 1 else -1; max = maxOf(max, held) }
-            assertThat(max).isEqualTo(6)
+            assertThat(max).isEqualTo(MAX_LANES)
         }
     }
 
@@ -102,7 +106,7 @@ class ScenarioGeneratorTest {
     @Test fun `release then press of the same lane is at least 30 ms apart on every seed`() {
         for (seed in seeds) {
             val s = generateRandomScenario(seed)
-            for (lane in 0..5) {
+            for (lane in 0 until MAX_LANES) {
                 val seq = s.changes.filter { it.lane == lane }
                 for (i in 1 until seq.size - 1 step 2) assertThat(seq[i + 1].atMs - seq[i].atMs).isAtLeast(MIN_RETRIGGER_MS)
             }
@@ -114,7 +118,7 @@ class ScenarioGeneratorTest {
             val s = generateRandomScenario(seed)
             assertThat(s.changes.size / (RANDOM_DURATION_MS / 1000.0)).isWithin(0.8).of(8.0)
             val densest = s.changes.maxOf { changesIn(s, it.atMs) }
-            assertThat(densest).isAtLeast(28)
+            assertThat(densest).isAtLeast(MIN_DENSEST_PER_SECOND)
             assertThat(densest).isAtMost(MAX_CHANGES_PER_SECOND)
         }
     }

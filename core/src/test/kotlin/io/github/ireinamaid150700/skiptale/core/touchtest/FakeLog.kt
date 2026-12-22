@@ -75,3 +75,10 @@ fun FakeLog.delayEvery(every: Int, remainder: Int, extraMs: Long) {
         touches[i] = touches[i].let { it.copy(handledNanos = it.handledNanos + extraMs * NS_PER_MS) }
     }
 }
+
+/** Bài 2 nhỏ ([SMALL_RANDOM]) kết thúc ở 1200 ms; màn thử dừng sau đó thêm một chút. */
+const val SMALL_RANDOM_END_AFTER_MS = 1_300L
+
+/** Giờ bắt đầu bài 1 và bài 2 của log giả trong test CSV, ms. */
+const val CSV_TAPS_START_MS = 0L
+const val CSV_RANDOM_START_MS = 2_000_000L

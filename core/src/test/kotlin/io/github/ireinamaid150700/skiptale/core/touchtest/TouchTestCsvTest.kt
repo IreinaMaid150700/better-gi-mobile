@@ -8,7 +8,7 @@ import org.junit.Test
 class TouchTestCsvTest {
     private fun write(header: List<Pair<String, String>>): List<String> {
         val taps = FakeLog(GENERATED_TAPS, 0)
-        val random = FakeLog(SMALL_RANDOM, 2_000_000L * NS_PER_MS)
+        val random = FakeLog(SMALL_RANDOM, CSV_RANDOM_START_MS * NS_PER_MS)
         val gestures = (taps.gestures.take(2) + random.gestures.take(1)).toMutableList()
         gestures[0] = gestures[0].copy(
             changes = listOf(PlannedChange(0, true, 1), PlannedChange(2, false, 31)), outcome = GestureOutcome.CANCELLED,
@@ -17,7 +17,8 @@ class TouchTestCsvTest {
         val report = TouchTestScorer.score(
             TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, taps.gestures + random.gestures, taps.touches + random.touches,
                 emptyList(),
-                mapOf(TouchTestPart.TAPS to 0L, TouchTestPart.RANDOM to 2_000_000L * NS_PER_MS), 2_001_300L * NS_PER_MS, true),
+                mapOf(TouchTestPart.TAPS to CSV_TAPS_START_MS * NS_PER_MS, TouchTestPart.RANDOM to CSV_RANDOM_START_MS * NS_PER_MS),
+                (CSV_RANDOM_START_MS + SMALL_RANDOM_END_AFTER_MS) * NS_PER_MS, true),
         )
         val sb = StringBuilder()
         writeTouchTestCsv(
