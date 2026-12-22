@@ -200,9 +200,7 @@ object TouchTestScorer {
             holdDeviation = if (randomRun) stats(random.order.holdDeviationsNanos) else null,
             cancelEventsPerMinute = if (randomRun) random.cancelEventsPerMinute else null,
             cancelEventsByMinute = if (randomRun) random.cancelEventsByMinute else emptyList(),
-            systemCanceledEvents = input.touches
-                .filter { it.action == TouchAction.CANCEL && it.flags and FLAG_CANCELED != 0 }
-                .map { it.eventNanos }.distinct().size,
+            systemCanceledEvents = countCancelEvents(input.touches) { it.part != null && it.flags and FLAG_CANCELED != 0 },
         )
     }
 
@@ -506,8 +504,7 @@ object TouchTestScorer {
         laneCount: Int,
     ): RandomResult {
         val gestures = input.gestures.filter { it.part == TouchTestPart.RANDOM }
-        val cancelEventTimes = touches.filter { it.part == TouchTestPart.RANDOM && it.action == TouchAction.CANCEL }
-            .map { it.eventNanos }.distinct()
+        val cancelEventTimes = cancelEventTimes(touches) { it.part == TouchTestPart.RANDOM }
         val order = checkRandomOrder(input.randomScenario, touches, gestures, held, receivedBreakPairs(matching), laneCount)
         val start = input.partStartNanos[TouchTestPart.RANDOM]
         val end = input.randomEndNanos
@@ -531,6 +528,13 @@ object TouchTestScorer {
             if (elapsedMinutes > 0) cancelEventCounts.sum() / elapsedMinutes else null,
         )
     }
+
+    /** Giờ của các sự kiện [TouchAction.CANCEL] thỏa [match], mỗi sự kiện một lần dù có nhiều con trỏ (theo `eventNanos` khác nhau). */
+    private fun cancelEventTimes(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): List<Long> =
+        touches.filter { it.action == TouchAction.CANCEL && match(it) }.map { it.eventNanos }.distinct()
+
+    private fun countCancelEvents(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): Int =
+        cancelEventTimes(touches, match).size
 
     /** Số cử chỉ thỏa [match] của từng phút đã chạy, từ [startNanos] tới [endNanos]. */
     private fun countByMinute(gestures: List<GestureRecord>, startNanos: Long, endNanos: Long, match: (GestureRecord) -> Boolean): List<Int> =

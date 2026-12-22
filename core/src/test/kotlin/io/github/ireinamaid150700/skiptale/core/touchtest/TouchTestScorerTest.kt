@@ -143,6 +143,11 @@ class TouchTestScorerTest {
         assertThat(r.systemCanceledEvents).isEqualTo(2)
     }
 
+    @Test fun `system canceled events outside both parts are not counted`() {
+        val e = randomLog().touches[3].copy(action = TouchAction.CANCEL, flags = 0x820, part = null)
+        assertThat(TouchTestScorer.score(input(extraTouches = listOf(e))).systemCanceledEvents).isEqualTo(0)
+    }
+
     @Test fun `no system canceled events in a clean run`() {
         assertThat(TouchTestScorer.score(input()).systemCanceledEvents).isEqualTo(0)
     }

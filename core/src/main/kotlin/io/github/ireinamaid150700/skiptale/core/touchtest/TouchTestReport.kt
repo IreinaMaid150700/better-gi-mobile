@@ -169,7 +169,7 @@ data class MinuteCancels(val minute: Int, val count: Int)
  * @property cancelEventsPerMinute số sự kiện hủy màn thử nhận được mỗi phút của bài 2, trung bình; `null` như
  *   [cancelsPerMinute]. Khác [cancelsPerMinute]: đây đếm sự kiện chạm `ACTION_CANCEL`, kể cả khi cử chỉ không báo hủy.
  * @property cancelEventsByMinute số sự kiện hủy màn thử nhận được của từng phút bài 2 đã chạy.
- * @property systemCanceledEvents số sự kiện hủy màn thử nhận được có cờ [FLAG_CANCELED], cả hai bài; mỗi sự kiện tính một
+ * @property systemCanceledEvents số sự kiện hủy màn thử nhận được có cờ [FLAG_CANCELED] và thuộc bài 1 hoặc bài 2 (bỏ sự kiện không thuộc bài nào); mỗi sự kiện tính một
  *   lần dù có nhiều con trỏ. Lớn hơn 0 nghĩa là hệ thống Android đã giành chạm.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
  */
