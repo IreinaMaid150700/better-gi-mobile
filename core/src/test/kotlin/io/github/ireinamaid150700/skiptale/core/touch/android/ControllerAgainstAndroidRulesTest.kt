@@ -598,11 +598,33 @@ class ControllerAgainstAndroidRulesTest {
     fun `app random scenario with the default seed runs 10 virtual minutes without duplicate pointer ids`() {
         val scenario = generateRandomScenario(RANDOM_DEFAULT_SEED)
         assertThat(scenario.changes.last().atMs).isAtLeast(RANDOM_DURATION_MS - 60_000L)
-        runChanges(
+        val rig = runChanges(
             scenario.changes, "bài 2 của app, seed $RANDOM_DEFAULT_SEED",
             AndroidGestureSimulator.DEFAULT_LATENCY_MS, AndroidGestureSimulator.DEFAULT_LATENCY_MS,
             requireRunBreak = true,
         )
+        // Lần nhấn bị bỏ vì chạm trần chỉ là thông tin: bộ chấm vẫn cho Bài 2 đạt.
+        val dropped = rig.events.filterIsInstance<ControllerEvent.Dropped>().sumOf { it.lanes.size }
+        assertThat(dropped).isGreaterThan(0)
+        val report = scoreRun(rig, scenario)
+        assertWithMessage("${report.failedCriteria}").that(report.failedCriteria).isEmpty()
+        assertThat(report.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
+        assertThat(report.measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(report.measured(CriterionCode.RANDOM_DROPPED)).isEqualTo(dropped.toDouble())
+    }
+
+    /**
+     * Bài 3 đi qua cả hai đường chạm trần (nhả sớm rồi ngắt lượt, và đợi nốt ngắn): có cử chỉ ngắt lúc chạm trần và có
+     * lần đợi. Mỗi cử chỉ ngắt lượt chỉ đặt xuống 2 ngón khi chạm trần (nốt giữ nhấn lại và làn mới) và 1 ngón khi ngắt
+     * chủ động.
+     */
+    private fun assertCapPaths(rig: Rig, label: String) {
+        val breaks = rig.events.filterIsInstance<ControllerEvent.Sent>().filter { it.plan.breaksRun }
+        val (capBreaks, proactive) = breaks.partition { s -> s.plan.strokes.any { !it.continuesPrevious && it.lane !in s.heldBefore } }
+        assertWithMessage("$label số lần ngắt lúc chạm trần").that(capBreaks.size).isGreaterThan(0)
+        assertWithMessage("$label số lần đợi").that(rig.events.count { it is ControllerEvent.Delayed }).isGreaterThan(0)
+        for (s in capBreaks) assertWithMessage("$label cử chỉ ${s.id}").that(s.plan.changes().count { it.down }).isEqualTo(2)
+        for (s in proactive) assertWithMessage("$label cử chỉ ${s.id}").that(s.plan.changes().count { it.down }).isEqualTo(1)
     }
 
     @Test
@@ -621,6 +643,7 @@ class ControllerAgainstAndroidRulesTest {
                 s.plan.strokes.none { !it.continuesPrevious && it.lane !in s.heldBefore }
         }
         assertThat(proactive).isAtLeast(1)
+        assertCapPaths(rig, "bài 3 seed $GAME_DEFAULT_SEED")
     }
 
     /**
@@ -698,7 +721,8 @@ class ControllerAgainstAndroidRulesTest {
     @Test
     fun `app game scenarios with other seeds and latencies keep to the rules`() {
         for ((seed, latency) in listOf(7L to 5L, 123L to 10L)) {
-            runChanges(generateGameChanges(seed), "bài 3 của app, seed $seed, trễ $latency ms", latency, latency * 2, requireRunBreak = true)
+            val label = "bài 3 của app, seed $seed, trễ $latency ms"
+            assertCapPaths(runChanges(generateGameChanges(seed), label, latency, latency * 2, requireRunBreak = true), label)
         }
     }
 

@@ -68,6 +68,16 @@ private val QUICK_SHORTS_FAST_GAP_MS = 20L..29L
 private val QUICK_SHORTS_SLOW_GAP_MS = 32L..45L
 private val QUICK_SHORTS_BETWEEN_MS = 150L..299L
 
+// Chạm trần: khoảng cách giữa hai đoạn, kiểu nhả sớm và kiểu đợi xen kẽ.
+private val CAP_EVERY_MS = 45_000L..54_999L
+private val CAP_HOLD_MS = 1_500L..1_999L
+
+/** Nốt ngắn đầu tới sau lần nhấn nốt giữ; quá 350 ms nên nốt giữ không còn tính trong luật 300 ms. */
+private const val CAP_FIRST_SHORT_MS = 400L
+
+/** Số nốt ngắn: cùng nốt giữ là 12 lần nhấn mới, nên lần thứ 11 (nốt ngắn thứ 10) chạm trần 10 lần nhấn mỗi lượt. */
+private const val CAP_SHORTS = 11
+
 private enum class GameSegment { SPARSE, HOLD_TOUCH, QUICK_SHORTS_FAST, DOUBLE_HOLD, QUICK_SHORTS_SLOW }
 
 /** Thứ tự xoay vòng các đoạn của Bài 3. */
@@ -90,6 +100,11 @@ private val GAME_CYCLE = listOf(
  * 5. **Ba ngón sát nhau** (mỗi đoạn lặp hai lần): một nốt giữ 1–1,4 s; 50–250 ms sau đó có hai nốt ngắn ở hai làn khác
  *    nhau và khác làn giữ, cách nhau 20–29 ms (nốt đầu chưa giữ đủ 30 ms khi nốt sau tới) ở một đoạn, 32–45 ms (nốt
  *    đầu đã giữ đủ 30 ms nhưng chưa nhả) ở đoạn kế. Nốt ngắn thứ hai luôn tới khi nốt giữ chưa quá 350 ms tuổi.
+ * 6. **Chạm trần** (đề xuất của Tech lead, cứ 45–55 s một lần, chen giữa hai đoạn như hợp âm 3 làn): một nốt giữ
+ *    1,5–2 s; 400 ms sau đó có 11 nốt ngắn liên tiếp, xoay vòng qua 5 làn còn lại, cách nhau 32–45 ms ở một lần và
+ *    20–29 ms ở lần kế. Lần nhấn mới thứ 11 của lượt chạm trần khi nốt giữ cùng một nốt ngắn đang giữ: kiểu 32–45 ms đi
+ *    đường nhả sớm nốt ngắn rồi ngắt lượt nốt giữ, kiểu 20–29 ms đi đường đợi nốt ngắn đủ 30 ms. Xoay qua 5 làn chứ
+ *    không 2 làn vì nốt ngắn giữ 50 ms: 2 làn thì một làn bị nhấn lại chưa tới 40 ms sau khi nhả, hoặc trước khi nhả.
  *
  * Nốt ngắn giữ đúng [GAME_SHORT_HOLD_MS] và mang [PressKind.SHORT]; nốt giữ mang [PressKind.HOLD], dài
  * 1 000–5 000 ms. Cùng một làn nhả rồi nhấn lại cách nhau ít nhất 40 ms. Các đoạn không chồng nhau: đoạn sau bắt đầu
@@ -134,6 +149,8 @@ private class GameBuilder(private val rnd: Random) {
     fun build(): List<LaneChange> {
         var t = GAME_START_MS
         var nextTriple = GAME_START_MS + TRIPLE_EVERY_MS.pick()
+        var nextCap = GAME_START_MS + CAP_EVERY_MS.pick()
+        var capSlow = true
         var index = 0
         while (true) {
             val room = limit - t
@@ -146,6 +163,13 @@ private class GameBuilder(private val rnd: Random) {
                 chord(t, 3)
                 t = freeAt.max() + TRIPLE_AFTER_MS
                 nextTriple = t + TRIPLE_EVERY_MS.pick()
+                continue
+            }
+            if (t >= nextCap) {
+                val end = capRun(t, if (capSlow) QUICK_SHORTS_SLOW_GAP_MS else QUICK_SHORTS_FAST_GAP_MS)
+                capSlow = !capSlow
+                t = maxOf(end, freeAt.max()) + GAME_SEGMENT_GAP_MS.pick()
+                nextCap = t + CAP_EVERY_MS.pick()
                 continue
             }
             val end = when (GAME_CYCLE[index++ % GAME_CYCLE.size]) {
@@ -201,6 +225,24 @@ private class GameBuilder(private val rnd: Random) {
             t += DOUBLE_OTHERS_GAP_MS.pick()
         }
         return maxOf(firstEnd, secondEnd)
+    }
+
+    /**
+     * Đoạn chạm trần từ [start] (mọi làn rảnh): một nốt giữ, rồi [CAP_SHORTS] nốt ngắn cách nhau [gap], xoay vòng qua các
+     * làn còn lại; trả về lúc nhả nốt giữ.
+     */
+    private fun capRun(start: Long, gap: LongRange): Long {
+        val lanes = freeLanes(start).shuffled(rnd)
+        check(lanes.size == MAX_LANES) { "cap run needs every lane free, got $lanes" }
+        val holdMs = CAP_HOLD_MS.pick()
+        hold(lanes[0], start, holdMs)
+        val others = lanes.drop(1)
+        var t = start + CAP_FIRST_SHORT_MS
+        repeat(CAP_SHORTS) { i ->
+            short(others[i % others.size], t)
+            t += gap.pick()
+        }
+        return start + holdMs
     }
 
     /**

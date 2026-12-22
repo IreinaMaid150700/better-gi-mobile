@@ -578,6 +578,13 @@ class MultiLaneTouchControllerTest {
         short(next)
         assertThat(lastPlan().breaksRun).isFalse()
         assertThat(lastPlan().heldAfter).containsExactly(next)
+        // Một cử chỉ: nhả hai nốt ngắn rồi nhấn làn mới, cùng mốc 1 ms. Android tạo sự kiện nhả trước, nên khi ngón cuối
+        // nhả thì bảng mã ngón được xóa và làn mới nhận mã 0: lượt mới bắt đầu ngay trong cử chỉ này.
+        assertThat(lastPlan().changes()).containsExactly(
+            PlannedChange(order[order.size - 2], down = false, offsetMs = 1),
+            PlannedChange(order.last(), down = false, offsetMs = 1),
+            PlannedChange(next, down = true, offsetMs = 1),
+        ).inOrder()
         assertThat(sentEvents().last().newPressesInRun).isEqualTo(1)
         assertThat(eventsOf<ControllerEvent.EarlyRelease>().last())
             .isEqualTo(ControllerEvent.EarlyRelease(now, mapOf(order[order.size - 2] to 200L, order.last() to 100L)))

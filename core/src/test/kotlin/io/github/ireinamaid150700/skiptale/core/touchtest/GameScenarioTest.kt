@@ -42,9 +42,9 @@ class GameScenarioTest {
         val s = generateScenario(TouchTestPart.GAME, 7L)
         assertThat(s.part).isEqualTo(TouchTestPart.GAME)
         assertThat(s.seed).isEqualTo(7L)
-        assertThat(s.changes).hasSize(2742)
-        assertThat(s.changes.first()).isEqualTo(LaneChange(500, 1, true, PressKind.SHORT))
-        assertThat(s.changes.last()).isEqualTo(LaneChange(299_312, 5, false))
+        assertThat(s.changes).hasSize(2812)
+        assertThat(s.changes.first()).isEqualTo(LaneChange(500, 0, true, PressKind.SHORT))
+        assertThat(s.changes.last()).isEqualTo(LaneChange(297_924, 2, false))
     }
 
     @Test fun `generateScenario uses the default seed 20261223 for part three`() {
@@ -182,6 +182,27 @@ class GameScenarioTest {
 
     @Test fun `at least 8 hold clusters with two short notes 30 to 49 ms apart`() {
         for (seed in seeds) assertThat(quickShortGaps(notesOf(generateGameChanges(seed))).count { it in 30L..49L }).isAtLeast(8)
+    }
+
+    /**
+     * Khoảng cách giữa các nốt ngắn của mỗi đoạn chạm trần: nốt giữ có đúng 11 lần nhấn khác trong lúc giữ, đều là nốt
+     * ngắn, nốt đầu tới đúng 400 ms sau nốt giữ.
+     */
+    private fun capRunGaps(notes: List<Note>): List<List<Long>> = notes.filter { it.kind == PressKind.HOLD }.mapNotNull { h ->
+        val during = pressesDuring(notes, h)
+        if (during.size != 11 || during.any { it.kind != PressKind.SHORT } || during.first().at != h.at + 400) return@mapNotNull null
+        during.zipWithNext { a, b -> b.at - a.at }
+    }
+
+    @Test fun `cap runs of eleven short notes during a hold come 2 to 3 times at 32 to 45 ms and 2 to 3 times at 20 to 29 ms`() {
+        for (seed in seeds) {
+            val runs = capRunGaps(notesOf(generateGameChanges(seed)))
+            val slow = runs.count { gaps -> gaps.all { it in 32L..45L } }
+            val fast = runs.count { gaps -> gaps.all { it in 20L..29L } }
+            assertThat(slow).isIn(2..3)
+            assertThat(fast).isIn(2..3)
+            assertThat(slow + fast).isEqualTo(runs.size)
+        }
     }
 
     @Test fun `every hold cluster pair arrives while the first hold is under 350 ms old and the fast kind under 30 ms`() {
