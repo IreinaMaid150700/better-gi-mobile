@@ -27,6 +27,7 @@ import io.github.ireinamaid150700.skiptale.core.music.MeasurePhase
 import io.github.ireinamaid150700.skiptale.core.music.MeasureSession
 import io.github.ireinamaid150700.skiptale.core.music.MeasureStopReason
 import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
+import io.github.ireinamaid150700.skiptale.core.music.ProbeSkipReason
 import io.github.ireinamaid150700.skiptale.core.music.ProfileFrame
 import io.github.ireinamaid150700.skiptale.core.music.RgbaFrame
 import io.github.ireinamaid150700.skiptale.core.music.estimateFallSpeed
@@ -144,7 +145,7 @@ object MusicMeasure {
             AppLog.i("music measure start frame=${frameWidth}x$frameHeight")
             handler.post {
                 val created = try {
-                    MeasureRecorder(newRunDir(context), frameWidth, frameHeight, session.config.columnWindowsMs.size)
+                    MeasureRecorder(newRunDir(context), frameWidth, frameHeight, session.columnPlan)
                 } catch (e: Exception) {
                     AppLog.e("music measure cannot create its log", e)
                     null
@@ -273,14 +274,19 @@ object MusicMeasure {
                         System.nanoTime(),
                         String.format(Locale.ROOT, "baseline max_delta=%.1f moving=%b", action.maxDelta, action.moving),
                     )
-                    MeasureAction.ProbesSkipped -> {
-                        recorder?.event(System.nanoTime(), "probes skipped: columns still moving when probing time ran out")
-                        AppLog.i("music measure probes skipped: columns still moving when probing time ran out")
+                    is MeasureAction.ProbesSkipped -> {
+                        val why = when (action.reason) {
+                            ProbeSkipReason.NOTES_FALLING -> "notes falling in the columns"
+                            ProbeSkipReason.NEVER_STILL -> "columns never still long enough before probing time ran out"
+                            ProbeSkipReason.NO_TIME_LEFT -> "columns still too late for a probe"
+                        }
+                        recorder?.event(System.nanoTime(), "probes skipped ${action.reason.name}: $why")
+                        AppLog.i("music measure probes skipped ${action.reason.name}: $why")
                     }
                     is MeasureAction.Sample -> Unit // ghi sau khi đo xong thời gian xử lý, xem onImage
-                    is MeasureAction.SaveColumns -> {
+                    is MeasureAction.OfferColumns -> {
                         val g = geometry
-                        if (frame != null && g != null) recorder?.columns(frame, g, frameIndex, action.window, action.burst)
+                        if (frame != null && g != null) recorder?.columns(frame, g, frameIndex, action.window, action.offsetMs, action.burst)
                     }
                     is MeasureAction.SaveFullFrame -> if (frame != null) recorder?.fullFrame(frame, action.tag, png = false)
                     is MeasureAction.Stopped -> finish(action)
@@ -438,7 +444,8 @@ object MusicMeasure {
 
         private fun extraSummary(stopped: MeasureAction.Stopped, layout: LaneLayout?): Map<String, String> = mapOf(
             "stop.miss" to (stopped.miss?.name ?: ""),
-            "probes.skipped" to session.probesSkipped.toString(),
+            "probes.skipped" to (session.probesSkipped != null).toString(),
+            "probes.skipped.reason" to (session.probesSkipped?.name ?: ""),
             "frame.size" to "${frameWidth}x$frameHeight",
             "lanes.spacing" to (layout?.spacing?.let { String.format(Locale.ROOT, "%.2f", it) } ?: ""),
             "profile.frames.for.speed" to profiles.size.toString(),

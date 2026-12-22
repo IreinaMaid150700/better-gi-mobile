@@ -1,6 +1,7 @@
 package io.github.ireinamaid150700.skiptale.music
 
 import io.github.ireinamaid150700.skiptale.core.diag.UidMask
+import io.github.ireinamaid150700.skiptale.core.music.ColumnPlan
 import io.github.ireinamaid150700.skiptale.core.music.FrameSample
 import io.github.ireinamaid150700.skiptale.core.music.ImageBudget
 import io.github.ireinamaid150700.skiptale.core.music.LaneGeometry
@@ -45,20 +46,23 @@ import java.util.zip.GZIPOutputStream
  * nén cột thô với hàng chờ có giới hạn. Hàng chờ đầy thì bỏ khung cột đó và đếm vào `columns.dropped`, để bộ nhớ không
  * phình khi máy chậm.
  *
- * Gói Xuất log phải dưới 150 MB. Ảnh theo [ImageBudget]: khung đầy đủ tối đa [FULL_LIMIT_BYTES], cột thô tối đa
- * [COLUMNS_LIMIT_BYTES] chia đều cho [columnWindows] cửa sổ; chỗ của ảnh đang chờ ghi đã được tính. Dòng khung (CSV và
- * hồ sơ cột) được ghi tới khi cả ảnh lẫn các file ghi liên tục chạm [TOTAL_LIMIT_BYTES]. Mọi thứ bị bỏ vì ngân sách được
- * đếm trong `summary.properties`, cùng tổng dung lượng thư mục (`dir.bytes`). Mọi ảnh rời máy đều không có vùng UID:
- * khung đầy đủ qua [UidMask.apply], cột thô bị tô đen phần nào nằm trong vùng UID.
+ * Gói Xuất log phải dưới 150 MB. Ảnh theo [ImageBudget]: khung đầy đủ tối đa [ImageBudget.FULL_LIMIT_BYTES], cột thô
+ * tối đa [ImageBudget.COLUMNS_LIMIT_BYTES] chia đều cho các cửa sổ, và trong mỗi cửa sổ khung nào được lưu theo
+ * [columnPlan]; chỗ của ảnh đang chờ ghi đã được tính. Dòng khung (CSV và hồ sơ cột) được ghi tới khi cả ảnh lẫn các file
+ * ghi liên tục chạm [TOTAL_LIMIT_BYTES]. Mọi thứ bị bỏ vì ngân sách được đếm trong `summary.properties`, cùng số khung đợt
+ * và khung thưa của từng cửa sổ và tổng dung lượng thư mục (`dir.bytes`). Mọi ảnh rời máy đều không có vùng UID: khung
+ * đầy đủ qua [UidMask.apply], cột thô bị tô đen phần nào nằm trong vùng UID.
  *
- * @param columnWindows số cửa sổ ghi cột thô ([io.github.ireinamaid150700.skiptale.core.music.MeasureConfig.columnWindowsMs]).
+ * @param columnPlan cách chọn khung cột trong mỗi cửa sổ
+ *   ([io.github.ireinamaid150700.skiptale.core.music.MeasureSession.columnPlan]).
  */
 class MeasureRecorder(
     private val dir: File,
     private val frameWidth: Int,
     private val frameHeight: Int,
-    private val columnWindows: Int,
+    columnPlan: ColumnPlan,
 ) {
+    private val columnWindows = columnPlan.windowsMs.size
 
     private val writer: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "measure-writer") }
     private val columnsSaved = AtomicInteger()
@@ -66,7 +70,7 @@ class MeasureRecorder(
     private val columnsOverBudget = AtomicIntegerArray(columnWindows)
     private val fullOverBudget = AtomicInteger()
     private val rowsOverBudget = AtomicInteger()
-    private val budget = ImageBudget(FULL_LIMIT_BYTES, COLUMNS_LIMIT_BYTES, columnWindows)
+    private val budget = ImageBudget(ImageBudget.FULL_LIMIT_BYTES, ImageBudget.COLUMNS_LIMIT_BYTES, columnPlan)
 
     /** Dung lượng các file ghi liên tục (CSV, hồ sơ cột), đo lại mỗi [STREAM_CHECK_ROWS] dòng khung trên luồng ghi. */
     private val streamBytes = AtomicLong()
@@ -174,46 +178,40 @@ class MeasureRecorder(
     }
 
     /**
-     * Chép cột thô của 6 làn trong khung này rồi giao cho luồng nén. [window] và [burst] như
-     * [io.github.ireinamaid150700.skiptale.core.music.MeasureAction.SaveColumns]. Gọi trên luồng khung.
+     * Đưa khung này cho ngân sách cột; được nhận thì chép cột thô của 6 làn rồi giao cho luồng nén. [window], [offsetMs]
+     * và [burst] như [io.github.ireinamaid150700.skiptale.core.music.MeasureAction.OfferColumns]. Gọi trên luồng khung.
      */
-    fun columns(frame: RgbaFrame, geometry: LaneGeometry, frameIndex: Int, window: Int, burst: Boolean) {
+    fun columns(frame: RgbaFrame, geometry: LaneGeometry, frameIndex: Int, window: Int, offsetMs: Long, burst: Boolean) {
         val lanes = geometry.layout.xs.size
         val cw = geometry.columnWidth
         val width = cw * lanes
         val height = geometry.columnHeight
-        val reservation = budget.reserveColumns(window, burst, firstGuess = width.toLong() * height * 3 / 2)
-        if (reservation == null) {
-            columnsOverBudget.incrementAndGet(window)
-            return
-        }
-        val bytes = ByteArray(width * height * 4)
-        val view = frame.pixels.duplicate()
-        for (row in 0 until height) {
-            val y = geometry.columnTop + row
-            for (lane in 0 until lanes) {
-                view.position(y * frame.rowStride + geometry.columnLeft(lane) * 4)
-                view.get(bytes, (row * width + lane * cw) * 4, cw * 4)
+        val reservation = when (val offer = budget.offerColumns(window, offsetMs, burst, firstGuess = width.toLong() * height * 3 / 2)) {
+            is ImageBudget.ColumnOffer.Take -> offer.reservation
+            ImageBudget.ColumnOffer.NotDue -> return
+            ImageBudget.ColumnOffer.OverBudget -> {
+                columnsOverBudget.incrementAndGet(window)
+                return
             }
         }
-        maskUidInColumns(bytes, geometry, width)
         val name = String.format(Locale.ROOT, "c%06d-%d%s.png", frameIndex, frame.timestampNanos / NS_PER_MS, if (burst) "-b" else "")
         val file = File(columnsDir, name)
         try {
-            encoder.execute {
-                var written = 0L
-                try {
-                    if (writeRgba(bytes, width, height, file, png = true, maskUid = false)) {
-                        columnsSaved.incrementAndGet()
-                        written = file.length()
+            submitImage(reservation, columnsSaved, { task -> encoder.execute { task() } }) {
+                val bytes = ByteArray(width * height * 4)
+                val view = frame.pixels.duplicate()
+                for (row in 0 until height) {
+                    val y = geometry.columnTop + row
+                    for (lane in 0 until lanes) {
+                        view.position(y * frame.rowStride + geometry.columnLeft(lane) * 4)
+                        view.get(bytes, (row * width + lane * cw) * 4, cw * 4)
                     }
-                } finally {
-                    budget.settle(reservation, written)
                 }
+                maskUidInColumns(bytes, geometry, width)
+                ImageJob(bytes, width, height, file, png = true, maskUid = false)
             }
         } catch (e: RejectedExecutionException) {
             columnsDropped.incrementAndGet()
-            budget.settle(reservation, 0)
         }
     }
 
@@ -228,23 +226,43 @@ class MeasureRecorder(
             fullOverBudget.incrementAndGet()
             return
         }
-        val bytes = ByteArray(frame.width * frame.height * 4)
-        val view = frame.pixels.duplicate()
-        for (y in 0 until frame.height) {
-            view.position(y * frame.rowStride)
-            view.get(bytes, y * frame.width * 4, frame.width * 4)
-        }
         val file = File(fullDir, "$tag.${if (png) "png" else "jpg"}")
-        io {
-            var written = 0L
-            try {
-                if (writeRgba(bytes, frame.width, frame.height, file, png, maskUid = true)) {
-                    fullFramesSaved.incrementAndGet()
-                    written = file.length()
-                }
-            } finally {
-                budget.settle(reservation, written)
+        submitImage(reservation, fullFramesSaved, ::io) {
+            val bytes = ByteArray(frame.width * frame.height * 4)
+            val view = frame.pixels.duplicate()
+            for (y in 0 until frame.height) {
+                view.position(y * frame.rowStride)
+                view.get(bytes, y * frame.width * 4, frame.width * 4)
             }
+            ImageJob(bytes, frame.width, frame.height, file, png, maskUid = true)
+        }
+    }
+
+    /** Một ảnh đã chép xong, chờ ghi. */
+    private class ImageJob(val bytes: ByteArray, val width: Int, val height: Int, val file: File, val png: Boolean, val maskUid: Boolean)
+
+    /**
+     * Chép ảnh bằng [copy] trên luồng gọi, rồi giao việc ghi cho [run]. Ghi xong thì trả chỗ [reservation] bằng dung
+     * lượng thật và tăng [saved]. Nếu [copy] hay [run] ném lỗi trước khi việc ghi được nhận, chỗ được trả ngay (0 byte)
+     * rồi lỗi được ném tiếp.
+     */
+    private fun submitImage(reservation: ImageBudget.Reservation, saved: AtomicInteger, run: (() -> Unit) -> Unit, copy: () -> ImageJob) {
+        try {
+            val job = copy()
+            run {
+                var written = 0L
+                try {
+                    if (writeRgba(job.bytes, job.width, job.height, job.file, job.png, job.maskUid)) {
+                        saved.incrementAndGet()
+                        written = job.file.length()
+                    }
+                } finally {
+                    budget.settle(reservation, written)
+                }
+            }
+        } catch (e: Exception) {
+            budget.settle(reservation, 0)
+            throw e
         }
     }
 
@@ -297,11 +315,13 @@ class MeasureRecorder(
         put("columns.over_budget", overByWindow.sum())
         put("columns.over_budget.by_window", overByWindow.joinToString(","))
         put("columns.bytes.by_window", budget.columnsWrittenByWindow().joinToString(","))
+        put("columns.burst.by_window", budget.burstSavedByWindow().joinToString(","))
+        put("columns.sparse.by_window", budget.sparseSavedByWindow().joinToString(","))
         put("full.over_budget", fullOverBudget.get())
         put("frames.rows_over_budget", rowsOverBudget.get())
         put("images.bytes", budget.writtenBytes())
-        put("budget.full_limit_bytes", FULL_LIMIT_BYTES)
-        put("budget.columns_limit_bytes", COLUMNS_LIMIT_BYTES)
+        put("budget.full_limit_bytes", ImageBudget.FULL_LIMIT_BYTES)
+        put("budget.columns_limit_bytes", ImageBudget.COLUMNS_LIMIT_BYTES)
         put("budget.total_limit_bytes", TOTAL_LIMIT_BYTES)
         put("full.saved", fullFramesSaved.get())
         put("write.errors", writeErrors.get())
@@ -392,11 +412,6 @@ class MeasureRecorder(
         const val NS_PER_MS = 1_000_000L
         const val COLUMN_THREADS = 2
         const val COLUMN_QUEUE = 48
-        /** Khung đầy đủ: khung lúc tìm làn và khung JPEG mỗi 10 giây (bài 4 phút khoảng 25 khung). */
-        const val FULL_LIMIT_BYTES = 25L * 1024 * 1024
-
-        /** Cột thô của mọi cửa sổ, chia đều cho từng cửa sổ. */
-        const val COLUMNS_LIMIT_BYTES = 75L * 1024 * 1024
 
         /** Ước lượng JPEG chất lượng 90 khi chưa ghi khung nào: dung lượng thô RGB chia số này. */
         const val FULL_JPEG_GUESS_RATIO = 8

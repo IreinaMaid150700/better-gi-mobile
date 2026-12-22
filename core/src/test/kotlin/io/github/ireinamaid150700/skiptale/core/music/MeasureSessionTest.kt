@@ -1,6 +1,7 @@
 package io.github.ireinamaid150700.skiptale.core.music
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import org.junit.Test
 
 /**
@@ -50,6 +51,28 @@ class MeasureSessionTest {
         return f
     }
 
+    /**
+     * Khung đếm ngược có một mảng lửa đỏ cam đứng yên ở nửa trên cột làn 1 (y 270 tới 310) khi [on]: bật tắt qua các khung
+     * là lửa nhấp nháy tại chỗ.
+     */
+    private fun flame(on: Boolean): SyntheticFrame {
+        val f = countdownFrame(xs, List(6) { y }, width = 1188, height = 540, radius = 10)
+        if (on) for (yy in 270..310) for (x in xs[1] - 30..xs[1] + 30) f.set(x, yy, 255, 90, 30)
+        return f
+    }
+
+    /** Nốt rơi của QA: đỉnh hoa đổi 270, 290, 310 rồi quay lại, theo số thứ tự khung [i]. */
+    private fun jumpingNote(i: Int) = withNote(top = 270 + 20 * (i % 3))
+
+    /**
+     * Bài đang chạy ở làn 0 (kịch bản bấm nút giữa bài của QA): nốt rơi 0,4 px/ms (0,8 px/ms trên khung cao 1080), mỗi
+     * nốt cách nhau [periodMs]; ở khung 1 một nốt vừa vào đỉnh cột (y 253).
+     */
+    private fun song(periodMs: Int): (Int) -> SyntheticFrame = { i ->
+        val top = (213 + (i * 1000.0 / 60 % periodMs) * 0.4).toInt()
+        if (top in 0..500) withNote(top) else countdown
+    }
+
     @Test
     fun `stops with no lanes when six dots never show up within two seconds, without touching`() {
         val rig = Rig()
@@ -66,21 +89,24 @@ class MeasureSessionTest {
     }
 
     @Test
-    fun `finding the lanes saves them and the first probe taps lanes 1 and 4 for 50 ms after the baseline frames`() {
+    fun `finding the lanes saves them and the first probe taps lanes 1 and 4 for 50 ms once the columns have been still for 400 ms`() {
         val rig = Rig()
         val first = rig.frame()
         assertThat(first).contains(MeasureAction.PhaseChanged(MeasurePhase.PROBING))
         val found = first.filterIsInstance<MeasureAction.LanesFound>().single().layout
         found.xs.zip(xs).forEach { (got, want) -> assertThat(got).isIn(want - 2..want + 2) }
+        rig.frames(BASELINE_FRAMES - 2)
         assertThat(rig.taps()).isEmpty()
-        rig.frames(2)
+        rig.frame()
         assertThat(rig.taps()).containsExactly(MeasureAction.Tap(1, listOf(0, 3), 50))
+        assertThat(rig.actions.filterIsInstance<MeasureAction.BaselineChecked>().single())
+            .isEqualTo(MeasureAction.BaselineChecked(0f, moving = false))
     }
 
     @Test
     fun `a probe is timed from sending to the first frame where the ring turns blue`() {
         val rig = Rig()
-        rig.frames(3)
+        rig.frames(BASELINE_FRAMES)
         val sentAt = rig.now
         rig.frames(4)
         rig.frame(lit(listOf(0, 3)))
@@ -97,7 +123,7 @@ class MeasureSessionTest {
     @Test
     fun `a probe whose lanes never light up is recorded as not measured after the timeout`() {
         val rig = Rig()
-        rig.frames(3)
+        rig.frames(BASELINE_FRAMES)
         rig.frames(30)
         val done = rig.actions.filterIsInstance<MeasureAction.ProbeDone>().first().results
         assertThat(done.map { it.roundTripMs }).containsExactly(null, null)
@@ -106,7 +132,7 @@ class MeasureSessionTest {
     @Test
     fun `a probe the system rejected or cancelled is marked not accepted`() {
         val rig = Rig()
-        rig.frames(3)
+        rig.frames(BASELINE_FRAMES)
         rig.session.onTapResult(1, accepted = false)
         rig.frames(30)
         val done = rig.actions.filterIsInstance<MeasureAction.ProbeDone>().first().results
@@ -116,7 +142,7 @@ class MeasureSessionTest {
     @Test
     fun `probes cover every lane at 50, 30 and 20 ms in pairs, each round trying every hold, then nothing is touched again`() {
         val rig = Rig()
-        rig.frames(3)
+        rig.frames(BASELINE_FRAMES)
         while (rig.session.phase == MeasurePhase.PROBING) {
             val pending = rig.taps().lastOrNull()
             rig.frames(2)
@@ -136,42 +162,44 @@ class MeasureSessionTest {
     }
 
     @Test
-    fun `when no lane ever lights up, every hold is still tried on at least two pairs before probing time runs out`() {
+    fun `when no lane ever lights up, every hold is still tried before probing time runs out`() {
         val rig = Rig()
         rig.frames(3 + 60 * 4)
         assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
         val byHold = rig.taps().groupBy({ it.holdMs }, { it.lanes })
         assertThat(byHold.keys).containsExactly(50L, 30L, 20L)
-        byHold.values.forEach { pairs -> assertThat(pairs.distinct().size).isAtLeast(2) }
+        assertThat(byHold.getValue(50L).distinct().size).isAtLeast(2)
+        assertThat(byHold.getValue(30L).distinct().size).isAtLeast(2)
         assertThat(rig.session.probes.all { it.roundTripMs == null }).isTrue()
     }
 
     @Test
-    fun `columns that move in the baseline make it be taken again, and the probes start once they are still`() {
+    fun `a flame flickering in place makes the baseline start again, and the probes start after 400 ms of stillness`() {
         val rig = Rig()
-        rig.frame(withNote(top = 270))
-        rig.frame(withNote(top = 290))
-        rig.frame(withNote(top = 310))
+        repeat(12) { rig.frame(flame(on = it % 2 == 0)) }
+        val lastFlicker = rig.now
         assertThat(rig.taps()).isEmpty()
-        assertThat(rig.session.phase).isEqualTo(MeasurePhase.PROBING)
-        rig.frames(3)
-        val checks = rig.actions.filterIsInstance<MeasureAction.BaselineChecked>()
-        assertThat(checks.map { it.moving }).containsExactly(true, false).inOrder()
-        assertThat(checks[0].maxDelta).isGreaterThan(60f)
-        assertThat(checks[1].maxDelta).isEqualTo(0f)
-        assertThat(rig.actions).doesNotContain(MeasureAction.ProbesSkipped)
+        while (rig.taps().isEmpty() && rig.session.phase == MeasurePhase.PROBING) rig.frame()
         assertThat(rig.taps()).hasSize(1)
+        assertThat(rig.now - lastFlicker).isAtLeast(400 * MS)
+        assertThat(rig.now - lastFlicker).isAtMost(450 * MS)
+        val checks = rig.actions.filterIsInstance<MeasureAction.BaselineChecked>()
+        assertThat(checks.count { it.moving }).isAtLeast(11)
+        checks.filter { it.moving }.forEach { assertThat(it.maxDelta).isGreaterThan(60f) }
+        assertThat(checks.last()).isEqualTo(MeasureAction.BaselineChecked(0f, moving = false))
+        assertThat(rig.session.probesSkipped).isNull()
     }
 
     @Test
     fun `columns that keep moving until probing time runs out skip the probes without touching anything`() {
         val rig = Rig()
         var frames = 0
-        while (MeasureAction.ProbesSkipped !in rig.actions && frames < 60 * 5) {
-            rig.frame(withNote(top = 270 + 20 * (frames % 3)))
+        val skipped = MeasureAction.ProbesSkipped(ProbeSkipReason.NEVER_STILL)
+        while (skipped !in rig.actions && frames < 60 * 5) {
+            rig.frame(jumpingNote(frames))
             frames++
         }
-        assertThat(rig.actions).contains(MeasureAction.ProbesSkipped)
+        assertThat(rig.actions).contains(skipped)
         // Làn thấy ở khung đầu; hết 3,5 s ở khung thứ 1 + 3500 / 16,7 = 211.
         assertThat(frames).isIn(211..213)
         val checks = rig.actions.filterIsInstance<MeasureAction.BaselineChecked>()
@@ -181,14 +209,57 @@ class MeasureSessionTest {
         rig.frames(300)
         assertThat(rig.taps()).isEmpty()
         assertThat(rig.session.probes).isEmpty()
-        assertThat(rig.session.probesSkipped).isTrue()
+        assertThat(rig.session.probesSkipped).isEqualTo(ProbeSkipReason.NEVER_STILL)
+    }
+
+    @Test
+    fun `a note falling into the top of a column ends probing at once without any tap`() {
+        val rig = Rig()
+        var frames = 0
+        while (rig.session.phase != MeasurePhase.RECORDING && frames < 30) rig.frame(withNote(top = 220 + 7 * frames++))
+        assertThat(rig.actions).contains(MeasureAction.ProbesSkipped(ProbeSkipReason.NOTES_FALLING))
+        assertThat(frames).isAtMost(10)
+        rig.frames(300)
+        assertThat(rig.taps()).isEmpty()
+        assertThat(rig.session.probesSkipped).isEqualTo(ProbeSkipReason.NOTES_FALLING)
+    }
+
+    @Test
+    fun `moving notes, then a still gap of 3, 6 or 18 frames, then moving notes again never tap`() {
+        for (gap in listOf(3, 6, 18)) for (start in listOf(60, 61, 62)) {
+            val rig = Rig()
+            for (i in 1..260) rig.frame(if (i in start until start + gap) countdown else jumpingNote(i))
+            assertWithMessage("gap $gap from frame $start").that(rig.taps()).isEmpty()
+        }
+    }
+
+    @Test
+    fun `starting in the middle of a song never taps when a lane has notes 300 to 800 ms apart`() {
+        for (period in listOf(300, 400, 450, 500, 800)) {
+            val rig = Rig()
+            val frameAt = song(period)
+            for (i in 1..260) rig.frame(frameAt(i))
+            assertWithMessage("notes every $period ms").that(rig.taps()).isEmpty()
+            assertWithMessage("notes every $period ms").that(rig.session.probesSkipped).isEqualTo(ProbeSkipReason.NOTES_FALLING)
+        }
+    }
+
+    @Test
+    fun `when the columns become still too late for a probe, probing ends with probes skipped`() {
+        val rig = Rig()
+        // Lửa nhấp nháy tới khoảng 3 s sau khi thấy làn; nền chỉ yên ở khoảng 3,4 s, còn dưới 400 ms.
+        repeat(180) { rig.frame(flame(on = it % 2 == 0)) }
+        while (rig.session.phase == MeasurePhase.PROBING) rig.frame()
+        assertThat(rig.taps()).isEmpty()
+        assertThat(rig.actions).contains(MeasureAction.ProbesSkipped(ProbeSkipReason.NO_TIME_LEFT))
+        assertThat(rig.session.probesSkipped).isEqualTo(ProbeSkipReason.NO_TIME_LEFT)
     }
 
     @Test
     fun `a flower that stays still while the baseline is taken does not stop the probes`() {
         val rig = Rig()
-        rig.frames(3, withNote())
-        assertThat(rig.actions).doesNotContain(MeasureAction.ProbesSkipped)
+        rig.frames(BASELINE_FRAMES, withNote())
+        assertThat(rig.session.probesSkipped).isNull()
         assertThat(rig.actions.filterIsInstance<MeasureAction.BaselineChecked>().single())
             .isEqualTo(MeasureAction.BaselineChecked(0f, moving = false))
         assertThat(rig.taps()).hasSize(1)
@@ -203,15 +274,16 @@ class MeasureSessionTest {
             rig.frame().filterIsInstance<MeasureAction.Tap>().forEach { tapAtMs += (rig.now - lanesFoundAt) / MS }
         }
         assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
-        // Mỗi lần chạm không sáng tốn 400 ms chờ cộng 150 ms nghỉ: lần thứ 7 rơi vào khoảng 3,43 s, chỉ còn 70 ms.
-        assertThat(tapAtMs).hasSize(6)
+        // Lần đầu ở 400 ms; mỗi lần chạm không sáng tốn khoảng 417 ms chờ cộng 150 ms nghỉ: lần thứ 6 rơi vào khoảng
+        // 3,23 s, chỉ còn 270 ms.
+        assertThat(tapAtMs).hasSize(5)
         assertThat(tapAtMs.max()).isAtMost(3_500L - 400L)
     }
 
     @Test
     fun `notes appearing at the top of a column end the probes at once`() {
         val rig = Rig()
-        rig.frames(5)
+        rig.frames(BASELINE_FRAMES + 2)
         assertThat(rig.taps()).hasSize(1)
         rig.frame(withNote())
         assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
@@ -226,9 +298,10 @@ class MeasureSessionTest {
         assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
     }
 
+    /** Phiên không có mức giữ nào để thử: ghi ngay từ khung thấy làn, là khung duy nhất đã gửi. */
     private fun recordingRig(): Rig {
         val rig = Rig(MeasureConfig(probeHoldsMs = emptyList()))
-        rig.frames(4)
+        rig.frame()
         assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
         rig.actions.clear()
         return rig
@@ -276,33 +349,72 @@ class MeasureSessionTest {
         assertThat(rig.frame()).isEmpty()
     }
 
-    @Test
-    fun `raw columns are saved in two 15 second windows, one frame in eight plus a one second burst of every frame`() {
+    /** Ghi 80 giây; trả mọi [MeasureAction.OfferColumns] kèm thời điểm tính từ lúc bắt đầu ghi, ms. */
+    private fun offersOver80Seconds(): List<Pair<Long, MeasureAction.OfferColumns>> {
         val rig = recordingRig()
-        val savedAtMs = ArrayList<Pair<Long, Boolean>>()
-        val windows = ArrayList<Int>()
-        // Lúc bắt đầu ghi là khung trước khung cuối của recordingRig().
-        val start = rig.now - FRAME_NS
+        // Lúc bắt đầu ghi là khung duy nhất của recordingRig().
+        val start = rig.now
+        val offers = ArrayList<Pair<Long, MeasureAction.OfferColumns>>()
         repeat(60 * 80) {
-            rig.frame().filterIsInstance<MeasureAction.SaveColumns>().forEach {
-                savedAtMs += (rig.now - start) / MS to it.burst
-                windows += it.window
-            }
+            rig.frame().filterIsInstance<MeasureAction.OfferColumns>().forEach { offers += (rig.now - start) / MS to it }
         }
-        val first = savedAtMs.filter { it.first < 40_000 }
-        val second = savedAtMs.filter { it.first >= 40_000 }
-        assertThat(windows.take(first.size).toSet()).containsExactly(0)
-        assertThat(windows.drop(first.size).toSet()).containsExactly(1)
-        assertThat(first.minOf { it.first }).isAtLeast(15_000L)
-        assertThat(first.maxOf { it.first }).isLessThan(30_000L)
-        assertThat(second.minOf { it.first }).isAtLeast(60_000L)
-        assertThat(second.maxOf { it.first }).isLessThan(75_000L)
-        // 15 s × 60 khung / 8 ≈ 113, cộng phần đợt 1 giây (60 khung) chưa trùng nhịp 1/8 ≈ 52.
-        assertThat(first.size).isIn(160..170)
-        val burst = first.filter { it.second }.map { it.first }
-        assertThat(burst.size).isIn(59..61)
-        assertThat(burst.min()).isAtLeast(22_000L)
-        assertThat(burst.max()).isLessThan(23_000L)
+        return offers
+    }
+
+    @Test
+    fun `every frame of the two 15 second column windows is offered with its time in the window, and 60 frames from second 7 are the burst`() {
+        val offers = offersOver80Seconds()
+        for ((window, range) in listOf(0 to (15_000L until 30_000L), 1 to (60_000L until 75_000L))) {
+            val inWindow = offers.filter { it.second.window == window }
+            assertThat(inWindow.minOf { it.first }).isAtLeast(range.first)
+            assertThat(inWindow.maxOf { it.first }).isLessThan(range.last + 1)
+            inWindow.forEach { (at, offer) -> assertThat(offer.offsetMs).isEqualTo(at - range.first) }
+            // 15 giây ở 60 khung mỗi giây.
+            assertThat(inWindow.size).isIn(899..901)
+            val burst = inWindow.filter { it.second.burst }.map { it.second.offsetMs }
+            assertThat(burst).hasSize(60)
+            assertThat(burst.min()).isIn(7_000L..7_017L)
+            assertThat(burst.max()).isLessThan(8_000L)
+        }
+    }
+
+    @Test
+    fun `with the agreed budget and column images of 300 to 430 KB, each window keeps the 60 frame burst and at least 30 sparse frames over the whole window`() {
+        val offers = offersOver80Seconds()
+        val plan = MeasureSession({ 0L }).columnPlan
+        for (size in listOf(302_012L, 382_107L, 430_000L)) {
+            val budget = ImageBudget(ImageBudget.FULL_LIMIT_BYTES, ImageBudget.COLUMNS_LIMIT_BYTES, plan)
+            val sparse = List(2) { ArrayList<Long>() }
+            for ((_, offer) in offers) {
+                val taken = budget.offerColumns(offer.window, offer.offsetMs, offer.burst, firstGuess = 720L * 464 * 3 / 2)
+                if (taken !is ImageBudget.ColumnOffer.Take) continue
+                budget.settle(taken.reservation, size)
+                if (!offer.burst) sparse[offer.window] += offer.offsetMs
+            }
+            assertWithMessage("$size bytes").that(budget.burstSavedByWindow()).containsExactly(60, 60).inOrder()
+            assertWithMessage("$size bytes").that(budget.sparseSavedByWindow()).isEqualTo(sparse.map { it.size })
+            sparse.forEach { offsets ->
+                assertWithMessage("$size bytes").that(offsets.size).isAtLeast(30)
+                assertWithMessage("$size bytes").that(offsets.first()).isLessThan(500L)
+                assertWithMessage("$size bytes").that(offsets.last()).isAtLeast(14_000L)
+                val firstHalf = offsets.count { it < 7_500 }
+                assertWithMessage("$size bytes").that(firstHalf.toDouble() / offsets.size).isWithin(0.1).of(0.5)
+            }
+            budget.columnsWrittenByWindow().forEach { assertThat(it).isAtMost(ImageBudget.COLUMNS_LIMIT_BYTES / 2) }
+        }
+    }
+
+    @Test
+    fun `at the most detailed size QA measured, the burst still keeps all 60 frames`() {
+        val offers = offersOver80Seconds()
+        val budget = ImageBudget(ImageBudget.FULL_LIMIT_BYTES, ImageBudget.COLUMNS_LIMIT_BYTES, MeasureSession({ 0L }).columnPlan)
+        for ((_, offer) in offers) {
+            val taken = budget.offerColumns(offer.window, offer.offsetMs, offer.burst, firstGuess = 720L * 464 * 3 / 2)
+            if (taken is ImageBudget.ColumnOffer.Take) budget.settle(taken.reservation, 613_054)
+        }
+        assertThat(budget.burstSavedByWindow()).containsExactly(60, 60).inOrder()
+        // 37,5 MiB chỉ đủ 64 ảnh cỡ này: 60 cho đợt, còn khoảng 4 khung thưa.
+        budget.sparseSavedByWindow().forEach { assertThat(it).isIn(2..4) }
     }
 
     @Test
@@ -323,5 +435,8 @@ class MeasureSessionTest {
     private companion object {
         const val MS = 1_000_000L
         const val FRAME_NS = 16_666_667L
+
+        /** Khung 1 (thấy làn) tới khung 25 trải đúng 400 ms: nền yên được nhận và lần chạm thử đầu gửi ở khung 25. */
+        const val BASELINE_FRAMES = 25
     }
 }

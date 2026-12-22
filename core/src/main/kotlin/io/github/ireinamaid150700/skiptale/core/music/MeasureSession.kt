@@ -24,13 +24,18 @@ enum class MeasurePhase {
  *   được thử.
  * @property probePairs các cặp làn chạm cùng lúc, cách xa nhau để ánh sáng của làn này không lẫn sang làn kia. Mỗi lần
  *   chỉ 2 ngón, nên không chạm tới cử chỉ ba ngón của ColorOS.
+ * @property baselineStillMs nền chỉ được nhận khi nửa trên cột yên liên tục chừng này ms. Phải lâu hơn thời gian một
+ *   nốt đi qua nửa trên cột (khoảng 290 ms), để quãng hở giữa hai nốt khi bài đang chạy không bị nhận nhầm là nền.
+ * @property fallSteps số bước dời xuống liền nhau ở một làn để coi là có nốt rơi ([NoteFallDetector]).
  * @property columnWindowsMs các cửa sổ ghi cột thô, tính từ lúc bắt đầu ghi: mỗi cửa sổ `[bắt đầu, bắt đầu + dài)`.
- *   Trong cửa sổ lấy 1 khung mỗi [columnEvery] khung, và thêm một đợt [columnBurstMs] lấy đủ mọi khung, bắt đầu ở
- *   [columnBurstOffsetMs] tính từ đầu cửa sổ.
+ *   Mọi khung trong cửa sổ được đưa cho ngân sách ảnh, và ngân sách chọn khung nào được lưu theo [columnPlan]: một đợt
+ *   [columnBurstFrames] khung liền nhau bắt đầu ở [columnBurstOffsetMs] tính từ đầu cửa sổ, và các khung thưa cách
+ *   nhau ít nhất [columnSparseMinGapMs].
  */
 data class MeasureConfig(
     val findTimeoutMs: Long = 2_000,
-    val baselineFrames: Int = 3,
+    val baselineStillMs: Long = 400,
+    val fallSteps: Int = 3,
     val probeHoldsMs: List<Long> = listOf(50, 30, 20),
     val probePairs: List<List<Int>> = listOf(listOf(0, 3), listOf(1, 4), listOf(2, 5)),
     val probeTimeoutMs: Long = 400,
@@ -44,10 +49,29 @@ data class MeasureConfig(
     val timeLimitMs: Long = 600_000,
     val fullFrameEveryMs: Long = 10_000,
     val columnWindowsMs: List<LongRange> = listOf(15_000L until 30_000L, 60_000L until 75_000L),
-    val columnEvery: Int = 8,
+    val columnSparseMinGapMs: Long = 125,
     val columnBurstOffsetMs: Long = 7_000,
-    val columnBurstMs: Long = 1_000,
-)
+    val columnBurstFrames: Int = 60,
+) {
+    /** Cách ngân sách ảnh chọn khung cột trong mỗi cửa sổ. */
+    fun columnPlan() = ColumnPlan(
+        windowsMs = columnWindowsMs.map { it.last - it.first + 1 },
+        burstFrames = columnBurstFrames,
+        sparseMinGapMs = columnSparseMinGapMs,
+    )
+}
+
+/** Vì sao chạm thử kết thúc mà chưa chạm lần nào. */
+enum class ProbeSkipReason {
+    /** Thấy nốt rơi ở nửa trên cột: bài đã chạy. */
+    NOTES_FALLING,
+
+    /** Nửa trên cột không lần nào yên đủ [MeasureConfig.baselineStillMs] trước khi hết giờ chạm thử. */
+    NEVER_STILL,
+
+    /** Nền yên quá muộn, không còn đủ thời gian cho một lần chạm thử. */
+    NO_TIME_LEFT,
+}
 
 /** Việc phần Android phải làm sau mỗi lần gọi [MeasureSession]. */
 sealed interface MeasureAction {
@@ -66,10 +90,11 @@ sealed interface MeasureAction {
     data class Sample(val sample: FrameSample) : MeasureAction
 
     /**
-     * Chép cột thô của khung vừa nhận. [window] là chỉ số cửa sổ trong [MeasureConfig.columnWindowsMs]; [burst] = trong
-     * đợt lấy đủ mọi khung.
+     * Khung vừa nhận nằm trong cửa sổ cột thô: đưa cho ngân sách ảnh ([ImageBudget.offerColumns]) để quyết định có chép
+     * cột không. [window] là chỉ số cửa sổ trong [MeasureConfig.columnWindowsMs], [offsetMs] là thời điểm tính từ đầu
+     * cửa sổ, [burst] = khung thuộc đợt [MeasureConfig.columnBurstFrames] khung liền nhau.
      */
-    data class SaveColumns(val window: Int, val burst: Boolean) : MeasureAction
+    data class OfferColumns(val window: Int, val offsetMs: Long, val burst: Boolean) : MeasureAction
 
     /** Lưu khung vừa nhận (đã che UID), [tag] dùng làm tên file. */
     data class SaveFullFrame(val tag: String) : MeasureAction
@@ -78,14 +103,15 @@ sealed interface MeasureAction {
     data class ProbeDone(val results: List<ProbeResult>) : MeasureAction
 
     /**
-     * Đã lấy đủ một lượt nền. [maxDelta] là độ chuyển động của nửa trên cột trong lượt nền này (xem
-     * [MeasureSession]); [moving] = lớn hơn [MeasureConfig.noteDelta], khi đó nền được lấy lại. Ghi vào log để chỉnh
-     * ngưỡng.
+     * Nền đang lấy vừa bị bỏ hoặc vừa được nhận. [moving] = nửa trên cột vừa đổi hơn [MeasureConfig.noteDelta] trong 3
+     * khung gần nhất, nên nền được lấy lại từ khung này; [maxDelta] là độ chuyển động đó. [moving] = `false`: nền đã
+     * yên đủ [MeasureConfig.baselineStillMs] và được nhận; [maxDelta] là độ chuyển động lớn nhất trong lượt nền. Ghi
+     * vào log để chỉnh ngưỡng.
      */
     data class BaselineChecked(val maxDelta: Float, val moving: Boolean) : MeasureAction
 
-    /** Nửa trên của cột vẫn chuyển động tới khi hết giờ chạm thử (bài đang chạy): bỏ chạm thử, chuyển sang ghi. */
-    data object ProbesSkipped : MeasureAction
+    /** Chạm thử kết thúc mà chưa chạm lần nào, vì [reason]; chuyển sang ghi. */
+    data class ProbesSkipped(val reason: ProbeSkipReason) : MeasureAction
 
     /** Lần đo kết thúc. [miss] chỉ có khi [reason] là [MeasureStopReason.NO_LANES]. */
     data class Stopped(val reason: MeasureStopReason, val miss: LaneMiss?) : MeasureAction
@@ -98,18 +124,21 @@ sealed interface MeasureAction {
  * Trình tự:
  * 1. [MeasurePhase.FINDING_LANES]: tìm làn trên từng khung ([findLanes]). Quá [MeasureConfig.findTimeoutMs] mà chưa
  *    thấy thì dừng với [MeasureStopReason.NO_LANES].
- * 2. [MeasurePhase.PROBING]: lấy nền của vành quanh chấm và của cột trong [MeasureConfig.baselineFrames] khung. Nếu
- *    nửa trên của cột chuyển động giữa các khung nền (nốt đang rơi, lửa đổi màu, hiệu ứng đếm ngược...), thì lấy lại
- *    nền trên các khung kế tiếp, tới khi yên. Mỗi lượt nền báo độ chuyển động ([MeasureAction.BaselineChecked]). Hết
- *    [MeasureConfig.probeMaxMs] mà nền chưa yên (bài đã chạy, ví dụ chủ chạm nút nổi giữa bài) thì bỏ chạm thử
- *    ([MeasureAction.ProbesSkipped]) và ghi luôn. Có nền rồi thì chạm thử từng cặp làn với từng mức giữ. Một lần chạm
- *    có kết quả khi mọi làn của nó sáng xanh (độ xanh của vành tăng ít nhất [MeasureConfig.litDelta] so với nền) hoặc
- *    quá [MeasureConfig.probeTimeoutMs]. Thời gian một vòng là từ lúc gửi tới mốc của khung đầu tiên thấy sáng. Không
- *    bắt đầu lần chạm mới khi còn chưa tới [MeasureConfig.probeTimeoutMs] trước hạn [MeasureConfig.probeMaxMs], để lần
- *    chạm nào cũng chờ đủ. Giai đoạn này kết thúc khi chạm xong, khi tới hạn đó, hoặc khi thấy nốt xuất hiện ở nửa trên
- *    của cột (bài sắp bắt đầu).
- * 3. [MeasurePhase.RECORDING]: chỉ ghi. Cột thô theo [MeasureConfig.columnWindowsMs], khung đầy đủ mỗi
- *    [MeasureConfig.fullFrameEveryMs].
+ * 2. [MeasurePhase.PROBING]: khi bài đã chạy thì không được chạm gì, nên:
+ *    - Thấy nốt rơi ở nửa trên cột ([NoteFallDetector]) thì bỏ hẳn chạm thử, kể cả khi đang chạm dở.
+ *    - Nền của vành quanh chấm và của cột chỉ được nhận khi nửa trên cột yên liên tục [MeasureConfig.baselineStillMs].
+ *      Thay đổi tại chỗ (lửa nhấp nháy, số đếm ngược) chỉ làm lấy lại nền từ khung đó. Mỗi lần bỏ hay nhận nền đều báo
+ *      độ chuyển động ([MeasureAction.BaselineChecked]).
+ *    - Hết [MeasureConfig.probeMaxMs] mà nền chưa yên thì bỏ chạm thử và ghi luôn.
+ *    Có nền rồi thì chạm thử từng cặp làn với từng mức giữ. Một lần chạm có kết quả khi mọi làn của nó sáng xanh (độ
+ *    xanh của vành tăng ít nhất [MeasureConfig.litDelta] so với nền) hoặc quá [MeasureConfig.probeTimeoutMs]. Thời gian
+ *    một vòng là từ lúc gửi tới mốc của khung đầu tiên thấy sáng. Không bắt đầu lần chạm mới khi còn chưa tới
+ *    [MeasureConfig.probeTimeoutMs] trước hạn [MeasureConfig.probeMaxMs], để lần chạm nào cũng chờ đủ. Giai đoạn này kết
+ *    thúc khi chạm xong, khi tới hạn đó, khi thấy nốt rơi, hoặc khi nửa trên của cột lệch khỏi nền (bài sắp bắt đầu).
+ *    Kết thúc mà chưa chạm lần nào thì báo [MeasureAction.ProbesSkipped] kèm lý do. Không có mức giữ nào để thử thì
+ *    ghi ngay từ khung thấy làn.
+ * 3. [MeasurePhase.RECORDING]: chỉ ghi. Mọi khung trong [MeasureConfig.columnWindowsMs] được đưa cho ngân sách cột,
+ *    khung đầy đủ mỗi [MeasureConfig.fullFrameEveryMs].
  *
  * Từ lúc thấy làn, mỗi khung trả một [MeasureAction.Sample]. Lần đo tự dừng khi không còn thấy làn (ít hơn
  * [MeasureConfig.visibleLanesMin] tâm chấm sáng) quá [MeasureConfig.lanesGoneMs], hoặc đủ [MeasureConfig.timeLimitMs].
@@ -120,8 +149,11 @@ sealed interface MeasureAction {
  */
 class MeasureSession(
     private val nowNanos: () -> Long,
-    val config: MeasureConfig = MeasureConfig(),
+    private val config: MeasureConfig = MeasureConfig(),
 ) {
+    /** Cách ngân sách ảnh chọn khung cột ([MeasureConfig.columnPlan]). */
+    val columnPlan: ColumnPlan get() = config.columnPlan()
+
     var phase: MeasurePhase = MeasurePhase.FINDING_LANES
         private set
     var layout: LaneLayout? = null
@@ -132,8 +164,8 @@ class MeasureSession(
     private val _probes = ArrayList<ProbeResult>()
     val probes: List<ProbeResult> get() = _probes
 
-    /** Đã bỏ chạm thử vì nền không yên tới khi hết giờ chạm thử (xem [MeasureAction.ProbesSkipped]). */
-    var probesSkipped = false
+    /** Lý do chạm thử kết thúc mà chưa chạm lần nào (xem [MeasureAction.ProbesSkipped]); `null` khi đã chạm. */
+    var probesSkipped: ProbeSkipReason? = null
         private set
 
     private var startedAt = 0L
@@ -143,8 +175,16 @@ class MeasureSession(
 
     // Chạm thử
     private var lanesFoundAt = 0L
+    private var falls: NoteFallDetector? = null
+
+    /** 3 khung gần nhất, để đo độ chuyển động của nửa trên cột. */
+    private val recent = ArrayDeque<FrameSample>()
+
+    /** Lượt nền đang lấy: các khung từ lúc nửa trên cột yên ([stillSince]). */
     private val baselineBlue = ArrayList<IntArray>()
     private val baselineSamples = ArrayList<FrameSample>()
+    private var stillSince = 0L
+    private var stillMaxDelta = 0f
     private var ringBase: IntArray? = null
     /** Nền của dải giữa mỗi cột: `[làn][khối * 3 + kênh]`. */
     private var columnBase: List<FloatArray>? = null
@@ -156,7 +196,7 @@ class MeasureSession(
     // Ghi
     private var recordingAt = 0L
     private var nextFullFrameAt = 0L
-    private var windowFrame = IntArray(config.columnWindowsMs.size)
+    private val burstFrames = IntArray(config.columnWindowsMs.size)
 
     private class PendingProbe(val id: Int, val lanes: List<Int>, val holdMs: Long, val sentAt: Long) {
         val litAt = HashMap<Int, Long>()
@@ -183,10 +223,15 @@ class MeasureSession(
                     sampler = FrameSampler(LaneGeometry(search.layout, frame.width, frame.height))
                     lanesFoundAt = now
                     lastLanesSeenAt = now
+                    falls = NoteFallDetector(search.layout.xs.size, config.noteDelta, config.fallSteps)
                     planProbes()
-                    phase = MeasurePhase.PROBING
                     out += MeasureAction.LanesFound(search.layout)
-                    out += MeasureAction.PhaseChanged(MeasurePhase.PROBING)
+                    if (plan.isEmpty()) {
+                        beginRecording(now, out)
+                    } else {
+                        phase = MeasurePhase.PROBING
+                        out += MeasureAction.PhaseChanged(MeasurePhase.PROBING)
+                    }
                 }
             }
         }
@@ -235,31 +280,16 @@ class MeasureSession(
 
     private fun probe(sample: FrameSample, now: Long, out: MutableList<MeasureAction>) {
         val lanes = requireNotNull(layout).xs.size
+        if (requireNotNull(falls).offer(sample)) {
+            endProbing(now, ProbeSkipReason.NOTES_FALLING, out)
+            return
+        }
         if (ringBase == null) {
             if (probeTimeUp(now)) {
-                probesSkipped = true
-                plan.clear()
-                out += MeasureAction.ProbesSkipped
-                beginRecording(now, out)
+                endProbing(now, ProbeSkipReason.NEVER_STILL, out)
                 return
             }
-            baselineBlue += blueness(sample, lanes)
-            baselineSamples += sample
-            if (baselineBlue.size < config.baselineFrames) return
-            val movement = upperColumnMovement(baselineSamples, lanes)
-            val moving = movement > config.noteDelta
-            out += MeasureAction.BaselineChecked(movement, moving)
-            if (moving) {
-                baselineBlue.clear()
-                baselineSamples.clear()
-                return
-            }
-            ringBase = IntArray(lanes) { lane -> baselineBlue.sumOf { it[lane] } / baselineBlue.size }
-            columnBase = List(lanes) { lane ->
-                FloatArray(LaneGeometry.PROFILE_BLOCKS * 3) { i ->
-                    baselineSamples.map { it.core(lane, i / 3, i % 3) }.average().toFloat()
-                }
-            }
+            if (!takeBaseline(sample, now, lanes, out)) return
             nextProbeAt = now
         }
         pending?.let { p ->
@@ -280,8 +310,7 @@ class MeasureSession(
         val noTimeForNext = pending == null &&
             lanesFoundAt + config.probeMaxMs * NS_PER_MS - now < config.probeTimeoutMs * NS_PER_MS
         if (notesComing || probeTimeUp(now) || noTimeForNext || (plan.isEmpty() && pending == null)) {
-            resolvePending(out)
-            beginRecording(now, out)
+            endProbing(now, if (notesComing) ProbeSkipReason.NOTES_FALLING else ProbeSkipReason.NO_TIME_LEFT, out)
             return
         }
         if (pending == null && now >= nextProbeAt) {
@@ -291,6 +320,50 @@ class MeasureSession(
             pending = p
             out += MeasureAction.Tap(p.id, usable, hold)
         }
+    }
+
+    /**
+     * Thêm [sample] vào lượt nền. Nửa trên cột đổi hơn [MeasureConfig.noteDelta] trong 3 khung gần nhất thì bỏ lượt
+     * đang lấy và bắt đầu lại từ khung này. Trả `true` khi lượt nền đã yên đủ [MeasureConfig.baselineStillMs]: khi đó
+     * nền của vành và của cột là trung bình các khung trong lượt.
+     */
+    private fun takeBaseline(sample: FrameSample, now: Long, lanes: Int, out: MutableList<MeasureAction>): Boolean {
+        recent.addLast(sample)
+        if (recent.size > MOVEMENT_FRAMES) recent.removeFirst()
+        val movement = upperColumnMovement(recent, lanes)
+        if (movement > config.noteDelta) {
+            out += MeasureAction.BaselineChecked(movement, moving = true)
+            baselineBlue.clear()
+            baselineSamples.clear()
+        }
+        if (baselineSamples.isEmpty()) {
+            stillSince = now
+            stillMaxDelta = 0f
+        } else {
+            stillMaxDelta = max(stillMaxDelta, movement)
+        }
+        baselineBlue += blueness(sample, lanes)
+        baselineSamples += sample
+        if (now - stillSince < config.baselineStillMs * NS_PER_MS) return false
+        out += MeasureAction.BaselineChecked(stillMaxDelta, moving = false)
+        ringBase = IntArray(lanes) { lane -> baselineBlue.sumOf { it[lane] } / baselineBlue.size }
+        columnBase = List(lanes) { lane ->
+            FloatArray(LaneGeometry.PROFILE_BLOCKS * 3) { i ->
+                baselineSamples.map { it.core(lane, i / 3, i % 3) }.average().toFloat()
+            }
+        }
+        return true
+    }
+
+    /** Kết thúc chạm thử và chuyển sang ghi. Chưa chạm lần nào thì báo [MeasureAction.ProbesSkipped] với [reason]. */
+    private fun endProbing(now: Long, reason: ProbeSkipReason, out: MutableList<MeasureAction>) {
+        resolvePending(out)
+        plan.clear()
+        if (nextProbeId == 1) {
+            probesSkipped = reason
+            out += MeasureAction.ProbesSkipped(reason)
+        }
+        beginRecording(now, out)
     }
 
     private fun resolvePending(out: MutableList<MeasureAction>) {
@@ -320,10 +393,10 @@ class MeasureSession(
     private fun probeTimeUp(now: Long) = now - lanesFoundAt > config.probeMaxMs * NS_PER_MS
 
     /**
-     * Độ chuyển động của nửa trên cột giữa các khung nền. Mỗi khối của dải giữa lấy kênh màu chênh nhiều nhất giữa khung
-     * sáng nhất và tối nhất; kết quả là số lớn nhất, trên mọi làn và mọi cặp khối liền nhau, của số nhỏ hơn trong cặp.
-     * Lớn hơn [MeasureConfig.noteDelta] nghĩa là có hai khối liền nhau cùng đổi hơn ngưỡng. Cảnh đếm ngược đứng yên cho
-     * 0; nốt đang rơi thì dời vài khối mỗi khung.
+     * Độ chuyển động của nửa trên cột qua các khung [samples]. Mỗi khối của dải giữa lấy kênh màu chênh nhiều nhất giữa
+     * khung sáng nhất và tối nhất; kết quả là số lớn nhất, trên mọi làn và mọi cặp khối liền nhau, của số nhỏ hơn trong
+     * cặp. Lớn hơn [MeasureConfig.noteDelta] nghĩa là có hai khối liền nhau cùng đổi hơn ngưỡng. Cảnh đếm ngược đứng yên
+     * cho 0; nốt đang rơi thì dời vài khối mỗi khung, nên qua 3 khung đã đổi trọn vài khối.
      */
     private fun upperColumnMovement(samples: List<FrameSample>, lanes: Int): Float {
         if (samples.size < 2) return 0f
@@ -370,10 +443,10 @@ class MeasureSession(
         val sinceMs = (now - recordingAt) / NS_PER_MS
         config.columnWindowsMs.forEachIndexed { i, window ->
             if (sinceMs !in window) return@forEachIndexed
-            val inWindow = sinceMs - window.first
-            val burst = inWindow >= config.columnBurstOffsetMs && inWindow < config.columnBurstOffsetMs + config.columnBurstMs
-            if (burst || windowFrame[i] % config.columnEvery == 0) out += MeasureAction.SaveColumns(i, burst)
-            windowFrame[i]++
+            val offset = sinceMs - window.first
+            val burst = offset >= config.columnBurstOffsetMs && burstFrames[i] < config.columnBurstFrames
+            if (burst) burstFrames[i]++
+            out += MeasureAction.OfferColumns(i, offset, burst)
         }
         if (now >= nextFullFrameAt) {
             out += MeasureAction.SaveFullFrame("t${(now - recordingAt) / (1_000 * NS_PER_MS)}s")
@@ -402,5 +475,8 @@ class MeasureSession(
 
     private companion object {
         const val NS_PER_MS = 1_000_000L
+
+        /** Số khung gần nhất dùng để đo độ chuyển động khi lấy nền. */
+        const val MOVEMENT_FRAMES = 3
     }
 }
