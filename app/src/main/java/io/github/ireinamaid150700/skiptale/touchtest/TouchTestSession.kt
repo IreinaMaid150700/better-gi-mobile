@@ -152,11 +152,15 @@ object TouchTestSession {
                 gestures = result.gestures,
                 touches = result.touches,
                 interruptions = result.interruptions,
+                partStartNanos = result.partStartNanos,
+                randomEndNanos = result.partEndNanos[TouchTestPart.RANDOM],
                 accessibilityFlagSupported = accessibilityFlagSupported,
             ),
         )
         AppLog.i("touch test verdict=${report.verdict} invalid=${report.invalidReason} gestures=${result.gestures.size} touches=${result.touches.size} resets=${result.resets}")
-        val file = runCatching { TouchTestLog.write(context, header, refresh, result, report) }
+        val times = result.partStartNanos.map { (part, at) -> "part.start.nanos.$part" to at.toString() } +
+            result.partEndNanos.map { (part, at) -> "part.end.nanos.$part" to at.toString() }
+        val file = runCatching { TouchTestLog.write(context, header + times, refresh, result, report) }
             .onFailure { AppLog.e("touch test log failed", it) }
             .getOrNull()
         return report to file

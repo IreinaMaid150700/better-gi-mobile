@@ -46,9 +46,17 @@ class TouchTestRun(
     /** Tiến độ của bài đang chạy. [remainingMs] tính tới hết mọi bài. */
     data class Progress(val part: TouchTestPart, val doneChanges: Int, val totalChanges: Int, val remainingMs: Long)
 
-    /** Dữ liệu thô của lần chạy, đưa cho bộ chấm. [partsStarted] là các bài đã bắt đầu. */
+    /**
+     * Dữ liệu thô của lần chạy, đưa cho bộ chấm. [partsStarted] là các bài đã bắt đầu.
+     *
+     * @property partStartNanos giờ bắt đầu của từng bài đã chạy, theo [clockNanos]; giờ dự kiến của một thay đổi là
+     *   giờ này cộng `atMs`.
+     * @property partEndNanos giờ từng bài ngừng phát: lúc phát lô cuối, hoặc lúc bị dừng giữa chừng.
+     */
     data class Result(
         val partsStarted: List<TouchTestPart>,
+        val partStartNanos: Map<TouchTestPart, Long>,
+        val partEndNanos: Map<TouchTestPart, Long>,
         val gestures: List<GestureRecord>,
         val touches: List<TouchRecord>,
         val interruptions: List<Interruption>,
@@ -66,6 +74,8 @@ class TouchTestRun(
     /** Ghi theo mã cử chỉ; chỉ đọc ghi trên luồng `touch-test`. */
     private val gestures = LinkedHashMap<Long, GestureRecord>()
     private val partsStarted = mutableListOf<TouchTestPart>()
+    private val partStartNanos = LinkedHashMap<TouchTestPart, Long>()
+    private val partEndNanos = LinkedHashMap<TouchTestPart, Long>()
     private var resets = 0
 
     @Volatile
@@ -123,6 +133,7 @@ class TouchTestRun(
         batches = batchChanges(scenario.changes)
         batchIndex = 0
         partStartUptimeMs = SystemClock.uptimeMillis()
+        partStartNanos[scenario.part] = clockNanos()
         AppLog.i("touch test part ${scenario.part} seed=${scenario.seed} changes=${scenario.changes.size} batches=${batches.size}")
         playDue()
     }
@@ -139,6 +150,7 @@ class TouchTestRun(
         if (batchIndex < batches.size) {
             handler.postAtTime(::playDue, token, partStartUptimeMs + batches[batchIndex].atMs)
         } else {
+            markPartEnd()
             handler.postAtTime({ startPart(partIndex + 1) }, token, now + PART_TAIL_MS)
         }
     }
@@ -194,8 +206,15 @@ class TouchTestRun(
         if (ending) return
         ending = true
         handler.removeCallbacksAndMessages(token)
+        markPartEnd()
         if (::controller.isInitialized && controller.held.isNotEmpty()) controller.releaseAll()
         handler.postDelayed(::finish, END_SETTLE_MS)
+    }
+
+    /** Ghi giờ ngừng phát của bài đang chạy, nếu chưa ghi. */
+    private fun markPartEnd() {
+        val part = currentPart ?: return
+        if (part !in partEndNanos) partEndNanos[part] = clockNanos()
     }
 
     private fun finish() {
@@ -204,6 +223,8 @@ class TouchTestRun(
         currentPart = null
         val result = Result(
             partsStarted = partsStarted.toList(),
+            partStartNanos = partStartNanos.toMap(),
+            partEndNanos = partEndNanos.toMap(),
             gestures = gestures.values.toList(),
             touches = touches.toList(),
             interruptions = interruptions.toList(),

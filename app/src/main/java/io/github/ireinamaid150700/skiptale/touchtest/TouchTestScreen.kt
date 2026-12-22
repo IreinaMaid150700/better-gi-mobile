@@ -261,7 +261,7 @@ private fun CriterionRow(c: Criterion) {
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Text(mark, color = color, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-        Text(stringResource(criterionLabel(c.code)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(criterionLabel(c)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(value, style = MaterialTheme.typography.bodyMedium, color = if (c.status == CriterionStatus.FAILED) colors.error else colors.onSurface)
     }
 }
@@ -286,11 +286,14 @@ internal fun reasonLabel(reason: InvalidReason?): Int = when (reason) {
 }
 
 @StringRes
-internal fun criterionLabel(code: CriterionCode): Int = when (code) {
+internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.TAPS_ALL_RECEIVED -> R.string.crit_taps_all_received
-    CriterionCode.TAPS_P95_MINUS_P50 -> R.string.crit_taps_p95_p50
-    CriterionCode.TAPS_P99_MINUS_P50 -> R.string.crit_taps_p99_p50
-    CriterionCode.TAPS_P95 -> R.string.crit_taps_p95
+    CriterionCode.TAPS_PRESS_P95_MINUS_P50 -> R.string.crit_taps_press_p95_p50
+    CriterionCode.TAPS_PRESS_P99_MINUS_P50 -> R.string.crit_taps_press_p99_p50
+    CriterionCode.TAPS_PRESS_P95 -> R.string.crit_taps_press_p95
+    CriterionCode.TAPS_RELEASE_P95_MINUS_P50 -> R.string.crit_taps_release_p95_p50
+    CriterionCode.TAPS_RELEASE_P99_MINUS_P50 -> R.string.crit_taps_release_p99_p50
+    CriterionCode.TAPS_RELEASE_P95 -> R.string.crit_taps_release_p95
     CriterionCode.TAPS_MAX_LATENCY -> R.string.crit_taps_max
     CriterionCode.TAPS_SLOW_COUNT -> R.string.crit_taps_slow
     CriterionCode.RANDOM_NO_CANCELLED_GESTURES -> R.string.crit_random_cancelled
@@ -303,4 +306,6 @@ internal fun criterionLabel(code: CriterionCode): Int = when (code) {
     CriterionCode.ANOMALY_OFF_LANE -> R.string.crit_off_lane
     CriterionCode.ANOMALY_EXTRA_POINTERS -> R.string.crit_extra_pointers
     CriterionCode.ANOMALY_UNEXPECTED_DOWN -> R.string.crit_unexpected_down
+    CriterionCode.PART_NOT_RUN ->
+        if (c.part == TouchTestPart.RANDOM) R.string.crit_random_not_run else R.string.crit_taps_not_run
 }

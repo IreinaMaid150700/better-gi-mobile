@@ -103,9 +103,12 @@
     <string name="touch_test_reason_recreated">màn thử bị tạo lại</string>
     <string name="touch_test_reason_stopped">bạn bấm Dừng</string>
     <string name="crit_taps_all_received">Bài 1 · số lần nhấn bị thiếu</string>
-    <string name="crit_taps_p95_p50">Bài 1 · p95 − p50 độ trễ</string>
-    <string name="crit_taps_p99_p50">Bài 1 · p99 − p50 độ trễ</string>
-    <string name="crit_taps_p95">Bài 1 · p95 độ trễ</string>
+    <string name="crit_taps_press_p95_p50">Bài 1 · lúc nhấn: p95 − p50 độ trễ</string>
+    <string name="crit_taps_press_p99_p50">Bài 1 · lúc nhấn: p99 − p50 độ trễ</string>
+    <string name="crit_taps_press_p95">Bài 1 · lúc nhấn: p95 độ trễ</string>
+    <string name="crit_taps_release_p95_p50">Bài 1 · lúc nhả: p95 − p50 độ trễ</string>
+    <string name="crit_taps_release_p99_p50">Bài 1 · lúc nhả: p99 − p50 độ trễ</string>
+    <string name="crit_taps_release_p95">Bài 1 · lúc nhả: p95 độ trễ</string>
     <string name="crit_taps_max">Bài 1 · độ trễ lớn nhất</string>
     <string name="crit_taps_slow">Bài 1 · số lần chậm hơn p50 quá 50 ms</string>
     <string name="crit_random_cancelled">Bài 2 · số cử chỉ bị hủy hoặc từ chối</string>
@@ -118,6 +121,8 @@
     <string name="crit_off_lane">Số lần chạm lệch quá 20 px so với làn</string>
     <string name="crit_extra_pointers">Số lần có nhiều ngón hơn số làn đang giữ</string>
     <string name="crit_unexpected_down">Số lần làn bị chạm khi không có lệnh</string>
+    <string name="crit_taps_not_run">Bài 1 chưa chạy</string>
+    <string name="crit_random_not_run">Bài 2 chưa chạy</string>
     <string name="nav_autoskip">AutoSkip</string>
     <string name="settings_title">Cài đặt AutoSkip</string>
     <string name="option_strategy_label">Khi có nhiều lựa chọn</string>
