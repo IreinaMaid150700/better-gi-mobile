@@ -206,7 +206,7 @@ object TouchTestScorer {
 
         val maxNewPresses = input.gestures.maxOfOrNull { it.newPressesInRun } ?: 0
         val ran = mapOf(TouchTestPart.TAPS to tapsRun, TouchTestPart.RANDOM to randomRun, TouchTestPart.GAME to gameRun)
-        val systemCancels = systemCanceledEvents(input.touches)
+        val systemCancels = systemCancelRecords(input.touches)
         val cancelsWithoutUnavoidable =
             if (ran.values.any { it }) countSystemCancelsWithoutUnavoidable(systemCancels, input.rules) else null
         val criteria = buildCriteria(
@@ -582,7 +582,7 @@ object TouchTestScorer {
         cancelEvents(touches, match).map { it.eventNanos }
 
     /** Các sự kiện hủy mang cờ [FLAG_CANCELED] và thuộc một bài: hệ thống Android đã giành chạm. */
-    private fun systemCanceledEvents(touches: List<TouchRecord>): List<TouchRecord> =
+    private fun systemCancelRecords(touches: List<TouchRecord>): List<TouchRecord> =
         cancelEvents(touches) { it.part != null && it.flags and FLAG_CANCELED != 0 }
 
     /** Số sự kiện hủy của hệ thống mà ngay trước đó (trong [UNAVOIDABLE_LOOKBACK_MS]) không có dòng UNAVOIDABLE cùng bài. */

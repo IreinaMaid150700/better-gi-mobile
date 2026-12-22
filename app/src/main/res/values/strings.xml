@@ -143,7 +143,7 @@
     <string name="crit_extra_pointers">Số lần có nhiều ngón hơn số làn đang giữ</string>
     <string name="crit_unexpected_down">Số lần làn bị chạm khi không có lệnh</string>
     <string name="crit_run_max_new_presses">Số lần nhấn mới nhiều nhất trong một lượt chạm</string>
-    <string name="crit_system_cancels_without_unavoidable">Hủy của hệ thống không có lần không né được ngay trước (500 ms)</string>
+    <string name="crit_system_cancels_without_unavoidable">Số lần hủy của hệ thống không có lần không né được ngay trước (500 ms)</string>
     <string name="crit_taps_not_run">Bài 1 chưa chạy</string>
     <string name="crit_random_not_run">Bài 2 chưa chạy</string>
     <string name="crit_game_not_run">Bài 3 chưa chạy</string>
