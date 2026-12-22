@@ -312,6 +312,60 @@ class GameScoringTest {
         assertThat(rows[dodge + 3]).startsWith("verdict,")
     }
 
+    /** Bài 3 dài hơn nhưng màn thử dừng ở 1500 ms: hai nốt cuối (3000 và 3200 ms) chưa chạy tới. */
+    private val LONG_GAME = Scenario(
+        TouchTestPart.GAME, 1,
+        listOf(
+            LaneChange(100, 1, true, PressKind.SHORT), LaneChange(150, 1, false),
+            LaneChange(500, 2, true, PressKind.SHORT), LaneChange(550, 2, false),
+            LaneChange(1000, 2, true, PressKind.HOLD), LaneChange(1300, 2, false),
+            LaneChange(3000, 3, true, PressKind.SHORT), LaneChange(3050, 3, false),
+        ),
+    )
+
+    private fun stoppedScore(full: Scenario, ranMs: Long, stopMs: Long, edit: (FakeLog) -> Unit = {}): TouchTestReport {
+        val ran = Scenario(full.part, full.seed, full.changes.filter { it.atMs <= ranMs })
+        val log = FakeLog(ran, g0).also(edit)
+        return TouchTestScorer.score(
+            TouchTestInput(
+                LANE_POINTS, mapOf(full.part to full), log.gestures, log.touches, emptyList(),
+                mapOf(full.part to g0), mapOf(full.part to g0 + stopMs * NS_PER_MS), true,
+            ),
+        )
+    }
+
+    @Test fun `a part three stopped midway has no order errors when every press up to the stop was received`() {
+        val r = stoppedScore(LONG_GAME, ranMs = 1300, stopMs = 1500)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+    }
+
+    @Test fun `a part three that ran to the end is compared as before`() {
+        val whole = stoppedScore(LONG_GAME, ranMs = 3050, stopMs = 3500)
+        assertThat(whole.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+        val missing = stoppedScore(LONG_GAME, ranMs = 1300, stopMs = 3500)
+        assertThat(missing.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(2.0)
+    }
+
+    @Test fun `a part three press missing before the stop still counts one error`() {
+        val r = stoppedScore(LONG_GAME, ranMs = 1300, stopMs = 1500) { it.drop(1) }
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(1.0)
+    }
+
+    private val LONG_RANDOM = Scenario(
+        TouchTestPart.RANDOM, 1,
+        listOf(
+            LaneChange(0, 0, true), LaneChange(100, 1, true), LaneChange(300, 1, false), LaneChange(400, 0, false),
+            LaneChange(1000, 0, true), LaneChange(1200, 0, false), LaneChange(3000, 2, true), LaneChange(3200, 2, false),
+        ),
+    )
+
+    @Test fun `a part two stopped midway has no order errors when every press up to the stop was received`() {
+        assertThat(stoppedScore(LONG_RANDOM, ranMs = 1200, stopMs = 1500).measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(stoppedScore(LONG_RANDOM, ranMs = 1200, stopMs = 3500).measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(2.0)
+        assertThat(stoppedScore(LONG_RANDOM, ranMs = 1200, stopMs = 1500) { it.drop(2) }.measured(CriterionCode.RANDOM_ORDER_MATCHES))
+            .isEqualTo(1.0)
+    }
+
     @Test fun `dodge is null when part three is not planned`() {
         val taps = FakeLog(GENERATED_TAPS, g0)
         val r = TouchTestScorer.score(

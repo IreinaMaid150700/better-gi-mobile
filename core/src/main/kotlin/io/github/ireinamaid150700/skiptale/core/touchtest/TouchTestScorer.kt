@@ -554,10 +554,10 @@ object TouchTestScorer {
         val cancelEventTimes = cancelEventRecords.map { it.eventNanos }
         val start = input.partStartNanos[part]
         val rules = input.rules.filter { it.part == part }
-        val order = checkOrder(
-            part, input.scenario(part), start, rules, touches, gestures, held, receivedBreakPairs(matching), laneCount,
-        )
         val end = input.partEndNanos[part]
+        val order = checkOrder(
+            part, input.scenario(part), start, end, rules, touches, gestures, held, receivedBreakPairs(matching), laneCount,
+        )
         var cancels = emptyList<Int>()
         var breaks = emptyList<Int>()
         var cancelEventCounts = emptyList<Int>()
@@ -686,12 +686,15 @@ object TouchTestScorer {
      * So thứ tự nhấn/nhả của bài 2 hoặc bài 3 ([part]) theo từng làn (xem [TouchTestScorer]). Sự kiện của [breaks] (cặp
      * ngắt lượt đã nhận đủ UP và DOWN) không tham gia việc so này; mỗi cặp lệch giờ tính một chỗ sai, dù có hủy hay không.
      * Lần nhấn bị bỏ ([rules]) không còn trong số lần nhấn và nhả mong đợi. Độ lệch thời gian giữ chỉ tính các cặp trước
-     * lần hủy đầu tiên, và ở bài 3 chỉ với nốt giữ (nốt ngắn có thể bị nhả sớm có chủ ý).
+     * lần hủy đầu tiên, và ở bài 3 chỉ với nốt giữ (nốt ngắn có thể bị nhả sớm có chủ ý). Khi bài dừng giữa chừng
+     * ([endNanos] có giá trị), chỉ các lần nhấn có giờ theo lịch (`startNanos + atMs`) không muộn hơn [endNanos] được đòi;
+     * phần kịch bản chưa chạy tới không tính là thiếu.
      */
     private fun checkOrder(
         part: TouchTestPart,
         scenario: Scenario,
         startNanos: Long?,
+        endNanos: Long?,
         rules: List<RuleRecord>,
         touches: List<TouchRecord>,
         gestures: List<GestureRecord>,
@@ -704,7 +707,9 @@ object TouchTestScorer {
         val rec = touches.filter { it.part == part && it.lane != null && it !in breaks.events }
         val firstCancel = (markers + rec.filter { it.action == TouchAction.CANCEL }.map { it.eventNanos }).minOrNull()
         val expected = expectedNotes(scenario, startNanos, rules, laneCount)
-        val scenarioCount = IntArray(laneCount) { expected[it].size * 2 }
+        // Bài dừng giữa chừng: chỉ đòi các lần nhấn có giờ theo lịch không muộn hơn lúc dừng.
+        val dueMs = if (startNanos != null && endNanos != null) (endNanos - startNanos).toDouble() / NS_PER_MS else null
+        val scenarioCount = IntArray(laneCount) { lane -> expected[lane].count { dueMs == null || it.atMs <= dueMs } * 2 }
         var mismatches = breaks.split[part] ?: 0
         val deviations = ArrayList<Long>()
         for (lane in 0 until laneCount) {
