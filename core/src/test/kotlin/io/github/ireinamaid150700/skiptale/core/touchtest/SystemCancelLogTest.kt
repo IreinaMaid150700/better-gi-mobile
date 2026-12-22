@@ -81,4 +81,17 @@ class SystemCancelLogTest {
         val rows = CsvLog.parseCsv("a,\"x,y\",\"say \"\"hi\"\"\"\nb,,c\n")
         assertThat(rows).containsExactly(listOf("a", "x,y", "say \"hi\""), listOf("b", "", "c")).inOrder()
     }
+
+    @Test fun `real logs have no rule rows, so every system cancel counts as without unavoidable`() {
+        assertThat(full.kind("rule")).isEmpty()
+        assertThat(interrupted.kind("rule")).isEmpty()
+        val a = TouchTestScorer.score(full.toInput())
+        val b = TouchTestScorer.score(interrupted.toInput())
+        assertThat(a.criteria.single { it.code == CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE }.measured).isEqualTo(158.0)
+        assertThat(b.criteria.single { it.code == CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE }.measured).isEqualTo(18.0)
+        assertThat(a.verdict).isEqualTo(Verdict.FAILED)
+        assertThat(a.failedCriteria.map { it.code }).containsExactly(CriterionCode.RANDOM_NO_CANCEL_EVENTS)
+        assertThat(b.verdict).isEqualTo(Verdict.INVALID)
+        assertThat(b.invalidReason).isEqualTo(InvalidReason.BACKGROUND)
+    }
 }

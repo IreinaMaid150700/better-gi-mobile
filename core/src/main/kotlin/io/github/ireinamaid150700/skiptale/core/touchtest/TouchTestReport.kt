@@ -75,6 +75,13 @@ enum class CriterionCode {
     /** Chung, tham khảo: số lần nhấn mới lớn nhất trong một lượt chạm (`newPressesInRun`), mọi cử chỉ của mọi bài. */
     RUN_MAX_NEW_PRESSES,
 
+    /**
+     * Chung, tham khảo: số sự kiện hủy của hệ thống (cờ `FLAG_CANCELED`, như [TouchTestReport.systemCanceledEvents]) mà
+     * trong [UNAVOIDABLE_LOOKBACK_MS] ngay trước đó không có dòng UNAVOIDABLE nào cùng bài. Lớn hơn 0 nghĩa là hệ thống vẫn
+     * hủy ở chỗ bộ điều khiển tưởng là né được, tức mô hình luật 300 ms có thể sai. `null` khi chưa bài nào chạy.
+     */
+    SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE,
+
     /** Bài 2, tham khảo: số lần nhấn bị bỏ vì chạm trần khi giữ từ 2 nốt giữ (số làn bị bỏ, cộng mọi lần). */
     RANDOM_DROPPED,
 

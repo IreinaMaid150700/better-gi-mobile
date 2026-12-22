@@ -86,6 +86,10 @@ class TouchTestCsvTest {
         assertThat(rows.indexOfFirst { it.startsWith("system_canceled_events") }).isLessThan(rows.indexOfFirst { it.startsWith("verdict") })
     }
 
+    @Test fun `criterion row of system cancels without unavoidable is written as a general reference count`() {
+        assertThat(write(emptyList()).kind("criterion")).contains("criterion,SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE,,INFO,0,,COUNT")
+    }
+
     @Test fun `gesture row carries changes outcome and result`() {
         val g = write(emptyList()).kind("gesture").first()
         assertThat(g).startsWith("gesture,TAPS,0,500000000,0,1,1,0:D@1;2:U@31,CANCELLED,508000000")

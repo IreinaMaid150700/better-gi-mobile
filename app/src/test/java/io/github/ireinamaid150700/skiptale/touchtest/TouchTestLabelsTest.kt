@@ -28,4 +28,9 @@ class TouchTestLabelsTest {
         assertThat(label(CriterionCode.PART_NOT_RUN, TouchTestPart.RANDOM)).isEqualTo(R.string.crit_random_not_run)
         assertThat(label(CriterionCode.PART_NOT_RUN, TouchTestPart.TAPS)).isEqualTo(R.string.crit_taps_not_run)
     }
+
+    @Test fun `system cancels without unavoidable has its own label`() {
+        assertThat(label(CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE, null))
+            .isEqualTo(R.string.crit_system_cancels_without_unavoidable)
+    }
 }

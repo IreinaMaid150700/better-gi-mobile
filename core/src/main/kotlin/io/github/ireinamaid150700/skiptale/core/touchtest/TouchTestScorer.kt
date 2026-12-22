@@ -40,6 +40,13 @@ data class TouchTestInput(
     fun scenario(part: TouchTestPart): Scenario = scenarios[part] ?: Scenario(part, 0, emptyList())
 }
 
+/**
+ * Một sự kiện hủy của hệ thống được coi là có báo trước nếu có dòng UNAVOIDABLE cùng bài trong khoảng này trước nó, ms.
+ * Dòng UNAVOIDABLE ghi lúc gửi cử chỉ; ColorOS hủy sau khi ngón thứ 3 đặt xuống, nên khoảng là cửa sổ 350 ms của luật
+ * ba ngón cộng biên.
+ */
+const val UNAVOIDABLE_LOOKBACK_MS = 500L
+
 /** Độ lệch tối đa so với điểm của làn, px. */
 const val MAX_LANE_OFFSET_PX = 20f
 
@@ -199,7 +206,12 @@ object TouchTestScorer {
 
         val maxNewPresses = input.gestures.maxOfOrNull { it.newPressesInRun } ?: 0
         val ran = mapOf(TouchTestPart.TAPS to tapsRun, TouchTestPart.RANDOM to randomRun, TouchTestPart.GAME to gameRun)
-        val criteria = buildCriteria(taps, random, game, anomalies, maxNewPresses, planned, ran, firstInvalid == null)
+        val systemCancels = systemCanceledEvents(input.touches)
+        val cancelsWithoutUnavoidable =
+            if (ran.values.any { it }) countSystemCancelsWithoutUnavoidable(systemCancels, input.rules) else null
+        val criteria = buildCriteria(
+            taps, random, game, anomalies, maxNewPresses, cancelsWithoutUnavoidable, planned, ran, firstInvalid == null,
+        )
         val partStatus = TouchTestPart.entries.filter { it in planned }.associateWith { partStatus(it, ran.getValue(it), criteria) }
         val anomalyFailed = criteria.any { it.part == null && it.status == CriterionStatus.FAILED }
         val verdict = when {
@@ -229,7 +241,7 @@ object TouchTestScorer {
             gameHoldDeviation = if (gameRun) stats(game.order.holdDeviationsNanos) else null,
             cancelEventsPerMinute = if (randomRun) random.cancelEventsPerMinute else null,
             cancelEventsByMinute = if (randomRun) random.cancelEventsByMinute else emptyList(),
-            systemCanceledEvents = countCancelEvents(input.touches) { it.part != null && it.flags and FLAG_CANCELED != 0 },
+            systemCanceledEvents = systemCancels.size,
         )
     }
 
@@ -561,12 +573,26 @@ object TouchTestScorer {
         breaks = gestures.count { it.runBreak && it.outcome != GestureOutcome.REJECTED },
     )
 
-    /** Giờ của các sự kiện [TouchAction.CANCEL] thỏa [match], mỗi sự kiện một lần dù có nhiều con trỏ (theo `eventNanos` khác nhau). */
-    private fun cancelEventTimes(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): List<Long> =
-        touches.filter { it.action == TouchAction.CANCEL && match(it) }.map { it.eventNanos }.distinct()
+    /** Các sự kiện [TouchAction.CANCEL] thỏa [match], mỗi sự kiện một lần dù có nhiều con trỏ (theo `eventNanos` khác nhau). */
+    private fun cancelEvents(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): List<TouchRecord> =
+        touches.filter { it.action == TouchAction.CANCEL && match(it) }.distinctBy { it.eventNanos }
 
-    private fun countCancelEvents(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): Int =
-        cancelEventTimes(touches, match).size
+    /** Giờ của các sự kiện hủy thỏa [match], xem [cancelEvents]. */
+    private fun cancelEventTimes(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): List<Long> =
+        cancelEvents(touches, match).map { it.eventNanos }
+
+    /** Các sự kiện hủy mang cờ [FLAG_CANCELED] và thuộc một bài: hệ thống Android đã giành chạm. */
+    private fun systemCanceledEvents(touches: List<TouchRecord>): List<TouchRecord> =
+        cancelEvents(touches) { it.part != null && it.flags and FLAG_CANCELED != 0 }
+
+    /** Số sự kiện hủy của hệ thống mà ngay trước đó (trong [UNAVOIDABLE_LOOKBACK_MS]) không có dòng UNAVOIDABLE cùng bài. */
+    private fun countSystemCancelsWithoutUnavoidable(systemCancels: List<TouchRecord>, rules: List<RuleRecord>): Int =
+        systemCancels.count { e ->
+            rules.none {
+                it.kind == RuleKind.UNAVOIDABLE && it.part == e.part &&
+                    it.atNanos in (e.eventNanos - UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS)..e.eventNanos
+            }
+        }
 
     /** Số cử chỉ thỏa [match] của từng phút đã chạy, từ [startNanos] tới [endNanos]. */
     private fun countByMinute(gestures: List<GestureRecord>, startNanos: Long, endNanos: Long, match: (GestureRecord) -> Boolean): List<Int> =
@@ -719,6 +745,7 @@ object TouchTestScorer {
         game: OrderedPartResult,
         anomalies: Anomalies,
         maxNewPresses: Int,
+        systemCancelsWithoutUnavoidable: Int?,
         planned: Set<TouchTestPart>,
         ran: Map<TouchTestPart, Boolean>,
         valid: Boolean,
@@ -783,6 +810,10 @@ object TouchTestScorer {
         b.limit(CriterionCode.ANOMALY_EXTRA_POINTERS, null, true, anomalies.extraPointers.toDouble(), 0.0, CriterionUnit.COUNT)
         b.limit(CriterionCode.ANOMALY_UNEXPECTED_DOWN, null, true, anomalies.unexpectedDown.toDouble(), 0.0, CriterionUnit.COUNT)
         b.add(CriterionCode.RUN_MAX_NEW_PRESSES, null, CriterionStatus.INFO, maxNewPresses.toDouble(), null, CriterionUnit.COUNT)
+        b.add(
+            CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE, null, CriterionStatus.INFO,
+            systemCancelsWithoutUnavoidable?.toDouble(), null, CriterionUnit.COUNT,
+        )
 
         if (valid) {
             for (part in TouchTestPart.entries) {

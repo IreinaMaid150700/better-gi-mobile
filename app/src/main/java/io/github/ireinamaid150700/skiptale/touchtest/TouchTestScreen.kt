@@ -353,6 +353,7 @@ internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.GAME_RUN_BREAKS -> R.string.crit_game_run_breaks
     CriterionCode.GAME_CANCEL_EVENTS_PER_MINUTE -> R.string.crit_game_cancel_events_per_minute
     CriterionCode.RUN_MAX_NEW_PRESSES -> R.string.crit_run_max_new_presses
+    CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE -> R.string.crit_system_cancels_without_unavoidable
     CriterionCode.PART_NOT_RUN -> when (c.part) {
         TouchTestPart.RANDOM -> R.string.crit_random_not_run
         TouchTestPart.GAME -> R.string.crit_game_not_run
