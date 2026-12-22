@@ -74,6 +74,9 @@ class MultiLaneTouchController(
     /** Lô đầu hàng đang đợi nốt ngắn giữ đủ thời gian tối thiểu (xem [ControllerEvent.Delayed]). */
     private var waiting = false
 
+    /** Tăng mỗi lần bắt đầu hoặc bỏ một lần đợi; hẹn giờ của lần đợi cũ thấy số khác thì không làm gì. */
+    private var waitGeneration = 0
+
     private var epoch = 0
     private var nextId = 1L
 
@@ -89,8 +92,19 @@ class MultiLaneTouchController(
 
     fun release(lane: Int) = apply(pressed = emptySet(), released = setOf(lane))
 
-    /** Nhả mọi làn đang giữ, kể cả làn sẽ được giữ sau các lô đang chờ. */
+    /** Nhả mọi làn đang giữ, kể cả làn sẽ được giữ sau các lô đang chờ: các lô đang chờ vẫn gửi trước, theo thứ tự. */
     fun releaseAll() = apply(pressed = emptySet(), released = lanes.indices.toSet())
+
+    /**
+     * Dừng: bỏ mọi lô chưa gửi, kể cả lô đang đợi nốt ngắn (lần đợi đó hết tác dụng), rồi nhả ngay mọi làn đang giữ bằng
+     * một cử chỉ nối nét. Không có làn nào giữ thì không gửi gì. Sau đó bộ điều khiển dùng tiếp được như thường.
+     */
+    fun stop() {
+        queue.clear()
+        waiting = false
+        waitGeneration++
+        if (sent.isNotEmpty()) sendReleases(emptySet())
+    }
 
     /** Áp lô [batch] (xem [apply]). */
     fun apply(batch: ChangeBatch) = apply(batch.pressed, batch.released, batch.short)
@@ -211,9 +225,12 @@ class MultiLaneTouchController(
             val wait = lacking.values.max()
             listener(ControllerEvent.Delayed(now, ceilMs(wait), lacking.mapValues { ceilMs(it.value) }))
             waiting = true
+            val generation = ++waitGeneration
             timer.schedule(wait) {
-                waiting = false
-                pump()
+                if (generation == waitGeneration) {
+                    waiting = false
+                    pump()
+                }
             }
             return false
         }

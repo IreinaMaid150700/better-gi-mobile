@@ -526,6 +526,63 @@ class MultiLaneTouchControllerTest {
         assertThat(eventsOf<ControllerEvent.EarlyRelease>().last()).isEqualTo(ControllerEvent.EarlyRelease(now, mapOf(held to 30L)))
     }
 
+    @Test fun `stopping during a delay releases every lane and the delayed press never goes out`() {
+        val held = fillRun()
+        advanceMs(10)
+        short(2)
+        assertThat(eventsOf<ControllerEvent.Delayed>()).hasSize(1)
+        val sent = dispatcher.sent.size
+
+        // Như màn thử lúc kết thúc: hẹn giờ của lần đợi bị xóa trước khi gọi stop().
+        timers.clear()
+        controller.stop()
+
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(0, 0, continues = true, willContinue = false),
+            stroke(held, 0, continues = true, willContinue = false),
+        )
+        assertThat(controller.held).isEmpty()
+        advanceMs(1000)
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        assertThat(controller.held).isEmpty()
+    }
+
+    @Test fun `stopping drops batches that have not been sent`() {
+        controller.press(0)
+        complete()
+        controller.release(0)
+        controller.press(1)
+        val sent = dispatcher.sent.size
+
+        controller.stop()
+        dispatcher.sent.map { it.first }.forEach { complete(it) }
+
+        assertThat(dispatcher.sent).hasSize(sent)
+        assertThat(controller.held).isEmpty()
+    }
+
+    @Test fun `a wait ended by stop does not cut short the next wait`() {
+        fillRun()
+        advanceMs(10)
+        short(2)
+        controller.stop()
+        dispatcher.sent.map { it.first }.forEach { complete(it) }
+        fillRun(stepMs = 1)
+        advanceMs(1)
+        val sent = dispatcher.sent.size
+        short(2)
+        val delayMs = eventsOf<ControllerEvent.Delayed>().last().delayMs
+        assertThat(delayMs).isGreaterThan(15L)
+
+        advanceMs(delayMs - 1)
+        assertThat(dispatcher.sent).hasSize(sent)
+        assertThat(eventsOf<ControllerEvent.Delayed>()).hasSize(2)
+        advanceMs(1)
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        assertThat(lastPlan().breaksRun).isTrue()
+    }
+
     @Test fun `batches that arrive during the wait follow it in order`() {
         fillRun()
         advanceMs(10)

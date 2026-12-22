@@ -250,8 +250,9 @@ class TouchTestRun(
         ending = true
         handler.removeCallbacksAndMessages(token)
         markPartEnd()
-        // Gọi cả khi held rỗng: một lô nhấn có thể đang chờ cử chỉ nhả cuối cùng xong, và sẽ được gửi sau đó.
-        if (::controller.isInitialized) controller.releaseAll()
+        // Hẹn giờ của bộ điều khiển vừa bị xóa cùng token; stop() bỏ cả lần đợi lẫn các lô chưa gửi (kể cả lô nhấn đang
+        // chờ cử chỉ nhả cuối cùng xong), rồi nhả ngay mọi làn đang giữ.
+        if (::controller.isInitialized) controller.stop()
         handler.postDelayed(::finish, END_SETTLE_MS)
     }
 
