@@ -1,11 +1,20 @@
 package io.github.ireinamaid150700.skiptale.core.touch.android
 
+import io.github.ireinamaid150700.skiptale.core.touch.ControllerEvent
 import io.github.ireinamaid150700.skiptale.core.touch.GestureDispatcher
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.GesturePlan
 
 /** Một lần bộ điều khiển gọi gửi cử chỉ. [buildError] khác null khi Android ném lỗi lúc dựng cử chỉ. */
-data class DispatchRecord(val timeMs: Long, val id: Long, val plan: GesturePlan, val accepted: Boolean, val buildError: String?)
+data class DispatchRecord(
+    val timeMs: Long,
+    val id: Long,
+    val plan: GesturePlan,
+    val accepted: Boolean,
+    val buildError: String?,
+    /** Số thứ tự của `dispatchGesture` (khớp [Completion.sequence]); 0 khi không gửi được. */
+    val sequence: Int = 0,
+)
 
 /** Kết quả đã báo về bộ điều khiển. */
 data class OutcomeRecord(val timeMs: Long, val id: Long, val outcome: GestureOutcome)
@@ -16,7 +25,8 @@ data class OutcomeRecord(val timeMs: Long, val id: Long, val outcome: GestureOut
  *
  *  - nét mới: `StrokeDescription(path.moveTo(x, y), startMs, durationMs, willContinue)`;
  *  - nét nối: `last[lane].continueStroke(path, startMs, durationMs, willContinue)`;
- *  - sau khi gửi: `last[lane]` = nét vừa tạo; khi bộ điều khiển đặt lại (cử chỉ bị hủy hoặc từ chối) thì xóa `last`.
+ *  - sau khi gửi: `last[lane]` = nét vừa tạo; `last` chỉ bị xóa khi bộ điều khiển phát `ControllerEvent.Reset`,
+ *    như `AccessibilityLaneDispatcher.forget()` của app. Test nối listener của bộ điều khiển với [onControllerEvent].
  *
  * Android ném lỗi lúc dựng (quá 20 nét, quá 60 s, nối nét không `willContinue`, tham số sai...) thì [dispatch]
  * trả `false` và lý do nằm trong [DispatchRecord.buildError]. Test nối [resultSink] với `controller::onGestureResult`.
@@ -53,25 +63,25 @@ class FakeGestureInjector(val sim: AndroidGestureSimulator) : GestureDispatcher 
         }
         val accepted = sim.dispatchGesture(description) { success ->
             val outcome = if (success) GestureOutcome.COMPLETED else GestureOutcome.CANCELLED
-            if (!success) last.clear()
             outcomes += OutcomeRecord(sim.scheduler.nowMs, id, outcome)
             resultSink(id, outcome)
         }
-        dispatches += DispatchRecord(now, id, plan, accepted, null)
-        if (!accepted) {
-            last.clear()
-            return false
-        }
+        dispatches += DispatchRecord(now, id, plan, accepted, null, if (accepted) sim.lastSequence else 0)
+        if (!accepted) return false
         for ((lane, stroke) in built) last[lane] = stroke
         return true
     }
 
     private fun reject(now: Long, id: Long, plan: GesturePlan, e: RuntimeException): Boolean {
         dispatches += DispatchRecord(now, id, plan, accepted = false, buildError = e.message ?: e.javaClass.simpleName)
-        last.clear()
         return false
     }
 
-    /** Nét gần nhất đã gửi cho [lane], hoặc null. */
-    fun lastStroke(lane: Int): StrokeDescription? = last[lane]
+    /** Xóa `last`: bộ điều khiển đã đặt lại, mọi làn coi như nhả. */
+    fun forget() = last.clear()
+
+    /** Gắn vào listener của bộ điều khiển: xóa `last` đúng lúc nó đặt lại. */
+    fun onControllerEvent(e: ControllerEvent) {
+        if (e is ControllerEvent.Reset) forget()
+    }
 }

@@ -1,6 +1,7 @@
 package io.github.ireinamaid150700.skiptale.core.touch.android
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.ireinamaid150700.skiptale.core.touch.ChangeBatch
 import io.github.ireinamaid150700.skiptale.core.touch.ControllerEvent
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
@@ -34,7 +35,7 @@ class ControllerAgainstAndroidRulesTest {
         val freeAt = LongArray(6) // sớm nhất có thể nhấn lại
         val downUntil = LongArray(6) // lúc nhả của lần nhấn gần nhất
         // Lượt chạm liên tục = từ ngón đầu tiên tới lúc nhả hết. Android chỉ cấp được 10 id con trỏ mỗi lượt
-        // (MEI dòng 436-438, 506-516), nên mặc định mỗi lượt có ≤ 10 lần nhấn mới.
+        // (MEI14:436-438, 506-516), nên mặc định mỗi lượt có ≤ 10 lần nhấn mới.
         var runPresses = 0
         val out = ArrayList<LaneChange>()
         var t = 0L
@@ -100,6 +101,42 @@ class ControllerAgainstAndroidRulesTest {
         return best
     }
 
+    /** Số thay đổi nhiều nhất trong một cửa sổ trượt 1 s. */
+    private fun maxChangesPerSecond(changes: List<LaneChange>): Int {
+        var best = 0
+        var lo = 0
+        for (hi in changes.indices) {
+            while (changes[hi].atMs - changes[lo].atMs >= 1_000) lo++
+            best = maxOf(best, hi - lo + 1)
+        }
+        return best
+    }
+
+    /** Ràng buộc của bộ sinh: kiểm cho mọi seed dùng trong test. */
+    private fun assertGeneratorConstraints(changes: List<LaneChange>, context: String) {
+        assertWithMessage(context).that(changes.size).isAtLeast(3_000)
+        assertWithMessage(context).that(maxHeld(changes)).isEqualTo(6)
+        assertWithMessage(context).that(maxPressesPerRun(changes)).isAtMost(10)
+        assertWithMessage(context).that(maxChangesPerSecond(changes)).isAtLeast(DENSE_MIN_CHANGES_PER_SECOND)
+        assertWithMessage(context).that(maxChangesPerSecond(changes)).isAtMost(DENSE_MAX_CHANGES_PER_SECOND)
+        val byLane = changes.groupBy { it.lane }
+        for ((lane, cs) in byLane) {
+            cs.zipWithNext().forEach { (x, y) ->
+                if (x.down) {
+                    assertWithMessage("$context lane $lane hold").that(y.down).isFalse()
+                    assertWithMessage("$context lane $lane hold").that(y.atMs - x.atMs).isAtLeast(50)
+                } else {
+                    assertWithMessage("$context lane $lane re-press").that(y.down).isTrue()
+                    assertWithMessage("$context lane $lane re-press").that(y.atMs - x.atMs).isAtLeast(30)
+                }
+            }
+        }
+        val holds = byLane.values.flatMap { cs -> cs.chunked(2).map { it[1].atMs - it[0].atMs } }
+        assertWithMessage(context).that(holds.any { it in 5_000..10_000 }).isTrue()
+        assertWithMessage(context).that(holds.all { it <= 10_000 }).isTrue()
+        assertWithMessage(context).that(changes.filter { it.down }.groupBy { it.atMs }.values.any { it.size in 2..3 }).isTrue()
+    }
+
     private fun maxHeld(changes: List<LaneChange>): Int {
         val held = HashSet<Int>()
         var best = 0
@@ -112,11 +149,14 @@ class ControllerAgainstAndroidRulesTest {
 
     // ------------------------------------------------------------------ dàn dựng
 
-    private class Rig(lanes: List<LanePoint>) {
-        val sim = AndroidGestureSimulator()
+    private class Rig(lanes: List<LanePoint>, injectLatencyMs: Long = 1, resultLatencyMs: Long = 1) {
+        val sim = AndroidGestureSimulator(injectLatencyMs = injectLatencyMs, resultLatencyMs = resultLatencyMs)
         val fake = FakeGestureInjector(sim)
         val events = ArrayList<ControllerEvent>()
-        val controller = MultiLaneTouchController(lanes, fake, { sim.scheduler.nowNanos }, { events += it })
+        val controller = MultiLaneTouchController(lanes, fake, { sim.scheduler.nowNanos }, {
+            events += it
+            fake.onControllerEvent(it) // như AccessibilityLaneDispatcher.forget() khi có Reset
+        })
 
         init {
             fake.resultSink = controller::onGestureResult
@@ -129,8 +169,6 @@ class ControllerAgainstAndroidRulesTest {
             sim.scheduler.postAt(ms, block)
         }
 
-        fun run(ms: Long) = sim.scheduler.runFor(ms)
-
         fun runTo(ms: Long) = sim.scheduler.runUntil(ms)
     }
 
@@ -139,42 +177,35 @@ class ControllerAgainstAndroidRulesTest {
             "results=${rig.results.filter { it.outcome != GestureOutcome.COMPLETED }.take(5)} resets=${rig.resets.take(3)} " +
             "buildErrors=${rig.fake.dispatches.filter { it.buildError != null }.take(3)}"
 
-    private fun runScenario(seed: Long, durationMs: Long = 600_000L) {
+    private fun assertWithCtx(rig: Rig, what: String, actual: Any?, expected: Any?) {
+        assertWithMessage("$what. ${failureContext(rig)}").that(actual).isEqualTo(expected)
+    }
+
+    /** Nhóm kiểm không phụ thuộc độ trễ: không từ chối, không hủy, không đặt lại, không lỗi dựng. */
+    private fun assertNoFailures(rig: Rig) {
+        val ctx = failureContext(rig)
+        assertWithMessage(ctx).that(rig.results.filter { it.outcome != GestureOutcome.COMPLETED }).isEmpty()
+        assertWithMessage(ctx).that(rig.resets).isEmpty()
+        assertWithMessage(ctx).that(rig.fake.dispatches.filter { !it.accepted || it.buildError != null }).isEmpty()
+    }
+
+    private fun runScenario(seed: Long, injectLatencyMs: Long = 1, resultLatencyMs: Long = 1, durationMs: Long = 600_000L) {
+        val label = "seed $seed, trễ $injectLatencyMs/$resultLatencyMs ms"
         val changes = generate(seed, durationMs)
-        // Bộ sinh giữ đúng giới hạn: mỗi lượt chạm liên tục ≤ 10 lần nhấn mới.
-        assertThat(maxPressesPerRun(changes)).isAtMost(10)
-        // Kịch bản đúng các ràng buộc đã nêu.
-        assertThat(changes.size).isAtLeast(3_000)
-        assertThat(maxHeld(changes)).isEqualTo(6)
+        assertGeneratorConstraints(changes, label)
 
         val batches: List<ChangeBatch> = batchChanges(changes)
-        val rig = Rig(lanes)
+        val rig = Rig(lanes, injectLatencyMs, resultLatencyMs)
         val base = 100L
 
-        // Giữ thứ tự: kiểm tra trạng thái ngay trước lô kế tiếp hoặc 8 ms sau lô.
-        val held = HashSet<Int>()
-        for ((k, b) in batches.withIndex()) {
-            val next = batches.getOrNull(k + 1)
-            held.addAll(b.pressed)
-            held.removeAll(b.released)
-            val expected = held.toSortedSet().toList()
-            rig.at(base + b.atMs) { rig.controller.apply(b.pressed, b.released) }
-            if (next == null || next.atMs - b.atMs >= 10) {
-                rig.at(base + b.atMs + 8) {
-                    val onScreen = rig.sim.screen.touchedPoints.map { laneAt(it) }.sorted()
-                    assertWithCtx(rig, "lô $k t=${b.atMs} màn hình", onScreen, expected)
-                    assertWithCtx(rig, "lô $k t=${b.atMs} bộ điều khiển", rig.controller.held.toList().sorted(), expected)
-                }
-            }
-        }
-        rig.runTo(base + (batches.last().atMs) + 5_000)
+        // Bộ điều khiển có thể hoãn lô khi còn cử chỉ chưa báo kết quả, nên `held` ngay sau apply không phải mốc kiểm;
+        // trạng thái từng lô được kiểm qua màn hình ở cuối hàm, sau mỗi cử chỉ hoàn thành.
+        for (b in batches) rig.at(base + b.atMs) { rig.controller.apply(b.pressed, b.released) }
+        rig.runTo(base + batches.last().atMs + 5_000)
 
-        val ctx = failureContext(rig)
-        assertThat(rig.results.filter { it.outcome != GestureOutcome.COMPLETED }).isEmpty()
-        assertThat(rig.resets).isEmpty()
-        assertThat(rig.fake.dispatches.filter { !it.accepted || it.buildError != null }).isEmpty()
+        assertNoFailures(rig)
+        assertWithCtx(rig, "$label chỉ số con trỏ", rig.sim.screen.anomalies, emptyList<ScreenAnomaly>())
         assertThat(rig.sim.screen.dropped).isEmpty()
-        assertWithCtx(rig, "chỉ số con trỏ", rig.sim.screen.anomalies, emptyList<String>())
         assertThat(rig.sim.screen.touching).isEmpty()
         assertThat(rig.controller.held).isEmpty()
         assertThat(rig.sim.injectorHeldCount).isEqualTo(0)
@@ -182,59 +213,106 @@ class ControllerAgainstAndroidRulesTest {
         assertThat(rig.fake.outcomes.map { it.id }.distinct().size).isEqualTo(rig.fake.outcomes.size)
         assertThat(rig.fake.outcomes.size).isEqualTo(rig.fake.dispatches.count { it.accepted })
 
+        // Sau mỗi cử chỉ báo COMPLETED: tập ngón trên màn đúng bằng các làn còn giữ của cử chỉ đó (mọi lô đều được kiểm).
+        for (d in rig.fake.dispatches) {
+            val c = rig.sim.completions.single { it.sequence == d.sequence }
+            val onScreen = c.touchedPoints.map { laneAt(it) }.sorted()
+            assertWithCtx(rig, "$label cử chỉ ${d.id} t=${d.timeMs} màn hình", onScreen, d.plan.heldAfter.toList().sorted())
+        }
+        assertThat(rig.sim.completions.size).isEqualTo(rig.fake.dispatches.size)
+
         // Thứ tự nhấn/nhả từng làn khớp kịch bản, đúng tọa độ làn.
         val onScreen = rig.sim.screen.transitions.groupBy { laneAt(Math.round(it.x) to Math.round(it.y)) }
             .mapValues { (_, v) -> v.map { it.down } }
         val scripted = changes.groupBy { it.lane }.mapValues { (_, v) -> v.map { it.down } }
         assertThat(onScreen).isEqualTo(scripted)
-        assertThat(ctx).isNotNull()
-    }
-
-    private fun <T> assertWithCtx(rig: Rig, what: String, actual: T, expected: T) {
-        if (actual != expected) {
-            throw AssertionError("$what: có $actual, kịch bản $expected. ${failureContext(rig)}")
-        }
     }
 
     // ------------------------------------------------------------------ test
 
     @Test
-    fun `kịch bản dài seed 1`() = runScenario(1)
+    fun `long scenario seed 1`() = runScenario(1)
 
     @Test
-    fun `kịch bản dài seed 2`() = runScenario(2)
+    fun `long scenario seed 2`() = runScenario(2)
 
     @Test
-    fun `kịch bản dài seed 3`() = runScenario(3)
+    fun `long scenario seed 3`() = runScenario(3)
 
     @Test
-    fun `kịch bản dài seed 4`() = runScenario(4)
+    fun `long scenario seed 4`() = runScenario(4)
 
     @Test
-    fun `bộ sinh cùng seed ra cùng kịch bản và đúng ràng buộc`() {
+    fun `long scenario with 5 ms injection and 10 ms result latency`() = runScenario(5, 5, 10)
+
+    @Test
+    fun `long scenario with 10 ms injection and 30 ms result latency`() = runScenario(6, 10, 30)
+
+    @Test
+    fun `generator is deterministic per seed and meets the constraints`() {
         val a = generate(7, 600_000)
         assertThat(generate(7, 600_000)).isEqualTo(a)
         assertThat(generate(8, 600_000)).isNotEqualTo(a)
-        // Khoảng nhấn lại cùng làn ≥ 30 ms; giữ ≥ 50 ms.
-        for ((_, cs) in a.groupBy { it.lane }) {
-            cs.zipWithNext().forEachIndexed { i, (x, y) ->
-                if (x.down) {
-                    assertThat(y.down).isFalse()
-                    assertThat(y.atMs - x.atMs).isAtLeast(50)
-                } else {
-                    assertThat(y.down).isTrue()
-                    assertThat(y.atMs - x.atMs).isAtLeast(30)
-                }
-            }
-        }
-        // Có lần giữ 5-10 s và có hợp âm.
-        val holds = a.groupBy { it.lane }.values.flatMap { cs -> cs.chunked(2).map { it[1].atMs - it[0].atMs } }
-        assertThat(holds.any { it in 5_000..10_000 }).isTrue()
-        assertThat(a.filter { it.down }.groupBy { it.atMs }.values.any { it.size >= 2 }).isTrue()
+        for (seed in 1L..8L) assertGeneratorConstraints(generate(seed, 600_000), "seed $seed")
     }
 
     @Test
-    fun `cử chỉ bị hủy giữa chừng thì bộ điều khiển đặt lại và chạy tiếp được`() {
+    fun `first press is a plain gesture starting at 0 ms and stale cancel does not wipe the stroke map`() {
+        // Tái hiện lỗi: press(0); ở 10 ms press(1), releaseAll, press(2); chạm thật ở 11 ms. Hai cử chỉ bị hủy,
+        // bộ điều khiển đặt lại rồi gửi cử chỉ thường cho làn 2. Kết quả hủy cũ của cử chỉ trước KHÔNG được xóa
+        // `last[2]` (chỉ Reset mới xóa, như AccessibilityLaneDispatcher.forget() của app).
+        val rig = Rig(lanes)
+        rig.at(0) { rig.controller.press(0) }
+        rig.at(10) {
+            rig.controller.press(1)
+            rig.controller.releaseAll()
+            rig.controller.press(2)
+        }
+        rig.at(11) { rig.sim.realTouch() }
+        rig.runTo(100)
+        assertThat(rig.results.count { it.outcome == GestureOutcome.CANCELLED }).isAtLeast(1)
+        assertThat(rig.resets).isNotEmpty()
+
+        val before = rig.events.size
+        rig.at(150) { rig.controller.press(3) }
+        rig.at(200) { rig.controller.releaseAll() }
+        rig.runTo(400)
+        val after = rig.events.drop(before)
+        assertWithMessage(failureContext(rig))
+            .that(after.filterIsInstance<ControllerEvent.Result>().filter { it.outcome != GestureOutcome.COMPLETED }).isEmpty()
+        assertThat(rig.fake.dispatches.filter { it.buildError != null }).isEmpty()
+        assertThat(rig.sim.screen.touching).isEmpty()
+    }
+
+    @Test
+    fun `dispatch returning false gives REJECTED then a reset and the controller carries on`() {
+        val rig = Rig(lanes)
+        rig.sim.connected = false // AS14:1221-1222: dispatchGesture trả false
+        rig.at(0) { rig.controller.press(0) }
+        rig.runTo(10)
+        assertThat(rig.fake.dispatches.single().accepted).isFalse()
+        assertThat(rig.results.map { it.outcome }).containsExactly(GestureOutcome.REJECTED)
+        assertThat(rig.resets).hasSize(1)
+        assertThat(rig.controller.held).isEmpty()
+        assertThat(rig.sim.screen.received).isEmpty()
+
+        rig.sim.connected = true
+        val before = rig.events.size
+        rig.at(50) { rig.controller.press(1) }
+        rig.at(100) { rig.controller.press(2) }
+        rig.at(150) { rig.controller.release(1) }
+        rig.at(200) { rig.controller.releaseAll() }
+        rig.runTo(400)
+        val after = rig.events.drop(before)
+        assertThat(after.filterIsInstance<ControllerEvent.Reset>()).isEmpty()
+        assertThat(after.filterIsInstance<ControllerEvent.Result>()).isNotEmpty()
+        assertThat(after.filterIsInstance<ControllerEvent.Result>().all { it.outcome == GestureOutcome.COMPLETED }).isTrue()
+        assertThat(rig.sim.screen.anomalies).isEmpty()
+        assertThat(rig.sim.screen.touching).isEmpty()
+    }
+
+    @Test
+    fun `gesture cancelled mid way makes the controller reset and carry on`() {
         val rig = Rig(lanes)
         rig.at(0) { rig.controller.press(0) }
         rig.at(40) { rig.controller.press(1) }
@@ -253,8 +331,7 @@ class ControllerAgainstAndroidRulesTest {
         assertThat(rig.resets.single().lanesLost).containsAtLeast(0, 1)
         assertThat(rig.controller.held).isEmpty()
         assertThat(rig.sim.screen.touching).isEmpty()
-        val cancelled = rig.results.count { it.outcome == GestureOutcome.CANCELLED }
-        assertThat(cancelled).isEqualTo(1)
+        assertThat(rig.results.count { it.outcome == GestureOutcome.CANCELLED }).isEqualTo(1)
 
         // Chạy tiếp: nhấn, nhấn thêm, nhả dần, mọi cử chỉ sau đó được nhận.
         val before = rig.events.size
@@ -273,18 +350,18 @@ class ControllerAgainstAndroidRulesTest {
     }
 
     @Test
-    fun `chạm tay khi đang giữ ngón rồi nhấn tiếp thì bị hủy một lần, đặt lại, rồi chạy được`() {
+    fun `real touch while holding then a press is cancelled once, reset, then works`() {
         val rig = Rig(lanes)
         rig.at(0) { rig.controller.press(0) }
         rig.at(40) { rig.controller.press(1) }
         rig.runTo(100)
-        // Không còn sự kiện chờ: Android hủy lặng lẽ, bộ điều khiển chưa biết (MEI dòng 341-344).
+        // Không còn sự kiện chờ: Android hủy lặng lẽ, bộ điều khiển chưa biết (MEI14:341-344).
         rig.sim.realTouch()
         rig.runTo(120)
         assertThat(rig.sim.screen.touching).isEmpty()
         assertThat(rig.resets).isEmpty()
 
-        // Cử chỉ nối kế tiếp bị Android hủy (MEI dòng 259), bộ điều khiển đặt lại đúng một lần.
+        // Cử chỉ nối kế tiếp bị Android hủy (MEI14:259), bộ điều khiển đặt lại đúng một lần.
         rig.at(200) { rig.controller.press(2) }
         rig.runTo(260)
         assertThat(rig.resets).hasSize(1)
@@ -305,9 +382,9 @@ class ControllerAgainstAndroidRulesTest {
     }
 
     @Test
-    fun `nhấn lane 3 rồi lane 1 không còn sai chỉ số POINTER_DOWN`() {
+    fun `pressing lane 3 then lane 1 no longer gives a wrong POINTER_DOWN index`() {
         // Tái hiện tối thiểu: nét mới của làn 1 không được đứng trước nét nối của làn 3
-        // (MEI dòng 456: chỉ số hành động = vị trí trong bước).
+        // (MEI14:456: chỉ số hành động = vị trí trong bước).
         val rig = Rig(lanes)
         rig.at(0) { rig.controller.press(3) }
         rig.at(50) { rig.controller.press(1) }
@@ -320,7 +397,7 @@ class ControllerAgainstAndroidRulesTest {
     }
 
     @Test
-    fun `kịch bản không giới hạn id chỉ lỗi vì trùng id 10 sau khi lượt chạm dùng đủ 10 id`() {
+    fun `unlimited scenario only fails by duplicate id 10 after a run used ten ids`() {
         for (seed in 11L..13L) {
             val changes = generate(seed, 600_000, limitPressesPerRun = false)
             assertThat(maxPressesPerRun(changes)).isGreaterThan(10)
@@ -330,15 +407,13 @@ class ControllerAgainstAndroidRulesTest {
 
             val screen = rig.sim.screen
             // Không cử chỉ nào bị từ chối hay hủy; bộ điều khiển không đặt lại.
-            assertThat(rig.results.filter { it.outcome != GestureOutcome.COMPLETED }).isEmpty()
-            assertThat(rig.resets).isEmpty()
-            assertThat(rig.fake.dispatches.filter { !it.accepted || it.buildError != null }).isEmpty()
-            // Sự kiện bị bỏ chỉ vì trùng id 10 (IDP dòng 219-221).
+            assertNoFailures(rig)
+            // Sự kiện bị bỏ chỉ vì trùng id 10 (IDP14:219-221).
             assertThat(screen.dropped).isNotEmpty()
             assertThat(screen.dropped.map { it.reason }.toSet()).containsExactly("Motion event has duplicate pointer id 10")
             // Lần trùng đầu tiên: lượt chạm đó đã nhấn ≥ 10 lần, và trước đó mọi thứ khớp (không sai chỉ số, đúng tọa độ).
             val firstDrop = screen.dropped.first().timeMs
-            assertThat(screen.anomalies.filter { it.substringAfter("t=").substringBefore(' ').toLong() < firstDrop }).isEmpty()
+            assertThat(screen.anomalies.filter { it.timeMs < firstDrop }).isEmpty()
             var touching = 0
             var downsInRun = 0
             for (tr in screen.transitions.filter { it.timeMs < firstDrop }) {
@@ -353,5 +428,11 @@ class ControllerAgainstAndroidRulesTest {
             }
             assertThat(downsInRun).isAtLeast(10)
         }
+    }
+
+    private companion object {
+        // Đoạn dày ~30 thay đổi/giây; cận dưới/trên để bắt bộ sinh lệch hẳn.
+        const val DENSE_MIN_CHANGES_PER_SECOND = 20
+        const val DENSE_MAX_CHANGES_PER_SECOND = 60
     }
 }
