@@ -2,7 +2,6 @@ package io.github.ireinamaid150700.skiptale.touchtest
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,10 +101,9 @@ internal fun TouchTestScreen(
     val view = LocalView.current
     val colors = MaterialTheme.colorScheme
     val laneRadius = with(LocalDensity.current) { 28.dp.toPx() }
-    Box(
+    Surface(
         Modifier
             .fillMaxSize()
-            .background(colors.surface)
             .onGloballyPositioned { coords ->
                 val loc = IntArray(2).also { view.getLocationOnScreen(it) }
                 val origin = coords.positionInRoot() + Offset(loc[0].toFloat(), loc[1].toFloat())
@@ -113,6 +111,8 @@ internal fun TouchTestScreen(
                 val h = coords.size.height.toFloat()
                 onLanes(laneCenters(w, h).map { LanePoint(origin.x + it.x, origin.y + it.y) })
             },
+        color = colors.surface,
+        contentColor = colors.onSurface,
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val centers = laneCenters(size.width, size.height)
