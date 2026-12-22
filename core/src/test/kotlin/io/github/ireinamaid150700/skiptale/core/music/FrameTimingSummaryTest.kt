@@ -8,7 +8,7 @@ class FrameTimingSummaryTest {
     private val frameNs = 1_000_000_000L / 60
 
     @Test
-    fun `chuoi deu 60 khung moi giay cho fps 60 va khoang cach bang nhau`() {
+    fun `an even 60 fps sequence gives 60 fps and equal intervals`() {
         // 61 khung cách đúng 1/60 s: 60 khoảng, tổng 1000 ms (làm tròn xuống ns), fps ≈ 60.
         val ts = LongArray(61) { it * frameNs }
         val proc = LongArray(61) { 1_000_000L }
@@ -21,7 +21,7 @@ class FrameTimingSummaryTest {
     }
 
     @Test
-    fun `mot khung tre 50 ms duoc p99 bat duoc con p50 khong doi`() {
+    fun `one frame 50 ms late shows in p99 while p50 stays the same`() {
         // 50 khoảng: 49 khoảng 16 ms và 1 khoảng 50 ms. p99 rank = ceil(99*50/100) = 50 → khoảng lớn nhất, 50 ms.
         // p50 rank = 25 → 16 ms.
         val gaps = LongArray(50) { 16_000_000L }
@@ -34,13 +34,13 @@ class FrameTimingSummaryTest {
     }
 
     @Test
-    fun `duoi 2 khung tra null`() {
+    fun `fewer than two frames gives null`() {
         assertThat(frameTiming(LongArray(0), LongArray(0))).isNull()
         assertThat(frameTiming(longArrayOf(5), longArrayOf(1))).isNull()
     }
 
     @Test
-    fun `hai mang khac do dai thi nem loi`() {
+    fun `arrays of different lengths throw`() {
         assertThrows(IllegalArgumentException::class.java) {
             frameTiming(longArrayOf(1, 2, 3), longArrayOf(1, 2))
         }

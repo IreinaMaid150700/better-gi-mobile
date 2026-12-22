@@ -7,7 +7,7 @@ class TouchPatternSummaryTest {
     private fun tap(lane: Int, at: Long) = NoteSpan(lane, at, at)
 
     @Test
-    fun `12 not cham cach nhau 100 ms moi luot chi co 1 lan nhan`() {
+    fun `12 taps 100 ms apart make runs of one press each`() {
         // Mỗi nốt giữ 50 ms rồi nhả (lúc t+50), nốt kế ở t+100 nên lúc nhấn chưa có ngón nào giữ: 12 lượt, mỗi lượt 1.
         val p = touchPattern(List(12) { tap(it % 6, it * 100L) })
         assertThat(p.notes).isEqualTo(12)
@@ -15,7 +15,7 @@ class TouchPatternSummaryTest {
     }
 
     @Test
-    fun `not giu 3 giay cung 12 not cham o lan khac thi luot chay 13 lan nhan`() {
+    fun `a 3 second hold with 12 taps on other lanes makes one run of 13 presses`() {
         // Nốt giữ làn 0 từ 0 đến 3000 luôn có 1 ngón giữ; 12 nốt chạm làn 1..5 ở 100..1200 nằm trọn trong đó.
         // Cả 13 lần nhấn cùng một lượt.
         val notes = listOf(NoteSpan(0, 0, 3000)) + List(12) { tap(1 + it % 5, 100L * (it + 1)) }
@@ -28,14 +28,14 @@ class TouchPatternSummaryTest {
     }
 
     @Test
-    fun `hop am 3 lan dem la 1 hop am`() {
+    fun `a three lane chord counts as one chord`() {
         // 3 nốt ở 3 làn cùng mốc 1000: một nhóm có 3 làn. Nốt lẻ ở 2000 là nhóm 1 làn, không tính.
         val p = touchPattern(listOf(tap(0, 1000), tap(2, 1000), tap(4, 1005), tap(1, 2000)))
         assertThat(p.threeLaneChords).isEqualTo(1)
     }
 
     @Test
-    fun `3 not cach nhau 120 ms co o ba lan nhan trong cua so nhung khong co o ba ngon giu`() {
+    fun `three notes 120 ms apart count as three downs in the window but not as three held`() {
         // Nhấn ở 0, 120, 240: 240 - 0 < 300 nên đếm 1. Với giữ 50 ms, lúc nhấn lần 3 hai nốt trước đã nhả: chỉ 1 ngón giữ.
         val p = touchPattern(listOf(tap(0, 0), tap(1, 120), tap(2, 240)))
         assertThat(p.threeDownsWithinWindow).isEqualTo(1)
@@ -44,7 +44,7 @@ class TouchPatternSummaryTest {
     }
 
     @Test
-    fun `not giu cung 2 not cham sat nhau co o ba ngon giu`() {
+    fun `a hold with two close taps counts as three held`() {
         // Nốt giữ 0..1000 làn 0, chạm làn 1 ở 100 (nhả 150) và làn 2 ở 130: sau lần nhấn thứ 3 có 3 ngón.
         val p = touchPattern(listOf(NoteSpan(0, 0, 1000), tap(1, 100), tap(2, 130)))
         assertThat(p.threeDownsWithinWindow).isEqualTo(1)
@@ -52,7 +52,7 @@ class TouchPatternSummaryTest {
     }
 
     @Test
-    fun `cung moc thi nha truoc nhan va not moi tren lan dang giu cat not truoc`() {
+    fun `release goes before press at the same time and a new note on a held lane cuts the old one`() {
         // Nốt giữ làn 0 từ 0 đến 100; nốt chạm làn 1 ở đúng 100: nhả trước nhấn nên lúc đó chỉ 1 ngón, 2 lượt riêng.
         val a = touchPattern(listOf(NoteSpan(0, 0, 100), tap(1, 100)))
         assertThat(a.maxNewPressesInRun).isEqualTo(1)
@@ -73,5 +73,11 @@ class TouchPatternSummaryTest {
         val q = touchPattern(listOf(tap(0, 0), NoteSpan(0, 0, 500), tap(1, 100), tap(2, 130)))
         assertThat(q.maxNewPressesInRun).isEqualTo(3)
         assertThat(q.threeHeldWithinWindow).isEqualTo(1)
+    }
+
+    @Test
+    fun `an empty list gives zero counts and null hold lengths`() {
+        val p = touchPattern(emptyList())
+        assertThat(p).isEqualTo(TouchPattern(0, 0, 0, 0, 0, 0, null, null, null))
     }
 }

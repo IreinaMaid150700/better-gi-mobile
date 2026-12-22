@@ -37,10 +37,10 @@ fun touchPattern(
         }
     }
 
-    // kind 0 = nhả, 1 = nhấn: cùng mốc thì nhả trước.
-    class Event(val timeMs: Long, val kind: Int, val note: Int)
+    // Thứ tự khai báo của Kind là thứ tự sắp: cùng mốc thì nhả trước nhấn.
+    class Event(val timeMs: Long, val kind: Kind, val note: Int)
     val events = buildList {
-        spans.indices.forEach { add(Event(spans[it].startMs, 1, it)); add(Event(release[it], 0, it)) }
+        spans.indices.forEach { add(Event(spans[it].startMs, Kind.PRESS, it)); add(Event(release[it], Kind.RELEASE, it)) }
     }.sortedWith(compareBy<Event> { it.timeMs }.thenBy { it.kind }.thenBy { spans[it.note].lane })
 
     var held = 0
@@ -50,7 +50,7 @@ fun touchPattern(
     val heldAfter = ArrayList<Int>()
     val pressLanes = ArrayList<Int>()
     for (e in events) {
-        if (e.kind == 0) {
+        if (e.kind == Kind.RELEASE) {
             held--
         } else {
             if (held == 0) runPresses = 0
@@ -95,3 +95,6 @@ fun touchPattern(
         holdMaxMs = holds.lastOrNull(),
     )
 }
+
+/** Loại sự kiện chạm; thứ tự khai báo quyết định thứ tự khi cùng mốc. */
+private enum class Kind { RELEASE, PRESS }

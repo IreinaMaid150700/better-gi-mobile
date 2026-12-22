@@ -50,7 +50,7 @@ fun estimateFallSpeed(frames: List<ProfileFrame>, blockPx: Int, minPairs: Int = 
         val blocks = frames[0].lanes[lane].size
         val usable = frames.filter { it.lanes[lane].size == blocks }
         if (usable.size < 2 || blocks < 2) continue
-        val baseline = FloatArray(blocks) { b -> median(FloatArray(usable.size) { usable[it].lanes[lane][b] }) }
+        val baseline = FloatArray(blocks) { b -> median(DoubleArray(usable.size) { usable[it].lanes[lane][b].toDouble() }).toFloat() }
         val residuals = usable.map { f -> FloatArray(blocks) { f.lanes[lane][it] - baseline[it] } }
         val energies = residuals.map { r -> centeredEnergy(r) }
         for (i in 0 until usable.size - 1) {
@@ -62,9 +62,7 @@ fun estimateFallSpeed(frames: List<ProfileFrame>, blockPx: Int, minPairs: Int = 
         }
     }
     if (speeds.size < minPairs) return null
-    speeds.sort()
-    val mid = speeds.size / 2
-    return if (speeds.size % 2 == 1) speeds[mid] else (speeds[mid - 1] + speeds[mid]) / 2
+    return median(speeds.toDoubleArray())
 }
 
 /** Độ dời (khối, có phần lẻ) làm tương quan lớn nhất, hoặc `null` khi cặp không đạt các ngưỡng. */
@@ -117,7 +115,8 @@ private fun correlation(prev: FloatArray, next: FloatArray, s: Int): Double {
     return if (norm < 1e-9) 0.0 else cross / norm
 }
 
-private fun median(values: FloatArray): Float {
+/** Trung vị của [values] (sắp lại tại chỗ); trung bình hai phần tử giữa khi số phần tử chẵn. */
+private fun median(values: DoubleArray): Double {
     values.sort()
     val mid = values.size / 2
     return if (values.size % 2 == 1) values[mid] else (values[mid - 1] + values[mid]) / 2
