@@ -200,6 +200,9 @@ object TouchTestScorer {
             holdDeviation = if (randomRun) stats(random.order.holdDeviationsNanos) else null,
             cancelEventsPerMinute = if (randomRun) random.cancelEventsPerMinute else null,
             cancelEventsByMinute = if (randomRun) random.cancelEventsByMinute else emptyList(),
+            systemCanceledEvents = input.touches
+                .filter { it.action == TouchAction.CANCEL && it.flags and FLAG_CANCELED != 0 }
+                .map { it.eventNanos }.distinct().size,
         )
     }
 

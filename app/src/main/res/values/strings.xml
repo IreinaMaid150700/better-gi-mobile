@@ -89,6 +89,7 @@
     <string name="touch_test_failed_body">Các tiêu chí trượt được đánh dấu bên dưới.</string>
     <string name="touch_test_invalid">Không hợp lệ</string>
     <string name="touch_test_invalid_body">Lý do: %1$s. Lần chạy bị gián đoạn nên hãy chạy lại. Kết quả này không có nghĩa là máy không làm được.</string>
+    <string name="touch_test_system_canceled">Cử chỉ hệ thống của Android đã giành chạm %1$d lần, có thể do cử chỉ ba ngón hoặc Breeno còn bật. Tắt các cử chỉ đó rồi chạy lại.</string>
     <string name="touch_test_log_saved">Log đã lưu. Gửi bằng nút Xuất log ở mục Chẩn đoán.</string>
     <string name="touch_test_log_failed">Không lưu được log của lần thử này.</string>
     <string name="touch_test_not_run">chưa chạy</string>

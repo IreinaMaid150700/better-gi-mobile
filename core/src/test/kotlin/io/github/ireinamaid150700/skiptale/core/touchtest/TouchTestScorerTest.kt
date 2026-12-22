@@ -131,6 +131,22 @@ class TouchTestScorerTest {
         assertThat(r.cancelEventsByMinute).isEmpty()
     }
 
+    // ---- Hệ thống giành chạm
+
+    @Test fun `system canceled events count flagged cancels of both parts, once per event`() {
+        val tap = tapsLog().touches[3].copy(action = TouchAction.CANCEL, flags = 0x820)
+        val rnd = randomLog().touches[3].copy(action = TouchAction.CANCEL, flags = 0x820)
+        val plain = rnd.copy(flags = FLAG_IS_ACCESSIBILITY_EVENT, eventNanos = rnd.eventNanos + 5 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(extraTouches = listOf(tap, tap.copy(pointerId = 1), rnd, rnd.copy(pointerId = 1), rnd.copy(pointerId = 2), plain)),
+        )
+        assertThat(r.systemCanceledEvents).isEqualTo(2)
+    }
+
+    @Test fun `no system canceled events in a clean run`() {
+        assertThat(TouchTestScorer.score(input()).systemCanceledEvents).isEqualTo(0)
+    }
+
     // ---- Không hợp lệ
 
     private val someEvent get() = tapsLog().touches[100]

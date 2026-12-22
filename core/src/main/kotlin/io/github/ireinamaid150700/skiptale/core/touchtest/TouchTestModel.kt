@@ -96,6 +96,12 @@ const val ACCESSIBILITY_DEVICE_ID = -1
 /** Cờ Android (ẩn) `MotionEvent.FLAG_IS_ACCESSIBILITY_EVENT`, có từ Android 12 (API 31). */
 const val FLAG_IS_ACCESSIBILITY_EVENT = 0x800
 
+/**
+ * Cờ Android `MotionEvent.FLAG_CANCELED`: hệ thống đã giành luồng chạm (cử chỉ ba ngón, Breeno...) và gửi sự kiện hủy.
+ * Trong log thật các sự kiện này có `flags` = 0x820 (kèm [FLAG_IS_ACCESSIBILITY_EVENT]).
+ */
+const val FLAG_CANCELED = 0x20
+
 /** Lý do một lần chạy là Không hợp lệ. */
 enum class InvalidReason {
     HAND_TOUCH,

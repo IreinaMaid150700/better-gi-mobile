@@ -231,6 +231,13 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
         }
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(body, style = MaterialTheme.typography.bodyMedium)
+        if (report.systemCanceledEvents > 0) {
+            Text(
+                stringResource(R.string.touch_test_system_canceled, report.systemCanceledEvents),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         report.criteria.forEach { CriterionRow(it) }
         Text(
             stringResource(if (finished.logFile != null) R.string.touch_test_log_saved else R.string.touch_test_log_failed),

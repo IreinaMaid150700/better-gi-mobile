@@ -67,6 +67,12 @@ class TouchTestCsvTest {
         assertThat(write(emptyList()).kind("cancel_events_per_minute")).containsExactly("cancel_events_per_minute,1,0")
     }
 
+    @Test fun `system_canceled_events row is written before the verdict`() {
+        val rows = write(emptyList())
+        assertThat(rows.kind("system_canceled_events")).containsExactly("system_canceled_events,0")
+        assertThat(rows.indexOfFirst { it.startsWith("system_canceled_events") }).isLessThan(rows.indexOfFirst { it.startsWith("verdict") })
+    }
+
     @Test fun `gesture row carries changes outcome and result`() {
         val g = write(emptyList()).kind("gesture").first()
         assertThat(g).startsWith("gesture,TAPS,0,500000000,0,1,1,0:D@1;2:U@31,CANCELLED,508000000")
