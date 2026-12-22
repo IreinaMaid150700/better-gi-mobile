@@ -25,6 +25,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPOutputStream
 
 /**
@@ -39,7 +40,8 @@ import java.util.zip.GZIPOutputStream
  *
  * Luồng khung chỉ chép dữ liệu cần ghi rồi giao việc: một luồng ghi tuần tự cho CSV, hồ sơ cột và khung đầy đủ, hai luồng
  * nén cột thô với hàng chờ có giới hạn. Hàng chờ đầy thì bỏ khung cột đó và đếm vào `columns.dropped`, để bộ nhớ không
- * phình khi máy chậm. Mọi ảnh rời máy đều không có vùng UID: khung đầy đủ qua [UidMask.apply], cột thô bị tô đen phần
+ * phình khi máy chậm. Cột thô đã ghi quá [COLUMN_BUDGET_BYTES] thì thôi ghi tiếp (đếm vào `columns.over_budget`), để
+ * gói Xuất log dưới 150 MB. Mọi ảnh rời máy đều không có vùng UID: khung đầy đủ qua [UidMask.apply], cột thô bị tô đen phần
  * nào nằm trong vùng UID.
  */
 class MeasureRecorder(private val dir: File, private val frameWidth: Int, private val frameHeight: Int) {
@@ -47,6 +49,8 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
     private val writer: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "measure-writer") }
     private val columnsSaved = AtomicInteger()
     private val columnsDropped = AtomicInteger()
+    private val columnsOverBudget = AtomicInteger()
+    private val columnBytes = AtomicLong()
 
     /** Hàng chờ đầy (hoặc đã dừng) thì bỏ khung cột đó và đếm. */
     private val encoder = ThreadPoolExecutor(
@@ -144,6 +148,10 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
 
     /** Chép cột thô của 6 làn trong khung này rồi giao cho luồng nén. Gọi trên luồng khung. */
     fun columns(frame: RgbaFrame, geometry: LaneGeometry, frameIndex: Int, burst: Boolean) {
+        if (columnBytes.get() >= COLUMN_BUDGET_BYTES) {
+            columnsOverBudget.incrementAndGet()
+            return
+        }
         val lanes = geometry.layout.xs.size
         val cw = geometry.columnWidth
         val width = cw * lanes
@@ -161,7 +169,10 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
         val name = String.format(Locale.ROOT, "c%06d-%d%s.png", frameIndex, frame.timestampNanos / NS_PER_MS, if (burst) "-b" else "")
         val file = File(columnsDir, name)
         encoder.execute {
-            if (writeRgba(bytes, width, height, file, png = true, maskUid = false)) columnsSaved.incrementAndGet()
+            if (writeRgba(bytes, width, height, file, png = true, maskUid = false)) {
+                columnsSaved.incrementAndGet()
+                columnBytes.addAndGet(file.length())
+            }
         }
     }
 
@@ -221,6 +232,8 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
         put("touch.pattern", summary.touchPattern ?: "chưa tính: cần luật nhận nốt")
         put("columns.saved", columnsSaved.get())
         put("columns.dropped", columnsDropped.get())
+        put("columns.over_budget", columnsOverBudget.get())
+        put("columns.bytes", columnBytes.get())
         put("full.saved", fullFramesSaved.get())
         put("write.errors", writeErrors.get())
         extra.forEach { (k, v) -> setProperty(k, v) }
@@ -308,6 +321,8 @@ class MeasureRecorder(private val dir: File, private val frameWidth: Int, privat
         const val NS_PER_MS = 1_000_000L
         const val COLUMN_THREADS = 2
         const val COLUMN_QUEUE = 48
+        /** Phần dành cho cột thô trong gói log (khung đầy đủ, hồ sơ cột và CSV cộng thêm khoảng 20–60 MB). */
+        const val COLUMN_BUDGET_BYTES = 90L * 1024 * 1024
         const val PNG_LEVEL = 1
         const val JPEG_QUALITY = 90
         const val FINISH_TIMEOUT_S = 20L
