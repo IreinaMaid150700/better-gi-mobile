@@ -151,6 +151,18 @@ class GameScoringTest {
 
     private fun TouchTestReport.status(code: CriterionCode) = criteria.single { it.code == code }.status
 
+    @Test fun `a cancel event without an unavoidable record fails the unexplained cancel criterion and counts as system cancel`() {
+        val log = FakeLog(SMALL_GAME, g0)
+        log.cancelAt(600)
+        val r = score(log)
+        assertThat(r.failedCriteria.map { it.code }).contains(CriterionCode.GAME_UNEXPLAINED_CANCELS)
+        assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(1.0)
+        assertThat(r.measured(CriterionCode.GAME_NO_CANCEL_EVENTS)).isEqualTo(1.0)
+        assertThat(r.status(CriterionCode.GAME_NO_CANCEL_EVENTS)).isEqualTo(CriterionStatus.INFO)
+        assertThat(r.systemCanceledEvents).isEqualTo(1)
+        assertThat(r.measured(CriterionCode.GAME_CANCEL_EVENTS_PER_MINUTE)).isWithin(1e-9).of(1 / (endAfterMs / 60_000.0))
+    }
+
     @Test fun `a cancelled gesture without a cancel event is reference only and part three passes`() {
         val log = FakeLog(SMALL_GAME, g0)
         log.gestures[1] = log.gestures[1].copy(outcome = GestureOutcome.CANCELLED)
