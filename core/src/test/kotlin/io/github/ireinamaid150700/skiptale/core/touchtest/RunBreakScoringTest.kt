@@ -103,4 +103,21 @@ class RunBreakScoringTest {
         assertThat(r.runBreaksByMinute).containsExactly(MinuteBreaks(1, 0))
         assertThat(r.runBreaksPerMinute).isEqualTo(0.0)
     }
+
+    /** Cử chỉ nhả làn 1 (300 ms) bị hủy: bài 2 có hủy, nên bộ chấm không so số sự kiện với kịch bản nữa. */
+    private fun withCancel(log: FakeLog): FakeLog {
+        val i = BREAK_RANDOM.changes.indexOfFirst { it.lane == 1 && !it.down }
+        log.gestures[i] = log.gestures[i].copy(outcome = GestureOutcome.CANCELLED)
+        return log
+    }
+
+    @Test fun `with a cancel in part two, a re-press arriving after the release is still out of order`() {
+        val r = score(withCancel(breakLog(r0, reDownLateMs = 5)))
+        assertThat(r.measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(1.0)
+    }
+
+    @Test fun `with a cancel in part two, a break pair arriving together is still accepted`() {
+        val r = score(withCancel(breakLog(r0)))
+        assertThat(r.measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(0.0)
+    }
 }

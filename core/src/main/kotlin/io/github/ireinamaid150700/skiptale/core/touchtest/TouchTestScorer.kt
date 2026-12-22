@@ -84,9 +84,10 @@ const val MATCH_AHEAD_MS = 2L
  * trước tới 1 ms sau giờ sự kiện. Khi cử chỉ bị hủy hoặc bị từ chối, mọi làn coi như nhả từ lúc có kết quả.
  *
  * **Cử chỉ ngắt lượt** ([GestureRecord.runBreak]): cặp nhả rồi nhấn lại cùng làn, cùng mốc là lệnh thật, được ghép
- * với sự kiện như mọi lệnh. Khi so thứ tự bài 2, cặp UP+DOWN đã nhận đủ và có cùng `eventNanos` bị bỏ qua (lần giữ
- * vẫn tính là một, từ lần nhấn gốc tới lần nhả thật); thiếu một trong hai, hoặc hai sự kiện lệch giờ (nốt giữ bị
- * gián đoạn thật), thì vẫn tính là sai thứ tự. Cử chỉ ngắt lượt bị REJECTED không tính vào số lần ngắt.
+ * với sự kiện như mọi lệnh. Khi so thứ tự bài 2, cặp UP+DOWN đã nhận đủ bị bỏ qua (lần giữ vẫn tính là một, từ lần
+ * nhấn gốc tới lần nhả thật). Cặp có hai sự kiện lệch giờ (nốt giữ bị gián đoạn thật) tính một chỗ sai thứ tự, kể cả
+ * khi bài 2 có hủy; thiếu một trong hai thì sự kiện còn lại làm sai thứ tự như thường. Cử chỉ ngắt lượt bị REJECTED
+ * không tính vào số lần ngắt.
  *
  * **Bài 2, thứ tự.** Theo từng làn, sự kiện nhận được phải xen kẽ DOWN, UP bắt đầu bằng DOWN; khi không có hủy nào,
  * số sự kiện phải bằng số trong kịch bản. Làn đang giữ lúc cử chỉ bị hủy hoặc bị từ chối được bỏ qua việc so cho tới
@@ -241,19 +242,24 @@ object TouchTestScorer {
     }
 
     /**
-     * Sự kiện của các cặp ngắt lượt mà UP lẫn DOWN đều đã nhận được và có cùng `eventNanos` (Android tạo cả hai trong
-     * một bước, nốt giữ gián đoạn 0 ms); bộ chấm bỏ qua chúng khi so thứ tự. Cặp lệch giờ thì ở lại để bị tính là sai.
+     * Cặp ngắt lượt mà UP lẫn DOWN đều đã nhận được. [events] là sự kiện của các cặp đó, bộ chấm bỏ qua khi so thứ
+     * tự. [split] là số cặp của bài 2 có hai sự kiện lệch giờ: Android tạo cả hai trong một bước, nên lệch giờ nghĩa là
+     * nốt giữ bị gián đoạn thật.
      */
-    private fun receivedBreakPairs(matching: Matching): Set<TouchRecord> {
-        val out = Collections.newSetFromMap(IdentityHashMap<TouchRecord, Boolean>())
+    private class BreakPairs(val events: Set<TouchRecord>, val split: Int)
+
+    private fun receivedBreakPairs(matching: Matching): BreakPairs {
+        val events = Collections.newSetFromMap(IdentityHashMap<TouchRecord, Boolean>())
+        var split = 0
         for (list in matching.cmds.values) for (c in list) {
-            val e = c.event ?: continue
-            val other = c.breakPartner?.event ?: continue
-            if (e.eventNanos != other.eventNanos) continue
-            out += e
-            out += other
+            if (c.down) continue // mỗi cặp xét một lần, từ lệnh nhả
+            val up = c.event ?: continue
+            val down = c.breakPartner?.event ?: continue
+            events += up
+            events += down
+            if (c.part == TouchTestPart.RANDOM && up.eventNanos != down.eventNanos) split++
         }
-        return out
+        return BreakPairs(events, split)
     }
 
     private fun matchEvents(cmds: Map<MatchKey, List<Cmd>>, touches: List<TouchRecord>, laneCount: Int): Matching {
@@ -503,8 +509,8 @@ object TouchTestScorer {
     }
 
     /**
-     * So thứ tự nhấn/nhả của bài 2 theo từng làn (xem [TouchTestScorer]). Sự kiện trong [ignored] (cặp ngắt lượt đã
-     * nhận đủ UP và DOWN cùng `eventNanos`) không tham gia việc so này.
+     * So thứ tự nhấn/nhả của bài 2 theo từng làn (xem [TouchTestScorer]). Sự kiện của [breaks] (cặp ngắt lượt đã nhận
+     * đủ UP và DOWN) không tham gia việc so này; mỗi cặp lệch giờ tính một chỗ sai, dù có hủy hay không.
      * Độ lệch thời gian giữ chỉ tính các cặp trước lần hủy đầu tiên.
      */
     private fun checkRandomOrder(
@@ -512,17 +518,17 @@ object TouchTestScorer {
         touches: List<TouchRecord>,
         gestures: List<GestureRecord>,
         held: List<List<Interval>>,
-        ignored: Set<TouchRecord>,
+        breaks: BreakPairs,
         laneCount: Int,
     ): OrderResult {
         if (gestures.isEmpty()) return OrderResult(0, emptyList())
         val markers = gestures.filter { it.isLost() }.map { it.resultNanos ?: it.sentNanos }.sorted()
-        val rec = touches.filter { it.part == TouchTestPart.RANDOM && it.lane != null && it !in ignored }
+        val rec = touches.filter { it.part == TouchTestPart.RANDOM && it.lane != null && it !in breaks.events }
         val firstCancel = (markers + rec.filter { it.action == TouchAction.CANCEL }.map { it.eventNanos }).minOrNull()
         val scenarioHolds = holdsByLane(scenario, laneCount)
         val scenarioCount = IntArray(laneCount)
         scenario.changes.forEach { if (it.lane in 0 until laneCount) scenarioCount[it.lane]++ }
-        var mismatches = 0
+        var mismatches = breaks.split
         val deviations = ArrayList<Long>()
         for (lane in 0 until laneCount) {
             val events = rec.filter { it.lane == lane }.sortedBy { it.eventNanos }
