@@ -238,11 +238,17 @@ private fun StatusText(state: TouchTestState, mode: TouchTestMode) {
                 TouchTestPart.GAME -> stringResource(R.string.touch_test_game_progress, minutesCeil(p.remainingMs))
             }
             Text(line, style = style)
-            Text(stringResource(R.string.touch_test_total_remaining, minutesCeil(p.remainingMs)), style = MaterialTheme.typography.bodyMedium)
+            if (!isLastPart(mode, p.part)) {
+                Text(stringResource(R.string.touch_test_total_remaining, minutesCeil(p.remainingMs)), style = MaterialTheme.typography.bodyMedium)
+            }
         }
         TouchTestState.Scoring -> Text(stringResource(R.string.touch_test_scoring), style = style)
     }
 }
+
+/** Bài [part] là bài cuối của chế độ [mode]: dòng của bài đó đã nói số phút còn lại, nên ẩn dòng tổng. */
+internal fun isLastPart(mode: TouchTestMode, part: TouchTestPart): Boolean =
+    mode == TouchTestMode.GAME || part == TouchTestPart.RANDOM
 
 private fun minutesCeil(ms: Long): Int = ceil(ms / 60_000.0).toInt()
 

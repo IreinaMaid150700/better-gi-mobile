@@ -48,4 +48,10 @@ class TouchTestLabelsTest {
         assertThat(cancelRateText(UnavoidableCancels(FingerGroup.THREE, 3, 2))).isEqualTo("2/3 (67%)")
         assertThat(cancelRateText(UnavoidableCancels(FingerGroup.THREE, 0, 0))).isEqualTo("0/0")
     }
+
+    @Test fun `the total remaining line is hidden only while the last part of the mode runs`() {
+        assertThat(isLastPart(TouchTestMode.GAME, TouchTestPart.GAME)).isTrue()
+        assertThat(isLastPart(TouchTestMode.TAPS_AND_RANDOM, TouchTestPart.RANDOM)).isTrue()
+        assertThat(isLastPart(TouchTestMode.TAPS_AND_RANDOM, TouchTestPart.TAPS)).isFalse()
+    }
 }
