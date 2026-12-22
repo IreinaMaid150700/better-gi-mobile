@@ -58,8 +58,7 @@ object TouchTestSession {
 
     private var run: TouchTestRun? = null
 
-    /** Lần chạy hiện tại đã bị [stop] ghi log rồi; để dòng log chỉ ghi một lần cho mỗi lần chạy. */
-    private var stopLogged = false
+    private val interruptLog = InterruptLog { AppLog.w("touch test interrupted: $it") }
 
     /** Đang có lần chạy chưa kết thúc (đếm ngược, đang chạy, hoặc đang chấm). */
     val active: Boolean get() = run != null
@@ -115,7 +114,7 @@ object TouchTestSession {
             },
         )
         run = created
-        stopLogged = false
+        interruptLog.newRun()
         SkipTaleAccessibilityService.instance?.setBubbleVisible(false)
         AppLog.i("touch test start mode=$mode autoskip=$autoSkipState lanes=${lanes.size}")
         _state.value = TouchTestState.Starting(android.os.SystemClock.uptimeMillis() + LEAD_MS)
@@ -128,10 +127,7 @@ object TouchTestSession {
      */
     fun stop(reason: InvalidReason) {
         val current = run ?: return
-        if (!stopLogged) {
-            stopLogged = true
-            AppLog.w("touch test interrupted: $reason")
-        }
+        interruptLog.interrupted(reason)
         current.interrupt(reason)
     }
 
@@ -194,4 +190,22 @@ object TouchTestSession {
     const val LEAD_MS = 5_000L
 
     private val CALL_MODES = setOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)
+}
+
+/**
+ * Dòng log "interrupted" của một lần chạy: chỉ ghi ở lần dừng đầu tiên (với lý do đầu tiên), dù nhiều sự kiện chạm tay
+ * liên tiếp cùng làm dừng. [newRun] khi bắt đầu lần chạy mới.
+ */
+internal class InterruptLog(private val write: (InvalidReason) -> Unit) {
+    private var written = false
+
+    fun newRun() {
+        written = false
+    }
+
+    fun interrupted(reason: InvalidReason) {
+        if (written) return
+        written = true
+        write(reason)
+    }
 }
