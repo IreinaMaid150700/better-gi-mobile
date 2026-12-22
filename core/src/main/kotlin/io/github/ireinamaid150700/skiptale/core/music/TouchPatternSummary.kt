@@ -4,6 +4,7 @@ package io.github.ireinamaid150700.skiptale.core.music
  * Kiểu chạm một bài đòi hỏi, tính từ danh sách [notes].
  *
  * Luật tính:
+ * - Hai nốt cùng làn và cùng mốc bắt đầu là một lần nhấn, dài bằng nốt dài hơn. `notes` vẫn là số nốt ban đầu.
  * - Mỗi nốt là một lần nhấn ở `startMs` và một lần nhả ở `max(endMs, startMs + tapHoldMs)`.
  * - Sự kiện sắp theo thời gian. Cùng mốc thì nhả trước nhấn, giống Android.
  * - Nốt mới trên một làn còn đang giữ thì làn đó nhả ngay tại mốc của nốt mới, rồi mới nhấn lại.
@@ -23,13 +24,15 @@ fun touchPattern(
     windowMs: Long = 300,
     chordWindowMs: Long = 20,
 ): TouchPattern {
+    val spans = notes.groupBy { it.lane to it.startMs }
+        .map { (key, same) -> NoteSpan(key.first, key.second, same.maxOf { it.endMs }) }
     // Mốc nhả của từng nốt; nốt mới trên cùng làn cắt mốc nhả của nốt trước về mốc của nó.
-    val release = LongArray(notes.size) { maxOf(notes[it].endMs, notes[it].startMs + tapHoldMs) }
-    notes.indices.groupBy { notes[it].lane }.values.forEach { idx ->
-        val byStart = idx.sortedBy { notes[it].startMs }
+    val release = LongArray(spans.size) { maxOf(spans[it].endMs, spans[it].startMs + tapHoldMs) }
+    spans.indices.groupBy { spans[it].lane }.values.forEach { idx ->
+        val byStart = idx.sortedBy { spans[it].startMs }
         for (k in 0 until byStart.size - 1) {
             val cur = byStart[k]
-            val next = notes[byStart[k + 1]].startMs
+            val next = spans[byStart[k + 1]].startMs
             if (release[cur] > next) release[cur] = next
         }
     }
@@ -37,8 +40,8 @@ fun touchPattern(
     // kind 0 = nhả, 1 = nhấn: cùng mốc thì nhả trước.
     class Event(val timeMs: Long, val kind: Int, val note: Int)
     val events = buildList {
-        notes.indices.forEach { add(Event(notes[it].startMs, 1, it)); add(Event(release[it], 0, it)) }
-    }.sortedWith(compareBy<Event> { it.timeMs }.thenBy { it.kind }.thenBy { notes[it.note].lane })
+        spans.indices.forEach { add(Event(spans[it].startMs, 1, it)); add(Event(release[it], 0, it)) }
+    }.sortedWith(compareBy<Event> { it.timeMs }.thenBy { it.kind }.thenBy { spans[it.note].lane })
 
     var held = 0
     var runPresses = 0
@@ -56,7 +59,7 @@ fun touchPattern(
             if (runPresses > maxRun) maxRun = runPresses
             pressTimes += e.timeMs
             heldAfter += held
-            pressLanes += notes[e.note].lane
+            pressLanes += spans[e.note].lane
         }
     }
 
@@ -79,7 +82,7 @@ fun touchPattern(
         i = j
     }
 
-    val holds = notes.filter { it.isHold }.map { it.endMs - it.startMs }.sorted()
+    val holds = spans.filter { it.isHold }.map { it.endMs - it.startMs }.sorted()
     return TouchPattern(
         notes = notes.size,
         maxNewPressesInRun = maxRun,

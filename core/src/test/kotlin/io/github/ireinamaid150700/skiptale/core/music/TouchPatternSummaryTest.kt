@@ -62,8 +62,16 @@ class TouchPatternSummaryTest {
     }
 
     @Test
-    fun `danh sach rong cho moi so dem bang 0 va do dai not giu la null`() {
-        val p = touchPattern(emptyList())
-        assertThat(p).isEqualTo(TouchPattern(0, 0, 0, 0, 0, 0, null, null, null))
+    fun `two notes on the same lane and start count as one press as long as the longer one`() {
+        // Hai nốt làn 0 cùng mốc 0: một lần nhấn, nhả ở 500 (nốt dài hơn). Không có số ngón giữ âm; 1 lượt, 1 lần nhấn.
+        val p = touchPattern(listOf(tap(0, 0), NoteSpan(0, 0, 500)))
+        assertThat(p.notes).isEqualTo(2)
+        assertThat(p.maxNewPressesInRun).isEqualTo(1)
+        assertThat(p.holdNotes).isEqualTo(1)
+        assertThat(p.holdMaxMs).isEqualTo(500)
+        // Thêm một nốt chạm làn 1 ở 100 và làn 2 ở 130: lúc đó chỉ có 3 ngón khi nốt trùng không bị tính 2 lần giữ.
+        val q = touchPattern(listOf(tap(0, 0), NoteSpan(0, 0, 500), tap(1, 100), tap(2, 130)))
+        assertThat(q.maxNewPressesInRun).isEqualTo(3)
+        assertThat(q.threeHeldWithinWindow).isEqualTo(1)
     }
 }
