@@ -114,8 +114,7 @@ class TouchTestRun(
                 .onFailure { AppLog.w("touch test: cannot raise thread priority: $it") }
             dispatcher = AccessibilityLaneDispatcher(handler) { id, outcome -> controller.onGestureResult(id, outcome) }
             val timer = ControllerTimer { delayNanos, action ->
-                val delayMs = (delayNanos + 999_999) / 1_000_000 // làm tròn lên
-                handler.postAtTime({ action() }, token, SystemClock.uptimeMillis() + delayMs)
+                handler.postAtTime({ action() }, token, timerDeadlineUptimeMs(SystemClock.uptimeMillis(), delayNanos))
             }
             controller = MultiLaneTouchController(lanes, dispatcher, clockNanos, timer, touchRules, ::onControllerEvent)
             scheduleWatchdog()
@@ -300,5 +299,15 @@ class TouchTestRun(
 
         const val WATCHDOG_MS = 250L
         const val PROGRESS_MS = 250L
+
+        /**
+         * Mốc `uptimeMillis` cho hẹn giờ của bộ điều khiển, đợi [delayNanos] kể từ lúc đọc [nowUptimeMs]. `uptimeMillis()`
+         * đã cắt phần lẻ, nên giờ thật có thể muộn hơn [nowUptimeMs] tới gần 1 ms; cộng thêm 1 ms sau khi làm tròn lên để
+         * hẹn giờ không bao giờ chạy sớm (chạy sớm thì nốt ngắn còn thiếu dưới 1 ms và bộ điều khiển đợi thêm một lần).
+         */
+        internal fun timerDeadlineUptimeMs(nowUptimeMs: Long, delayNanos: Long): Long =
+            nowUptimeMs + (delayNanos + NANOS_PER_MS - 1) / NANOS_PER_MS + 1
+
+        private const val NANOS_PER_MS = 1_000_000L
     }
 }

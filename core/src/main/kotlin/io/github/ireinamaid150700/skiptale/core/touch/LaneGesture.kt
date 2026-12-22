@@ -39,8 +39,9 @@ data class TouchRules(
 
 /**
  * Hẹn giờ của [MultiLaneTouchController], chỉ dùng khi phải đợi một nốt ngắn giữ đủ [TouchRules.minShortHoldMs]
- * (tối đa chừng ấy ms). Phần Android dùng `Handler.postDelayed` trên luồng của bộ điều khiển; [action] phải chạy trên
- * luồng đó.
+ * (tối đa chừng ấy ms). [action] phải chạy trên luồng của bộ điều khiển, và không được chạy sớm hơn `delayNanos` theo
+ * đồng hồ của bộ điều khiển; chạy muộn thì được. Màn thử dùng `Handler.postAtTime` với mốc làm tròn lên cộng 1 ms
+ * (xem `TouchTestRun.timerDeadlineUptimeMs`).
  */
 fun interface ControllerTimer {
     fun schedule(delayNanos: Long, action: () -> Unit)
