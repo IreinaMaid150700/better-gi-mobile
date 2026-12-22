@@ -21,7 +21,7 @@ class TouchTestCsvTest {
         )
         val touches = taps.touches.take(3) + random.touches.take(1)
         val report = TouchTestScorer.score(
-            TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, taps.gestures + random.gestures, taps.touches + random.touches,
+            legacyInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, taps.gestures + random.gestures, taps.touches + random.touches,
                 emptyList(),
                 mapOf(TouchTestPart.TAPS to CSV_TAPS_START_MS * NS_PER_MS, TouchTestPart.RANDOM to CSV_RANDOM_START_MS * NS_PER_MS),
                 (CSV_RANDOM_START_MS + SMALL_RANDOM_END_AFTER_MS) * NS_PER_MS, true),
@@ -97,7 +97,7 @@ class TouchTestCsvTest {
         val sb = StringBuilder()
         // Dòng có xuống dòng nằm trong ngoặc kép nên cắt theo '\n' không đủ; kiểm trực tiếp.
         writeTouchTestCsv(sb, listOf("x" to "l1\nl2"), emptyList(), emptyList(), emptyList(), emptyList(),
-            TouchTestScorer.score(TouchTestInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, emptyList(), emptyList(), emptyList(), emptyMap(), null, true)))
+            TouchTestScorer.score(legacyInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, emptyList(), emptyList(), emptyList(), emptyMap(), null, true)))
         assertThat(sb.toString()).startsWith("header,x,\"l1\nl2\"\n")
     }
 
@@ -105,7 +105,7 @@ class TouchTestCsvTest {
         val r0 = CSV_RANDOM_START_MS * NS_PER_MS
         val log = breakLog(r0, newPresses = 2)
         val report = TouchTestScorer.score(
-            TouchTestInput(
+            legacyInput(
                 LANE_POINTS, GENERATED_TAPS, BREAK_RANDOM, log.gestures, log.touches, emptyList(),
                 mapOf(TouchTestPart.RANDOM to r0), r0 + BREAK_RANDOM_END_AFTER_MS * NS_PER_MS, true,
             ),

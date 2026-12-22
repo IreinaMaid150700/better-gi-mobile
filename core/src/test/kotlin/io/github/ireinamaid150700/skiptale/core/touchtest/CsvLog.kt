@@ -19,18 +19,34 @@ class CsvLog(val rows: List<List<String>>) {
         val h = header
         val lanes = h.getValue("lanes").split(' ').map { p -> p.split(',').let { LanePoint(it[0].toFloat(), it[1].toFloat()) } }
         val starts = TouchTestPart.entries.mapNotNull { part -> h["part.start.nanos.$part"]?.let { part to it.toLong() } }.toMap()
+        val ends = TouchTestPart.entries.mapNotNull { part -> h["part.end.nanos.$part"]?.let { part to it.toLong() } }.toMap()
+        // Bài nào có `seed.<bài>` trong header là bài đã lên kế hoạch.
+        val scenarios = TouchTestPart.entries.mapNotNull { part ->
+            h["seed.${part.name.lowercase()}"]?.let { part to generateScenario(part, it.toLong()) }
+        }.toMap()
         return TouchTestInput(
             lanePoints = lanes,
-            tapsScenario = generateScenario(TouchTestPart.TAPS, h.getValue("seed.taps").toLong()),
-            randomScenario = generateScenario(TouchTestPart.RANDOM, h.getValue("seed.random").toLong()),
+            scenarios = scenarios,
             gestures = kind("gesture").map(::gesture),
             touches = kind("touch").map(::touch),
             interruptions = kind("interruption").map { Interruption(InvalidReason.valueOf(it[1]), it[2].toLong()) },
             partStartNanos = starts,
-            randomEndNanos = h["part.end.nanos.RANDOM"]?.toLong(),
+            partEndNanos = ends,
             accessibilityFlagSupported = h.getValue("accessibility.flag.supported").toBoolean(),
+            rules = kind("rule").map(::rule),
         )
     }
+
+    private fun rule(c: List<String>) = RuleRecord(
+        part = TouchTestPart.valueOf(c[1]), atNanos = c[2].toLong(), kind = RuleKind.valueOf(c[3]),
+        lanes = c[4].toIntSet(), laneMs = c[5].toLaneMs(), holds = c[6].toIntSet(),
+        fingersInWindow = c[7].toIntOrNull(), delayMs = c[8].toLongOrNull(),
+    )
+
+    private fun String.toIntSet(): Set<Int> = if (isEmpty()) emptySet() else split(';').map { it.toInt() }.toSet()
+
+    private fun String.toLaneMs(): Map<Int, Long> =
+        if (isEmpty()) emptyMap() else split(';').associate { it.substringBefore(':').toInt() to it.substringAfter(':').toLong() }
 
     private fun gesture(c: List<String>) = GestureRecord(
         part = TouchTestPart.valueOf(c[1]), id = c[2].toLong(), sentNanos = c[3].toLong(),

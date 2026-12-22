@@ -75,7 +75,43 @@ enum class CriterionCode {
     /** Chung, tham khảo: số lần nhấn mới lớn nhất trong một lượt chạm (`newPressesInRun`), mọi cử chỉ cả hai bài. */
     RUN_MAX_NEW_PRESSES,
 
-    /** Một bài chưa chạy mà lần chạy không bị gián đoạn; `part` là bài đó. */
+    /** Bài 2, tham khảo: số lần nhấn bị bỏ vì chạm trần khi giữ từ 2 nốt giữ (số làn bị bỏ, cộng mọi lần). */
+    RANDOM_DROPPED,
+
+    /** Bài 3: số cử chỉ bị hủy hoặc bị từ chối (phải bằng 0). */
+    GAME_NO_CANCELLED_GESTURES,
+
+    /** Bài 3: số sự kiện CANCEL màn thử nhận được (phải bằng 0). */
+    GAME_NO_CANCEL_EVENTS,
+
+    /** Bài 3: số chỗ thứ tự nhấn/nhả lệch kịch bản (phải bằng 0). Lần nhấn bị bỏ có ghi nhận không tính là lệch. */
+    GAME_ORDER_MATCHES,
+
+    /** Bài 3, tham khảo: số lần nhả sớm nốt ngắn (số làn nhả sớm, cộng mọi lần). */
+    GAME_EARLY_RELEASES,
+
+    /** Bài 3, tham khảo: số ca không né được luật ba ngón (bộ điều khiển vẫn nhấn). */
+    GAME_UNAVOIDABLE,
+
+    /** Bài 3, tham khảo: số lần nhấn bị bỏ vì chạm trần (số làn bị bỏ, cộng mọi lần). */
+    GAME_DROPPED,
+
+    /** Bài 3, tham khảo: số lần bộ điều khiển đợi nốt ngắn giữ đủ thời gian tối thiểu rồi mới gửi. */
+    GAME_DELAYED,
+
+    /** Bài 3, tham khảo: thời gian đợi lớn nhất của một lần đợi, ms. */
+    GAME_MAX_DELAY_MS,
+
+    /** Bài 3, tham khảo: số ms còn thiếu lớn nhất tới thời gian giữ tối thiểu trong các ca không né được. */
+    GAME_MAX_SHORT_OF_MIN_MS,
+
+    /** Bài 3, tham khảo: số cử chỉ ngắt lượt (không tính cử chỉ ngắt bị REJECTED). */
+    GAME_RUN_BREAKS,
+
+    /** Bài 3, tham khảo: số sự kiện hủy màn thử nhận được mỗi phút, trung bình; mỗi sự kiện tính một lần. */
+    GAME_CANCEL_EVENTS_PER_MINUTE,
+
+    /** Một bài đã lên kế hoạch mà chưa chạy, khi lần chạy không bị gián đoạn; `part` là bài đó. */
     PART_NOT_RUN,
 }
 
@@ -171,6 +207,9 @@ data class MinuteCancels(val minute: Int, val count: Int)
  * @property cancelEventsByMinute số sự kiện hủy màn thử nhận được của từng phút bài 2 đã chạy.
  * @property systemCanceledEvents số sự kiện hủy màn thử nhận được có cờ [FLAG_CANCELED] và thuộc bài 1 hoặc bài 2 (bỏ sự kiện không thuộc bài nào); mỗi sự kiện tính một
  *   lần dù có nhiều con trỏ. Lớn hơn 0 nghĩa là hệ thống Android đã giành chạm.
+ * @property gameHoldDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản ở Bài 3, chỉ tính nốt giữ
+ *   ([io.github.ireinamaid150700.skiptale.core.touch.PressKind.HOLD]); `null` khi Bài 3 chưa chạy.
+ * @property partStatus kết quả của các bài đã lên kế hoạch ([TouchTestInput.scenarios]); bài không có trong đó không chạy.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
  */
 data class TouchTestReport(
@@ -193,6 +232,7 @@ data class TouchTestReport(
     val cancelEventsPerMinute: Double?,
     val cancelEventsByMinute: List<MinuteCancelEvents>,
     val systemCanceledEvents: Int,
+    val gameHoldDeviation: LatencyStats?,
 ) {
     /** Các tiêu chí trượt. */
     val failedCriteria: List<Criterion> get() = criteria.filter { it.status == CriterionStatus.FAILED }

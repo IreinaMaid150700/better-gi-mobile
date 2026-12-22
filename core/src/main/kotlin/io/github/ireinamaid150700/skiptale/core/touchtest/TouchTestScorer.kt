@@ -2,6 +2,7 @@ package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
+import io.github.ireinamaid150700.skiptale.core.touch.PressKind
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
@@ -11,28 +12,33 @@ import kotlin.math.ceil
  * Đầu vào bộ chấm.
  *
  * @property lanePoints điểm của các làn; số phần tử là số làn hợp lệ.
- * @property tapsScenario kịch bản bài 1; [randomScenario] kịch bản bài 2.
+ * @property scenarios kịch bản của các bài đã lên kế hoạch chạy trong lần này (một bài có trong đây mà không có cử chỉ
+ *   nào là "chưa chạy", và làm lần chạy hợp lệ trượt); bài không có trong đây thì bỏ qua hoàn toàn.
  * @property gestures mọi cử chỉ đã gửi, cả hai bài.
  * @property touches mọi sự kiện chạm màn thử nhận được.
  * @property interruptions các việc làm gián đoạn lần chạy.
  * @property partStartNanos giờ bắt đầu của từng bài đã chạy, ns, cùng gốc `System.nanoTime`; giờ dự kiến của một
  *   thay đổi trong kịch bản = giờ này + `atMs`.
- * @property randomEndNanos giờ bài 2 dừng (hết kịch bản hoặc bị ngắt), ns; `null` khi bài 2 chưa chạy.
+ * @property partEndNanos giờ từng bài dừng (hết kịch bản hoặc bị ngắt), ns; thiếu khi bài đó chưa chạy.
  * @property accessibilityFlagSupported Android 12 trở lên (xem [isHandTouch]).
+ * @property rules các lần luật né của bộ điều khiển đổi một lô (xem [RuleRecord]).
  *
  * Một bài "chưa chạy" khi [gestures] không có cử chỉ nào của bài đó.
  */
 data class TouchTestInput(
     val lanePoints: List<LanePoint>,
-    val tapsScenario: Scenario,
-    val randomScenario: Scenario,
+    val scenarios: Map<TouchTestPart, Scenario>,
     val gestures: List<GestureRecord>,
     val touches: List<TouchRecord>,
     val interruptions: List<Interruption>,
     val partStartNanos: Map<TouchTestPart, Long>,
-    val randomEndNanos: Long?,
+    val partEndNanos: Map<TouchTestPart, Long>,
     val accessibilityFlagSupported: Boolean,
-)
+    val rules: List<RuleRecord> = emptyList(),
+) {
+    /** Kịch bản của [part]; rỗng khi bài đó không được lên kế hoạch. */
+    fun scenario(part: TouchTestPart): Scenario = scenarios[part] ?: Scenario(part, 0, emptyList())
+}
 
 /** Độ lệch tối đa so với điểm của làn, px. */
 const val MAX_LANE_OFFSET_PX = 20f
@@ -95,6 +101,14 @@ const val MATCH_AHEAD_MS = 2L
  * **Bài 2, thứ tự.** Theo từng làn, sự kiện nhận được phải xen kẽ DOWN, UP bắt đầu bằng DOWN; khi không có hủy nào,
  * số sự kiện phải bằng số trong kịch bản. Làn đang giữ lúc cử chỉ bị hủy hoặc bị từ chối được bỏ qua việc so cho tới
  * DOWN kế tiếp của nó. Cách này không phụ thuộc cách ghép lệnh ở trên.
+ *
+ * **Bài 3** so thứ tự y như bài 2, với các chỉnh sau cho luật né của bộ điều khiển ([RuleRecord], cũng áp cho bài 2):
+ * lần nhấn bị bỏ ([RuleKind.DROPPED]) không còn trong kịch bản mong đợi (số lần nhấn, nhả của làn giảm đi, và độ lệch thời
+ * gian giữ ghép đúng các nốt còn lại); nốt ngắn bị nhả sớm vẫn xen kẽ đúng nên không sai; độ lệch thời gian giữ ở bài 3
+ * chỉ tính nốt giữ. Cử chỉ ngắt lượt chủ động hay ngắt lúc chạm trần là cử chỉ ngắt lượt như thường.
+ *
+ * **Bài đã lên kế hoạch.** Chỉ các bài có trong [TouchTestInput.scenarios] được chấm; một bài trong đó mà không có cử chỉ
+ * nào là "chưa chạy" và làm lần chạy hợp lệ trượt, bài ngoài đó thì không có tiêu chí nào.
  */
 object TouchTestScorer {
     private const val NS_PER_MS = 1_000_000L
@@ -126,16 +140,29 @@ object TouchTestScorer {
 
     private class OrderResult(val mismatches: Int, val holdDeviationsNanos: List<Long>)
 
+    /** Kết quả của một bài so thứ tự (bài 2 hoặc bài 3). */
     private class RandomResult(
         val lost: Int,
         val cancelEvents: Int,
         val order: OrderResult,
+        val rules: RuleStats,
         val cancelsByMinute: List<MinuteCancels>,
         val cancelsPerMinute: Double?,
         val breaksByMinute: List<MinuteBreaks>,
         val breaksPerMinute: Double?,
         val cancelEventsByMinute: List<MinuteCancelEvents>,
         val cancelEventsPerMinute: Double?,
+    )
+
+    /** Số liệu các luật né của một bài, xem [CriterionCode.GAME_EARLY_RELEASES] và các mã kế tiếp. */
+    private class RuleStats(
+        val earlyReleases: Int,
+        val unavoidable: Int,
+        val dropped: Int,
+        val delayed: Int,
+        val maxDelayMs: Long?,
+        val maxShortOfMinMs: Long?,
+        val breaks: Int,
     )
 
     private class Interval(val start: Long, var end: Long = Long.MAX_VALUE)
@@ -162,21 +189,22 @@ object TouchTestScorer {
         val held = heldIntervals(sent, input.gestures, laneCount)
         val anomalies = countAnomalies(touches, matching, held, laneCount)
 
+        val planned = input.scenarios.keys
         val tapsRun = input.gestures.any { it.part == TouchTestPart.TAPS }
         val randomRun = input.gestures.any { it.part == TouchTestPart.RANDOM }
+        val gameRun = input.gestures.any { it.part == TouchTestPart.GAME }
         val taps = scoreTaps(input, matching, laneCount)
-        val random = scoreRandom(input, touches, held, matching, laneCount)
+        val random = scoreOrdered(input, TouchTestPart.RANDOM, touches, held, matching, laneCount)
+        val game = scoreOrdered(input, TouchTestPart.GAME, touches, held, matching, laneCount)
 
         val maxNewPresses = input.gestures.maxOfOrNull { it.newPressesInRun } ?: 0
-        val criteria = buildCriteria(taps, random, anomalies, maxNewPresses, tapsRun, randomRun, firstInvalid == null)
-        val partStatus = mapOf(
-            TouchTestPart.TAPS to partStatus(TouchTestPart.TAPS, tapsRun, criteria),
-            TouchTestPart.RANDOM to partStatus(TouchTestPart.RANDOM, randomRun, criteria),
-        )
+        val ran = mapOf(TouchTestPart.TAPS to tapsRun, TouchTestPart.RANDOM to randomRun, TouchTestPart.GAME to gameRun)
+        val criteria = buildCriteria(taps, random, game, anomalies, maxNewPresses, planned, ran, firstInvalid == null)
+        val partStatus = TouchTestPart.entries.filter { it in planned }.associateWith { partStatus(it, ran.getValue(it), criteria) }
         val anomalyFailed = criteria.any { it.part == null && it.status == CriterionStatus.FAILED }
         val verdict = when {
             firstInvalid != null -> Verdict.INVALID
-            partStatus.values.all { it == PartStatus.PASSED } && !anomalyFailed -> Verdict.PASSED_ON_TEST_SCREEN
+            partStatus.isNotEmpty() && partStatus.values.all { it == PartStatus.PASSED } && !anomalyFailed -> Verdict.PASSED_ON_TEST_SCREEN
             else -> Verdict.FAILED
         }
         val press = taps.samples.filter { it.down }
@@ -198,6 +226,7 @@ object TouchTestScorer {
             runBreaksPerMinute = if (randomRun) random.breaksPerMinute else null,
             runBreaksByMinute = if (randomRun) random.breaksByMinute else emptyList(),
             holdDeviation = if (randomRun) stats(random.order.holdDeviationsNanos) else null,
+            gameHoldDeviation = if (gameRun) stats(game.order.holdDeviationsNanos) else null,
             cancelEventsPerMinute = if (randomRun) random.cancelEventsPerMinute else null,
             cancelEventsByMinute = if (randomRun) random.cancelEventsByMinute else emptyList(),
             systemCanceledEvents = countCancelEvents(input.touches) { it.part != null && it.flags and FLAG_CANCELED != 0 },
@@ -286,7 +315,7 @@ object TouchTestScorer {
             val down = c.breakPartner?.event ?: continue
             events += up
             events += down
-            if (c.part == TouchTestPart.RANDOM && up.eventNanos != down.eventNanos) split++
+            if (c.part != TouchTestPart.TAPS && up.eventNanos != down.eventNanos) split++
         }
         return BreakPairs(events, split)
     }
@@ -417,18 +446,7 @@ object TouchTestScorer {
 
     // ---- Bài 1
 
-    /** Với mỗi làn, thời gian giữ (ms) của các lần nhấn theo thứ tự trong [scenario]. */
-    private fun holdsByLane(scenario: Scenario, laneCount: Int): List<List<Long>> {
-        val downAt = LongArray(laneCount) { -1L }
-        val out = List(laneCount) { ArrayList<Long>() }
-        for (c in scenario.changes) {
-            if (c.lane !in 0 until laneCount) continue
-            if (c.down) downAt[c.lane] = c.atMs
-            else if (downAt[c.lane] >= 0) { out[c.lane] += c.atMs - downAt[c.lane]; downAt[c.lane] = -1 }
-        }
-        return out
-    }
-
+    
     /** Một lần nhấn của kịch bản bài 1 và các lệnh đã gửi gắn với nó. */
     private class TapSlot(val lane: Int, val level: Long, val downNanos: Long, val upNanos: Long) {
         var down: Cmd? = null
@@ -473,7 +491,7 @@ object TouchTestScorer {
         require(start != null || input.gestures.none { it.part == TouchTestPart.TAPS }) {
             "partStartNanos thiếu giờ bắt đầu của bài 1 dù bài 1 đã có cử chỉ"
         }
-        val slots = tapSlots(input.tapsScenario, start ?: 0L, laneCount)
+        val slots = tapSlots(input.scenario(TouchTestPart.TAPS), start ?: 0L, laneCount)
         if (start != null) bindCommands(slots, matching, laneCount)
         val samples = ArrayList<Sample>()
         for ((key, list) in matching.cmds) {
@@ -494,20 +512,25 @@ object TouchTestScorer {
         return TapsResult(levels, levels.sumOf { it.expected - it.received }, samples)
     }
 
-    // ---- Bài 2
+    // ---- Bài 2 và bài 3
 
-    private fun scoreRandom(
+    /** Chấm một bài so thứ tự: [part] là bài 2 hoặc bài 3. Bài chưa chạy cho kết quả rỗng. */
+    private fun scoreOrdered(
         input: TouchTestInput,
+        part: TouchTestPart,
         touches: List<TouchRecord>,
         held: List<List<Interval>>,
         matching: Matching,
         laneCount: Int,
     ): RandomResult {
-        val gestures = input.gestures.filter { it.part == TouchTestPart.RANDOM }
-        val cancelEventTimes = cancelEventTimes(touches) { it.part == TouchTestPart.RANDOM }
-        val order = checkRandomOrder(input.randomScenario, touches, gestures, held, receivedBreakPairs(matching), laneCount)
-        val start = input.partStartNanos[TouchTestPart.RANDOM]
-        val end = input.randomEndNanos
+        val gestures = input.gestures.filter { it.part == part }
+        val cancelEventTimes = cancelEventTimes(touches) { it.part == part }
+        val start = input.partStartNanos[part]
+        val rules = input.rules.filter { it.part == part }
+        val order = checkOrder(
+            part, input.scenario(part), start, rules, touches, gestures, held, receivedBreakPairs(matching), laneCount,
+        )
+        val end = input.partEndNanos[part]
         var cancels = emptyList<Int>()
         var breaks = emptyList<Int>()
         var cancelEventCounts = emptyList<Int>()
@@ -519,7 +542,7 @@ object TouchTestScorer {
             cancelEventCounts = countTimesByMinute(cancelEventTimes, start, end)
         }
         return RandomResult(
-            gestures.count { it.isLost() }, cancelEventTimes.size, order,
+            gestures.count { it.isLost() }, cancelEventTimes.size, order, ruleStats(rules, gestures),
             cancels.mapIndexed { i, n -> MinuteCancels(i + 1, n) },
             if (elapsedMinutes > 0) cancels.sum() / elapsedMinutes else null,
             breaks.mapIndexed { i, n -> MinuteBreaks(i + 1, n) },
@@ -528,6 +551,16 @@ object TouchTestScorer {
             if (elapsedMinutes > 0) cancelEventCounts.sum() / elapsedMinutes else null,
         )
     }
+
+    private fun ruleStats(rules: List<RuleRecord>, gestures: List<GestureRecord>) = RuleStats(
+        earlyReleases = rules.filter { it.kind == RuleKind.EARLY_RELEASE }.sumOf { it.lanes.size },
+        unavoidable = rules.count { it.kind == RuleKind.UNAVOIDABLE },
+        dropped = rules.filter { it.kind == RuleKind.DROPPED }.sumOf { it.lanes.size },
+        delayed = rules.count { it.kind == RuleKind.DELAYED },
+        maxDelayMs = rules.filter { it.kind == RuleKind.DELAYED }.mapNotNull { it.delayMs }.maxOrNull(),
+        maxShortOfMinMs = rules.filter { it.kind == RuleKind.UNAVOIDABLE }.flatMap { it.laneMs.values }.maxOrNull(),
+        breaks = gestures.count { it.runBreak && it.outcome != GestureOutcome.REJECTED },
+    )
 
     /** Giờ của các sự kiện [TouchAction.CANCEL] thỏa [match], mỗi sự kiện một lần dù có nhiều con trỏ (theo `eventNanos` khác nhau). */
     private fun cancelEventTimes(touches: List<TouchRecord>, match: (TouchRecord) -> Boolean): List<Long> =
@@ -550,12 +583,48 @@ object TouchTestScorer {
     }
 
     /**
-     * So thứ tự nhấn/nhả của bài 2 theo từng làn (xem [TouchTestScorer]). Sự kiện của [breaks] (cặp ngắt lượt đã nhận
-     * đủ UP và DOWN) không tham gia việc so này; mỗi cặp lệch giờ tính một chỗ sai, dù có hủy hay không.
-     * Độ lệch thời gian giữ chỉ tính các cặp trước lần hủy đầu tiên.
+     * Các lần nhấn của [scenario] theo từng làn (theo thứ tự), mỗi lần kèm thời gian giữ (ms), kiểu nốt và giờ nhấn
+     * theo lịch, trừ các lần nhấn bị bỏ ([RuleKind.DROPPED] trong [rules], tính từ giờ bắt đầu [startNanos]): mỗi làn bị
+     * bỏ loại lần nhấn chưa bị loại có `atMs` gần nhất với giờ của bản ghi.
      */
-    private fun checkRandomOrder(
+    private fun expectedNotes(scenario: Scenario, startNanos: Long?, rules: List<RuleRecord>, laneCount: Int): List<List<ExpectedNote>> {
+        val downAt = LongArray(laneCount) { -1L }
+        val downKind = arrayOfNulls<PressKind>(laneCount)
+        val out = List(laneCount) { ArrayList<ExpectedNote>() }
+        for (c in scenario.changes) {
+            if (c.lane !in 0 until laneCount) continue
+            if (c.down) { downAt[c.lane] = c.atMs; downKind[c.lane] = c.kind }
+            else if (downAt[c.lane] >= 0) {
+                out[c.lane] += ExpectedNote(downAt[c.lane], c.atMs - downAt[c.lane], downKind[c.lane]!!)
+                downAt[c.lane] = -1
+            }
+        }
+        if (startNanos != null) {
+            for (r in rules.filter { it.kind == RuleKind.DROPPED }) {
+                val at = (r.atNanos - startNanos).toDouble() / NS_PER_MS
+                for (lane in r.lanes) {
+                    if (lane !in 0 until laneCount) continue
+                    val victim = out[lane].minByOrNull { abs(it.atMs - at) } ?: continue
+                    out[lane].remove(victim)
+                }
+            }
+        }
+        return out
+    }
+
+    private class ExpectedNote(val atMs: Long, val holdMs: Long, val kind: PressKind)
+
+    /**
+     * So thứ tự nhấn/nhả của bài 2 hoặc bài 3 ([part]) theo từng làn (xem [TouchTestScorer]). Sự kiện của [breaks] (cặp
+     * ngắt lượt đã nhận đủ UP và DOWN) không tham gia việc so này; mỗi cặp lệch giờ tính một chỗ sai, dù có hủy hay không.
+     * Lần nhấn bị bỏ ([rules]) không còn trong số lần nhấn và nhả mong đợi. Độ lệch thời gian giữ chỉ tính các cặp trước
+     * lần hủy đầu tiên, và ở bài 3 chỉ với nốt giữ (nốt ngắn có thể bị nhả sớm có chủ ý).
+     */
+    private fun checkOrder(
+        part: TouchTestPart,
         scenario: Scenario,
+        startNanos: Long?,
+        rules: List<RuleRecord>,
         touches: List<TouchRecord>,
         gestures: List<GestureRecord>,
         held: List<List<Interval>>,
@@ -564,11 +633,10 @@ object TouchTestScorer {
     ): OrderResult {
         if (gestures.isEmpty()) return OrderResult(0, emptyList())
         val markers = gestures.filter { it.isLost() }.map { it.resultNanos ?: it.sentNanos }.sorted()
-        val rec = touches.filter { it.part == TouchTestPart.RANDOM && it.lane != null && it !in breaks.events }
+        val rec = touches.filter { it.part == part && it.lane != null && it !in breaks.events }
         val firstCancel = (markers + rec.filter { it.action == TouchAction.CANCEL }.map { it.eventNanos }).minOrNull()
-        val scenarioHolds = holdsByLane(scenario, laneCount)
-        val scenarioCount = IntArray(laneCount)
-        scenario.changes.forEach { if (it.lane in 0 until laneCount) scenarioCount[it.lane]++ }
+        val expected = expectedNotes(scenario, startNanos, rules, laneCount)
+        val scenarioCount = IntArray(laneCount) { expected[it].size * 2 }
         var mismatches = breaks.split
         val deviations = ArrayList<Long>()
         for (lane in 0 until laneCount) {
@@ -600,8 +668,9 @@ object TouchTestScorer {
                         if (expectDown) {
                             if (!forgiven) mismatches++
                         } else if (firstCancel == null || e.eventNanos < firstCancel) {
-                            val h = scenarioHolds[lane].getOrNull(downs - 1)
-                            if (h != null) deviations += abs((e.eventNanos - lastDown) - h * NS_PER_MS)
+                            val note = expected[lane].getOrNull(downs - 1)
+                            val counted = part != TouchTestPart.GAME || note?.kind == PressKind.HOLD
+                            if (note != null && counted) deviations += abs((e.eventNanos - lastDown) - note.holdMs * NS_PER_MS)
                         }
                         expectDown = true
                     }
@@ -648,43 +717,68 @@ object TouchTestScorer {
     private fun buildCriteria(
         taps: TapsResult,
         random: RandomResult,
+        game: RandomResult,
         anomalies: Anomalies,
         maxNewPresses: Int,
-        tapsRun: Boolean,
-        randomRun: Boolean,
+        planned: Set<TouchTestPart>,
+        ran: Map<TouchTestPart, Boolean>,
         valid: Boolean,
     ): List<Criterion> {
         val b = CriteriaBuilder()
-        val tp = TouchTestPart.TAPS
-        b.limit(CriterionCode.TAPS_ALL_RECEIVED, tp, tapsRun, taps.missing.toDouble(), 0.0, CriterionUnit.COUNT)
-        val press = taps.samples.filter { it.down }.map { it.total }.sorted()
-        val release = taps.samples.filterNot { it.down }.map { it.total }.sorted()
-        latencyLimits(
-            b, tapsRun, press,
-            CriterionCode.TAPS_PRESS_P95_MINUS_P50, CriterionCode.TAPS_PRESS_P99_MINUS_P50, CriterionCode.TAPS_PRESS_P95,
-        )
-        latencyLimits(
-            b, tapsRun, release,
-            CriterionCode.TAPS_RELEASE_P95_MINUS_P50, CriterionCode.TAPS_RELEASE_P99_MINUS_P50, CriterionCode.TAPS_RELEASE_P95,
-        )
-        val slow = listOf(press, release).sumOf { sorted ->
-            val p50 = percentile(sorted, 50) ?: return@sumOf 0
-            sorted.count { it - p50 > SLOW_OVER_P50_MS * NS_PER_MS }
+        val tapsRun = ran.getValue(TouchTestPart.TAPS)
+        val randomRun = ran.getValue(TouchTestPart.RANDOM)
+        val gameRun = ran.getValue(TouchTestPart.GAME)
+        if (TouchTestPart.TAPS in planned) {
+            val tp = TouchTestPart.TAPS
+            b.limit(CriterionCode.TAPS_ALL_RECEIVED, tp, tapsRun, taps.missing.toDouble(), 0.0, CriterionUnit.COUNT)
+            val press = taps.samples.filter { it.down }.map { it.total }.sorted()
+            val release = taps.samples.filterNot { it.down }.map { it.total }.sorted()
+            latencyLimits(
+                b, tapsRun, press,
+                CriterionCode.TAPS_PRESS_P95_MINUS_P50, CriterionCode.TAPS_PRESS_P99_MINUS_P50, CriterionCode.TAPS_PRESS_P95,
+            )
+            latencyLimits(
+                b, tapsRun, release,
+                CriterionCode.TAPS_RELEASE_P95_MINUS_P50, CriterionCode.TAPS_RELEASE_P99_MINUS_P50, CriterionCode.TAPS_RELEASE_P95,
+            )
+            val slow = listOf(press, release).sumOf { sorted ->
+                val p50 = percentile(sorted, 50) ?: return@sumOf 0
+                sorted.count { it - p50 > SLOW_OVER_P50_MS * NS_PER_MS }
+            }
+            b.info(CriterionCode.TAPS_MAX_LATENCY, tp, tapsRun, ms(taps.samples.maxOfOrNull { it.total }), CriterionUnit.MS)
+            b.info(CriterionCode.TAPS_SLOW_COUNT, tp, tapsRun, slow.toDouble(), CriterionUnit.COUNT)
         }
-        b.info(CriterionCode.TAPS_MAX_LATENCY, tp, tapsRun, ms(taps.samples.maxOfOrNull { it.total }), CriterionUnit.MS)
-        b.info(CriterionCode.TAPS_SLOW_COUNT, tp, tapsRun, slow.toDouble(), CriterionUnit.COUNT)
 
-        val rp = TouchTestPart.RANDOM
-        b.limit(CriterionCode.RANDOM_NO_CANCELLED_GESTURES, rp, randomRun, random.lost.toDouble(), 0.0, CriterionUnit.COUNT)
-        b.limit(CriterionCode.RANDOM_NO_CANCEL_EVENTS, rp, randomRun, random.cancelEvents.toDouble(), 0.0, CriterionUnit.COUNT)
-        b.limit(CriterionCode.RANDOM_ORDER_MATCHES, rp, randomRun, random.order.mismatches.toDouble(), 0.0, CriterionUnit.COUNT)
-        b.info(CriterionCode.RANDOM_CANCELS_PER_MINUTE, rp, randomRun, random.cancelsPerMinute, CriterionUnit.PER_MINUTE)
-        b.info(CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE, rp, randomRun, random.cancelEventsPerMinute, CriterionUnit.PER_MINUTE)
-        b.info(CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE, rp, randomRun, random.breaksPerMinute, CriterionUnit.PER_MINUTE)
-        val dev = stats(random.order.holdDeviationsNanos)
-        b.info(CriterionCode.RANDOM_HOLD_DEVIATION_P50, rp, randomRun, dev.p50Ms, CriterionUnit.MS)
-        b.info(CriterionCode.RANDOM_HOLD_DEVIATION_P95, rp, randomRun, dev.p95Ms, CriterionUnit.MS)
-        b.info(CriterionCode.RANDOM_HOLD_DEVIATION_MAX, rp, randomRun, dev.maxMs, CriterionUnit.MS)
+        if (TouchTestPart.RANDOM in planned) {
+            val rp = TouchTestPart.RANDOM
+            b.limit(CriterionCode.RANDOM_NO_CANCELLED_GESTURES, rp, randomRun, random.lost.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.limit(CriterionCode.RANDOM_NO_CANCEL_EVENTS, rp, randomRun, random.cancelEvents.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.limit(CriterionCode.RANDOM_ORDER_MATCHES, rp, randomRun, random.order.mismatches.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.info(CriterionCode.RANDOM_CANCELS_PER_MINUTE, rp, randomRun, random.cancelsPerMinute, CriterionUnit.PER_MINUTE)
+            b.info(CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE, rp, randomRun, random.cancelEventsPerMinute, CriterionUnit.PER_MINUTE)
+            b.info(CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE, rp, randomRun, random.breaksPerMinute, CriterionUnit.PER_MINUTE)
+            b.info(CriterionCode.RANDOM_DROPPED, rp, randomRun, random.rules.dropped.toDouble(), CriterionUnit.COUNT)
+            val dev = stats(random.order.holdDeviationsNanos)
+            b.info(CriterionCode.RANDOM_HOLD_DEVIATION_P50, rp, randomRun, dev.p50Ms, CriterionUnit.MS)
+            b.info(CriterionCode.RANDOM_HOLD_DEVIATION_P95, rp, randomRun, dev.p95Ms, CriterionUnit.MS)
+            b.info(CriterionCode.RANDOM_HOLD_DEVIATION_MAX, rp, randomRun, dev.maxMs, CriterionUnit.MS)
+        }
+
+        if (TouchTestPart.GAME in planned) {
+            val gp = TouchTestPart.GAME
+            val r = game.rules
+            b.limit(CriterionCode.GAME_NO_CANCELLED_GESTURES, gp, gameRun, game.lost.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.limit(CriterionCode.GAME_NO_CANCEL_EVENTS, gp, gameRun, game.cancelEvents.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.limit(CriterionCode.GAME_ORDER_MATCHES, gp, gameRun, game.order.mismatches.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_EARLY_RELEASES, gp, gameRun, r.earlyReleases.toDouble(), CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_UNAVOIDABLE, gp, gameRun, r.unavoidable.toDouble(), CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_DROPPED, gp, gameRun, r.dropped.toDouble(), CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_DELAYED, gp, gameRun, r.delayed.toDouble(), CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_MAX_DELAY_MS, gp, gameRun, (r.maxDelayMs ?: 0L).toDouble(), CriterionUnit.MS)
+            b.info(CriterionCode.GAME_MAX_SHORT_OF_MIN_MS, gp, gameRun, (r.maxShortOfMinMs ?: 0L).toDouble(), CriterionUnit.MS)
+            b.info(CriterionCode.GAME_RUN_BREAKS, gp, gameRun, r.breaks.toDouble(), CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_CANCEL_EVENTS_PER_MINUTE, gp, gameRun, game.cancelEventsPerMinute, CriterionUnit.PER_MINUTE)
+        }
 
         b.limit(CriterionCode.ANOMALY_OFF_LANE, null, true, anomalies.offLane.toDouble(), 0.0, CriterionUnit.COUNT)
         b.limit(CriterionCode.ANOMALY_EXTRA_POINTERS, null, true, anomalies.extraPointers.toDouble(), 0.0, CriterionUnit.COUNT)
@@ -692,8 +786,10 @@ object TouchTestScorer {
         b.add(CriterionCode.RUN_MAX_NEW_PRESSES, null, CriterionStatus.INFO, maxNewPresses.toDouble(), null, CriterionUnit.COUNT)
 
         if (valid) {
-            for ((part, run) in listOf(tp to tapsRun, rp to randomRun)) {
-                if (!run) b.add(CriterionCode.PART_NOT_RUN, part, CriterionStatus.FAILED, null, null, CriterionUnit.COUNT)
+            for (part in TouchTestPart.entries) {
+                if (part in planned && !ran.getValue(part)) {
+                    b.add(CriterionCode.PART_NOT_RUN, part, CriterionStatus.FAILED, null, null, CriterionUnit.COUNT)
+                }
             }
         }
         return b.list

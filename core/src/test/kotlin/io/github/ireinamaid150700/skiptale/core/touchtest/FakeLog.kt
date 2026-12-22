@@ -7,6 +7,19 @@ import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
 
 const val NS_PER_MS = 1_000_000L
 
+/**
+ * Đầu vào bộ chấm theo kiểu cũ của bài 1 và 2: cả hai kịch bản đều được lên kế hoạch, [randomEndNanos] là giờ bài 2 dừng
+ * (`null` khi bài 2 chưa chạy).
+ */
+fun legacyInput(
+    lanePoints: List<LanePoint>, tapsScenario: Scenario, randomScenario: Scenario, gestures: List<GestureRecord>,
+    touches: List<TouchRecord>, interruptions: List<Interruption>, partStartNanos: Map<TouchTestPart, Long>,
+    randomEndNanos: Long?, supported: Boolean, rules: List<RuleRecord> = emptyList(),
+) = TouchTestInput(
+    lanePoints, mapOf(TouchTestPart.TAPS to tapsScenario, TouchTestPart.RANDOM to randomScenario), gestures, touches,
+    interruptions, partStartNanos, listOfNotNull(randomEndNanos?.let { TouchTestPart.RANDOM to it }).toMap(), supported, rules,
+)
+
 val LANE_POINTS = List(6) { LanePoint(200f + it * 300f, 500f) }
 
 /**

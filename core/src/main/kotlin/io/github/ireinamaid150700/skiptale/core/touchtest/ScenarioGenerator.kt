@@ -93,11 +93,12 @@ private const val LONG_HOLD_LAG_SPREAD = 2.0
 
 /**
  * Sinh kịch bản của [part] với [seed]; `null` thì dùng seed mặc định của bài đó
- * ([TAPS_DEFAULT_SEED], [RANDOM_DEFAULT_SEED]).
+ * ([TAPS_DEFAULT_SEED], [RANDOM_DEFAULT_SEED], [GAME_DEFAULT_SEED]).
  */
 fun generateScenario(part: TouchTestPart, seed: Long? = null): Scenario = when (part) {
     TouchTestPart.TAPS -> generateTapsScenario(seed ?: TAPS_DEFAULT_SEED)
     TouchTestPart.RANDOM -> generateRandomScenario(seed ?: RANDOM_DEFAULT_SEED)
+    TouchTestPart.GAME -> (seed ?: GAME_DEFAULT_SEED).let { Scenario(TouchTestPart.GAME, it, generateGameChanges(it)) }
 }
 
 /**

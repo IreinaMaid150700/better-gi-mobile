@@ -16,6 +16,9 @@ enum class TouchTestPart {
 
     /** Bài 2: 10 phút kịch bản ngẫu nhiên, 6 làn nhấn chồng nhau. */
     RANDOM,
+
+    /** Bài 3 "kiểu game": 5 phút nốt ngắn và nốt giữ, để thử các luật né của bộ điều khiển chạm. Chạy riêng. */
+    GAME,
 }
 
 /**
@@ -101,6 +104,29 @@ const val FLAG_IS_ACCESSIBILITY_EVENT = 0x800
  * Trong log thật các sự kiện này có `flags` = 0x820 (kèm [FLAG_IS_ACCESSIBILITY_EVENT]).
  */
 const val FLAG_CANCELED = 0x20
+
+/** Loại luật né đã đổi một lô của bộ điều khiển (xem các sự kiện tương ứng của `ControllerEvent`). */
+enum class RuleKind { EARLY_RELEASE, UNAVOIDABLE, DROPPED, DELAYED }
+
+/**
+ * Một lần luật né đổi một lô của bộ điều khiển, ghi lúc [atNanos] trong [part].
+ *
+ * @property lanes EARLY_RELEASE: làn nhả sớm; UNAVOIDABLE: làn vẫn nhấn; DROPPED: làn bị bỏ; DELAYED: làn nốt ngắn đang đợi.
+ * @property laneMs EARLY_RELEASE: số ms đã giữ; UNAVOIDABLE và DELAYED: số ms còn thiếu tới thời gian tối thiểu.
+ * @property holds DROPPED: các nốt giữ đang giữ.
+ * @property fingersInWindow UNAVOIDABLE: số ngón đặt xuống trong ngưỡng.
+ * @property delayMs DELAYED: số ms đợi.
+ */
+data class RuleRecord(
+    val part: TouchTestPart,
+    val atNanos: Long,
+    val kind: RuleKind,
+    val lanes: Set<Int>,
+    val laneMs: Map<Int, Long> = emptyMap(),
+    val holds: Set<Int> = emptySet(),
+    val fingersInWindow: Int? = null,
+    val delayMs: Long? = null,
+)
 
 /** Lý do một lần chạy là Không hợp lệ. */
 enum class InvalidReason {

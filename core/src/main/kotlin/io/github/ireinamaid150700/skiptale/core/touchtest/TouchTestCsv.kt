@@ -20,6 +20,8 @@ data class RefreshRateSample(val phase: RefreshPhase, val atNanos: Long, val hz:
  * - `touch,bài,eventNanos,handledNanos,action,pointerId,pointerCount,x,y,lane,distancePx,deviceId,toolType,flags,pressure`
  *   (cờ ghi thập phân)
  * - `interruption,lý do,nanos`
+ * - `rule,bài,nanos,kind,lanes,laneMs,holds,fingersInWindow,delayMs` (một dòng mỗi [RuleRecord]; `lanes` và `holds` là
+ *   các số làn nối bằng `;`, `laneMs` là các `làn:ms` nối bằng `;`, ô không có giá trị để trống)
  * - `cancels_per_minute,phút,số lần hủy` (một dòng cho mỗi phút của bài 2, phút tính từ 1; không có dòng nào khi bài 2
  *   chưa chạy, hoặc khi thiếu giờ bắt đầu hay giờ dừng của bài 2; trung bình nằm ở dòng `criterion` của `RANDOM_CANCELS_PER_MINUTE`)
  * - `breaks_per_minute,phút,số lần ngắt lượt` (như `cancels_per_minute`; cử chỉ ngắt bị REJECTED
@@ -44,6 +46,7 @@ fun writeTouchTestCsv(
     touches: List<TouchRecord>,
     interruptions: List<Interruption>,
     report: TouchTestReport,
+    rules: List<RuleRecord> = emptyList(),
 ) {
     fun row(vararg cells: Any?) {
         cells.joinTo(out, ",") { csvCell(it) }
@@ -65,6 +68,13 @@ fun writeTouchTestCsv(
         )
     }
     interruptions.forEach { row("interruption", it.reason, it.atNanos) }
+    rules.forEach {
+        row(
+            "rule", it.part, it.atNanos, it.kind, it.lanes.sorted().joinToString(";"),
+            it.laneMs.entries.sortedBy { e -> e.key }.joinToString(";") { e -> "${e.key}:${e.value}" },
+            it.holds.sorted().joinToString(";"), it.fingersInWindow, it.delayMs,
+        )
+    }
     report.cancelsByMinute.forEach { row("cancels_per_minute", it.minute, it.count) }
     report.runBreaksByMinute.forEach { row("breaks_per_minute", it.minute, it.count) }
     report.cancelEventsByMinute.forEach { row("cancel_events_per_minute", it.minute, it.count) }

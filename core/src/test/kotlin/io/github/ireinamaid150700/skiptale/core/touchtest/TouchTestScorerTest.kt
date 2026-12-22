@@ -20,7 +20,7 @@ class TouchTestScorerTest {
         extraTouches: List<TouchRecord> = emptyList(),
         interruptions: List<Interruption> = emptyList(),
         supported: Boolean = true,
-    ) = TouchTestInput(
+    ) = legacyInput(
         LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM,
         (taps?.gestures.orEmpty() + random?.gestures.orEmpty()),
         (taps?.touches.orEmpty() + random?.touches.orEmpty() + extraTouches).sortedBy { it.eventNanos },
@@ -117,7 +117,7 @@ class TouchTestScorerTest {
         val e = randomLog().touches[3].copy(action = TouchAction.CANCEL)
         fun cancelAt(sec: Long, pointer: Int) = e.copy(pointerId = pointer, eventNanos = r0 + sec * 1000 * NS_PER_MS)
         val base = input(extraTouches = listOf(cancelAt(10, 0), cancelAt(10, 1), cancelAt(70, 0), cancelAt(140, 0)))
-        val r = TouchTestScorer.score(base.copy(randomEndNanos = r0 + 150_000 * NS_PER_MS))
+        val r = TouchTestScorer.score(base.copy(partEndNanos = mapOf(TouchTestPart.RANDOM to r0 + 150_000 * NS_PER_MS)))
         assertThat(r.cancelEventsByMinute.map { it.count }).containsExactly(1, 1, 1).inOrder()
         assertThat(r.cancelEventsByMinute.map { it.minute }).containsExactly(1, 2, 3).inOrder()
         assertThat(r.cancelEventsPerMinute).isWithin(1e-9).of(3 / 2.5)
@@ -409,7 +409,7 @@ class TouchTestScorerTest {
         val random = FakeLog(scenario, r0)
         val taps = tapsLog()
         val r = TouchTestScorer.score(
-            TouchTestInput(LANE_POINTS, GENERATED_TAPS, scenario, taps.gestures + random.gestures,
+            legacyInput(LANE_POINTS, GENERATED_TAPS, scenario, taps.gestures + random.gestures,
                 (taps.touches + random.touches).sortedBy { it.eventNanos }, emptyList(),
                 mapOf(TouchTestPart.TAPS to t0, TouchTestPart.RANDOM to r0), r0 + RANDOM_DURATION_MS * NS_PER_MS, true),
         )
@@ -522,7 +522,7 @@ class TouchTestScorerTest {
         log.gestures[1] = log.gestures[1].copy(outcome = GestureOutcome.CANCELLED)
         log.gestures[3] = log.gestures[3].copy(outcome = GestureOutcome.CANCELLED)
         val r = TouchTestScorer.score(
-            TouchTestInput(
+            legacyInput(
                 LANE_POINTS, GENERATED_TAPS, scenario, tapsLog().gestures + log.gestures, emptyList(), emptyList(),
                 mapOf(TouchTestPart.TAPS to t0, TouchTestPart.RANDOM to r0), r0 + 150_200L * NS_PER_MS, true,
             ),
@@ -609,7 +609,7 @@ class TouchTestScorerTest {
         )
         log.gestures[3] = log.gestures[3].copy(outcome = GestureOutcome.CANCELLED)
         val r = TouchTestScorer.score(
-            TouchTestInput(
+            legacyInput(
                 LANE_POINTS, GENERATED_TAPS, generateRandomScenario(), log.gestures, emptyList(), emptyList(),
                 mapOf(TouchTestPart.RANDOM to r0), r0 + 170_000L * NS_PER_MS, true,
             ),
@@ -625,7 +625,7 @@ class TouchTestScorerTest {
         val e1 = touch(TouchTestPart.RANDOM, r0 + 85 * NS_PER_MS, r0 + 88 * NS_PER_MS, TouchAction.DOWN, 1, 1)
         val e0 = touch(TouchTestPart.RANDOM, r0 + 95 * NS_PER_MS, r0 + 98 * NS_PER_MS, TouchAction.DOWN, 0, 2)
         val r = TouchTestScorer.score(
-            TouchTestInput(
+            legacyInput(
                 LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, listOf(lost, other, again), listOf(e1, e0), emptyList(),
                 mapOf(TouchTestPart.RANDOM to r0), r0 + 200 * NS_PER_MS, true,
             ),
