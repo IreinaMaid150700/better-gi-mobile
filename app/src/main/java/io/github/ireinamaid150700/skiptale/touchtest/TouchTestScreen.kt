@@ -300,12 +300,14 @@ internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.RANDOM_NO_CANCEL_EVENTS -> R.string.crit_random_cancel_events
     CriterionCode.RANDOM_ORDER_MATCHES -> R.string.crit_random_order
     CriterionCode.RANDOM_CANCELS_PER_MINUTE -> R.string.crit_random_cancels_per_minute
+    CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE -> R.string.crit_random_run_breaks_per_minute
     CriterionCode.RANDOM_HOLD_DEVIATION_P50 -> R.string.crit_random_hold_p50
     CriterionCode.RANDOM_HOLD_DEVIATION_P95 -> R.string.crit_random_hold_p95
     CriterionCode.RANDOM_HOLD_DEVIATION_MAX -> R.string.crit_random_hold_max
     CriterionCode.ANOMALY_OFF_LANE -> R.string.crit_off_lane
     CriterionCode.ANOMALY_EXTRA_POINTERS -> R.string.crit_extra_pointers
     CriterionCode.ANOMALY_UNEXPECTED_DOWN -> R.string.crit_unexpected_down
+    CriterionCode.RUN_MAX_NEW_PRESSES -> R.string.crit_run_max_new_presses
     CriterionCode.PART_NOT_RUN ->
         if (c.part == TouchTestPart.RANDOM) R.string.crit_random_not_run else R.string.crit_taps_not_run
 }

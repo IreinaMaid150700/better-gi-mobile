@@ -115,12 +115,14 @@
     <string name="crit_random_cancel_events">Bài 2 · số sự kiện hủy màn thử nhận</string>
     <string name="crit_random_order">Bài 2 · số chỗ sai thứ tự nhấn, nhả</string>
     <string name="crit_random_cancels_per_minute">Bài 2 · số lần hủy mỗi phút</string>
+    <string name="crit_random_run_breaks_per_minute">Bài 2 · số lần ngắt lượt chạm mỗi phút</string>
     <string name="crit_random_hold_p50">Bài 2 · lệch thời gian giữ, p50</string>
     <string name="crit_random_hold_p95">Bài 2 · lệch thời gian giữ, p95</string>
     <string name="crit_random_hold_max">Bài 2 · lệch thời gian giữ, lớn nhất</string>
     <string name="crit_off_lane">Số lần chạm lệch quá 20 px so với làn</string>
     <string name="crit_extra_pointers">Số lần có nhiều ngón hơn số làn đang giữ</string>
     <string name="crit_unexpected_down">Số lần làn bị chạm khi không có lệnh</string>
+    <string name="crit_run_max_new_presses">Số lần nhấn mới nhiều nhất trong một lượt chạm</string>
     <string name="crit_taps_not_run">Bài 1 chưa chạy</string>
     <string name="crit_random_not_run">Bài 2 chưa chạy</string>
     <string name="nav_autoskip">AutoSkip</string>

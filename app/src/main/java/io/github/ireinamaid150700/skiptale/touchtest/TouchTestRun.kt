@@ -224,7 +224,7 @@ class TouchTestRun(
         ended = true
         currentPart = null
         AppLog.i(
-            "touch test run breaks=${gestures.values.count { it.runBreak }} " +
+            "touch test run breaks=${gestures.values.count { it.runBreak && it.outcome != GestureOutcome.REJECTED }} " +
                 "max presses in run=${gestures.values.maxOfOrNull { it.newPressesInRun } ?: 0}",
         )
         val result = Result(
