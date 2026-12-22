@@ -80,3 +80,13 @@ Mỗi dòng trả lời Được hoặc Không, trừ dòng ghi "lấy thông ti
 9. Bật tự động tua, chạy 3 đoạn hội thoại, có ít nhất một đoạn phải chọn câu trả lời. Tua như trước.
 10. Tắt Che UID, vào lại game: không còn mảng che. Bật lại, khởi động lại máy, vào game: mảng che tự hiện.
 11. Lấy thông tin: cài đè file APK. Cho biết Trợ năng còn bật không. Trên Android 14 hệ thống có thể tắt Trợ năng khi cài lại từ file APK; việc này có sẵn, không do tính năng mới.
+12. Đang trong game, xoay máy qua lại 4 lần (ngang thuận, ngang ngược). Lần nào cũng không thấy chữ số nào thò ra. Nếu có, gửi log (đoạn có `uid cover off by` hoặc `still off`).
+13. Mở ô chat trong game và gõ vài chữ. Mảng che còn nguyên. Lấy thông tin: gửi log đoạn có `uid cover` lúc bàn phím mở.
+14. Đang chơi, kéo thanh thông báo xuống, bấm một thông báo của Play Store; lần khác mở trợ lý game toàn màn hình. Mảng che phải mất khi Play Store hoặc trợ lý game chiếm cả màn.
+15. Bật tự động tua. Chạy dòng 9 hai lần, một lần công tắc Che UID tắt, một lần bật; lần nào cũng kéo thanh thông báo rồi thả, và mở một cửa sổ nổi. So hai lần: tự tua dừng và chạy lại như nhau. Lấy thông tin: gửi log hai lần (các dòng `foreground=`).
+16. Đang quay 60 hình/giây, kéo thanh thông báo xuống, để 3 giây rồi thả. Mảng che không nháy. Lấy thông tin: gửi video riêng.
+17. Mở bảng chia sẻ (ví dụ chia sẻ ảnh chụp trong game) và màn mua hàng trong game. Lấy thông tin: cho biết mảng che còn hay mất ở từng màn, và gửi log đoạn có `uid cover hidden` nếu mảng mất.
+18. Mở ô chat trong game, khóa máy rồi mở khóa. Mảng che hiện lại.
+19. Đang quay 60 hình/giây, vuốt về màn hình chính bằng cử chỉ. Mảng che không nằm trên màn hình chính quá 1 giây. Lấy thông tin: gửi video riêng.
+
+Video có thể lộ số UID: chỉ gửi riêng cho PM Project, không đăng lên GitHub.
