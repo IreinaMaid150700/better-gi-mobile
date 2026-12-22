@@ -608,10 +608,15 @@ object TouchTestScorer {
      * Sự kiện hủy [e] đã được báo trước: có dòng UNAVOIDABLE cùng bài trong [rules] với giờ nằm trong
      * `[eventNanos − UNAVOIDABLE_LOOKBACK_MS, eventNanos]`.
      */
-    private fun isExplained(e: TouchRecord, rules: List<RuleRecord>): Boolean = rules.any {
-        it.kind == RuleKind.UNAVOIDABLE && it.part == e.part &&
-            it.atNanos in (e.eventNanos - UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS)..e.eventNanos
-    }
+    private fun isExplained(e: TouchRecord, rules: List<RuleRecord>): Boolean =
+        rules.any { it.coversCancel(e.part, e.eventNanos) }
+
+    /**
+     * Dòng UNAVOIDABLE cùng bài [part] có giờ trong `[cancelNanos − UNAVOIDABLE_LOOKBACK_MS, cancelNanos]`, tức sự kiện hủy
+     * ở [cancelNanos] nằm trong `[atNanos, atNanos + UNAVOIDABLE_LOOKBACK_MS]` của dòng này.
+     */
+    private fun RuleRecord.coversCancel(part: TouchTestPart?, cancelNanos: Long): Boolean =
+        kind == RuleKind.UNAVOIDABLE && this.part == part && cancelNanos - atNanos in 0..UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS
 
     /** Số sự kiện hủy của hệ thống mà ngay trước đó (trong [UNAVOIDABLE_LOOKBACK_MS]) không có dòng UNAVOIDABLE cùng bài. */
     private fun countSystemCancelsWithoutUnavoidable(systemCancels: List<TouchRecord>, rules: List<RuleRecord>): Int =
@@ -626,13 +631,13 @@ object TouchTestScorer {
     private fun unavoidableCancels(rules: List<RuleRecord>, cancelNanos: List<Long>): List<UnavoidableCancels> {
         val cases = rules.filter { it.kind == RuleKind.UNAVOIDABLE && it.part == TouchTestPart.GAME }
         return FingerGroup.entries.map { group ->
-            val mine = cases.filter { c ->
+            val inGroup = cases.filter { c ->
                 val fingers = c.fingersInWindow ?: return@filter false
                 if (group == FingerGroup.THREE) fingers == 3 else fingers >= 4
             }
             UnavoidableCancels(
-                group, mine.size,
-                mine.count { c -> cancelNanos.any { it in c.atNanos..(c.atNanos + UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS) } },
+                group, inGroup.size,
+                inGroup.count { c -> cancelNanos.any { c.coversCancel(TouchTestPart.GAME, it) } },
             )
         }
     }
