@@ -124,6 +124,14 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     /**
+     * Ẩn ([visible] = false) hoặc hiện lại nút nổi mà không gỡ cửa sổ, để giữ vị trí người dùng đã kéo.
+     * Cửa sổ có view gốc `GONE` không được vẽ và không nhận chạm. Chưa [show] thì không làm gì.
+     */
+    fun setVisible(visible: Boolean) {
+        root?.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    /**
      * Vị trí khi hiện: mép phải, giữa chiều cao của màn hình ngang, vì game chạy ngang.
      * Lúc máy đang dọc, nút nằm ngoài màn hình và hiện lại khi xoay ngang.
      */

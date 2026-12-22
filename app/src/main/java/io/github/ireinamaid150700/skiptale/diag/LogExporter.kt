@@ -10,6 +10,7 @@ import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.core.diag.UidMask
 import io.github.ireinamaid150700.skiptale.core.diag.ZipBundler
 import io.github.ireinamaid150700.skiptale.log.AppLog
+import io.github.ireinamaid150700.skiptale.touchtest.TouchTestLog
 import org.opencv.core.Mat
 import org.opencv.imgcodecs.Imgcodecs
 import java.io.File
@@ -20,7 +21,7 @@ import java.util.Locale
 import java.util.Properties
 
 /**
- * Đóng log, ảnh mẫu, khung hình (đã che UID) và thông tin máy thành
+ * Đóng log, ảnh mẫu, log của lần Thử chạm gần nhất, khung hình (đã che UID) và thông tin máy thành
  * `cacheDir/export/skiptale-<yyyyMMdd-HHmmss>.zip`, rồi chia sẻ qua FileProvider.
  */
 object LogExporter {
@@ -44,6 +45,7 @@ object LogExporter {
             SampleWriter(File(context.filesDir, "samples")).list()
                 .filter { it.name.endsWith(".png") || it.name.endsWith(".meta.properties") }
                 .forEach { entries += it to "samples/${it.name}" }
+            TouchTestLog.files(context).forEach { entries += it to "touch-test/${it.name}" }
             frames.forEachIndexed { i, frame ->
                 val png = File(tmpDir, "frame-$i.png")
                 writeMasked(frame, png)
