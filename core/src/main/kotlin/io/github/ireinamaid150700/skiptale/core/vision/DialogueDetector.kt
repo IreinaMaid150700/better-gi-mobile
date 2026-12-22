@@ -17,10 +17,7 @@ class DialogueDetector(private val templates: TemplateLibrary = TemplateLibrary(
                 gray, templates.gray(Templates.TALK_INDICATOR), Rois.talkIndicator(w, h), TALK_THRESHOLD,
             )
             val blackRatio = BlackScreen.ratio(gray)
-            if (talkMatch == null) {
-                val pickups = if (!BlackScreen.isClickable(blackRatio)) PickupDetector.detect(frameBgr, gray, templates) else emptyList()
-                return Scene(false, null, emptyList(), null, blackRatio, pickups)
-            }
+            if (talkMatch == null) return Scene(false, null, emptyList(), null, blackRatio)
 
             val options = Rois.options(w, h)
             val exclamation = templates.grayOrNull(Templates.OPTION_EXCLAMATION)?.let {

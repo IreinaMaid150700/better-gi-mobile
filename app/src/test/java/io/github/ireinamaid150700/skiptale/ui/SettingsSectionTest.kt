@@ -142,8 +142,8 @@ class SettingsSectionTest : UiTestBase() {
 
     @Test fun `hide uid toggles from its label`() {
         showSettings()
-        compose.onNodeWithText(hideUidLabel).performScrollTo().performClick().assertIsOn()
-        compose.onNodeWithText(hideUidLabel).performScrollTo().performClick().assertIsOff()
+        compose.onNodeWithText(hideUidLabel).performClick().assertIsOn()
+        compose.onNodeWithText(hideUidLabel).performClick().assertIsOff()
     }
 
     @Test fun `hide uid row is at least 48dp and stays enabled without accessibility`() {
@@ -186,7 +186,7 @@ class SettingsSectionTest : UiTestBase() {
     @Test fun `warning appears when switch is turned on`() {
         showSettings(accessibility = AccessibilityState.OFF)
         compose.onNodeWithText(warningOff).assertDoesNotExist()
-        compose.onNodeWithText(hideUidLabel).performScrollTo().performClick()
+        compose.onNodeWithText(hideUidLabel).performClick()
         compose.onNodeWithText(warningOff).assertExists()
     }
 

@@ -6,9 +6,6 @@ import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
 import io.github.ireinamaid150700.skiptale.core.diag.SceneAnnotator
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipEngine
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
-import io.github.ireinamaid150700.skiptale.core.engine.PickupBlacklist
-import io.github.ireinamaid150700.skiptale.core.engine.TapReason
-import io.github.ireinamaid150700.skiptale.core.geometry.Box
 import io.github.ireinamaid150700.skiptale.core.game.RunConditions
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.vision.DialogueDetector
@@ -35,7 +32,6 @@ class AutoSkipRunner(
     private val detector: DialogueDetector = DialogueDetector(),
     private val engine: AutoSkipEngine = AutoSkipEngine(),
     private val clock: () -> Long = SystemClock::elapsedRealtime,
-    private val pickupText: (Mat, Box) -> String = PickupTextRecognizer::read,
 ) {
     /** Giá trị `scene.talk` của khung trước; `null` trước khung đầu tiên. */
     private var lastTalk: Boolean? = null
@@ -84,49 +80,28 @@ class AutoSkipRunner(
                 return NO_FRAME_INTERVAL_MS
             }
 
-            val currentSettings = settings()
             val scene = detector.detect(current)
             val step = engine.step(
                 scene,
                 current.cols(),
                 current.rows(),
-                currentSettings,
+                settings(),
                 clock(),
             )
 
             val tap = step.tap
             if (tap != null) {
-                val blockedPickup = tap.reason == TapReason.PICKUP && scene.pickups.isNotEmpty() && run {
-                    val text = pickupText(current, scene.pickups.first())
-                    val skipped = PickupBlacklist.shouldSkip(
-                        ocrText = text,
-                        mode = currentSettings.pickupFilterMode,
-                        customBlacklist = currentSettings.pickupBlacklist,
-                        customWhitelist = currentSettings.pickupWhitelist,
+                // geometry về null khi service chụp vừa dừng: bỏ lần chạm này thay vì ném NPE.
+                val geometry = AppState.geometry
+                if (geometry == null) {
+                    AppLog.w("tap ${tap.reason} skipped: no geometry")
+                } else {
+                    val screen = geometry.toScreen(tap.point)
+                    val ok = touch.tap(screen)
+                    AppLog.i(
+                        "tap ${tap.reason} frame=${tap.point.x},${tap.point.y} " +
+                            "screen=${screen.x},${screen.y} ok=$ok",
                     )
-                    if (skipped) AppLog.i("pickup skipped (${currentSettings.pickupFilterMode}): $text")
-                    skipped
-                }
-                if (!blockedPickup) {
-                    // Kiểm tra lại cửa sổ active ngay trước khi chạm: nếu người dùng vừa thoát ra màn hình chính
-                    // trong lúc đang nhận diện khung hình cũ thì bỏ chạm ngay.
-                    SkipTaleAccessibilityService.instance?.refreshForeground()
-                    if (!AppState.autoSkipEnabled.value || !AppState.gameForeground.value) {
-                        AppLog.i("tap ${tap.reason} skipped: left game foreground")
-                    } else {
-                        // geometry về null khi service chụp vừa dừng: bỏ lần chạm này thay vì ném NPE.
-                        val geometry = AppState.geometry
-                        if (geometry == null) {
-                            AppLog.w("tap ${tap.reason} skipped: no geometry")
-                        } else {
-                            val screen = geometry.toScreen(tap.point)
-                            val ok = touch.tap(screen)
-                            AppLog.i(
-                                "tap ${tap.reason} frame=${tap.point.x},${tap.point.y} " +
-                                    "screen=${screen.x},${screen.y} ok=$ok",
-                            )
-                        }
-                    }
                 }
             }
 

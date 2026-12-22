@@ -52,5 +52,4 @@ object Templates {
     const val TALK_INDICATOR = "templates/talk_indicator.png"
     const val OPTION_BUBBLE = "templates/option_bubble.png"
     const val OPTION_EXCLAMATION = "templates/option_exclamation.png"
-    const val OPTION_GEAR = "templates/option_gear.png"
 }

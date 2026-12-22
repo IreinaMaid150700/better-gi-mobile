@@ -277,10 +277,6 @@ class MainActivity : ComponentActivity() {
                             onOptionStrategyChange = settingsRepository::setOptionStrategy,
                             onDelayChange = settingsRepository::setDelayBeforeChooseMs,
                             onQuickSkipChange = settingsRepository::setQuickSkip,
-                            onAutoPickupChange = settingsRepository::setAutoPickup,
-                            onPickupFilterModeChange = settingsRepository::setPickupFilterMode,
-                            onPickupBlacklistChange = settingsRepository::setPickupBlacklist,
-                            onPickupWhitelistChange = settingsRepository::setPickupWhitelist,
                             onHideUidChange = settingsRepository::setHideUid,
                             onOpenSetup = { section = MainSection.SETUP },
                         )
