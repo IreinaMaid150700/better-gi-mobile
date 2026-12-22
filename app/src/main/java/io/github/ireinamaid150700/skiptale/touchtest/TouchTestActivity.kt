@@ -107,7 +107,7 @@ class TouchTestActivity : ComponentActivity() {
         if (hasFocus) {
             hideSystemBars()
         } else if (TouchTestSession.active) {
-            TouchTestSession.stop(focusLossReason(isChangingConfigurations, inCall()))
+            TouchTestSession.stop(focusLossReason(isChangingConfigurations, inCall(), screenOff()))
         }
     }
 
@@ -288,10 +288,14 @@ internal fun pauseReason(recreating: Boolean, inCall: Boolean, screenOff: Boolea
     else -> InvalidReason.BACKGROUND
 }
 
-/** Lý do dừng khi màn thử mất focus. Mất focus không chỉ do thanh thông báo, nên ghi chung là [InvalidReason.FOCUS_LOST]. */
-internal fun focusLossReason(recreating: Boolean, inCall: Boolean): InvalidReason = when {
+/**
+ * Lý do dừng khi màn thử mất focus, thứ tự như [pauseReason]. Mất focus không chỉ do thanh thông báo, nên các trường
+ * hợp còn lại ghi chung là [InvalidReason.FOCUS_LOST].
+ */
+internal fun focusLossReason(recreating: Boolean, inCall: Boolean, screenOff: Boolean): InvalidReason = when {
     recreating -> InvalidReason.RECREATED
     inCall -> InvalidReason.INCOMING_CALL
+    screenOff -> InvalidReason.SCREEN_OFF
     else -> InvalidReason.FOCUS_LOST
 }
 

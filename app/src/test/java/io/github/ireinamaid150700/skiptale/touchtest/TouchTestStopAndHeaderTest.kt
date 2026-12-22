@@ -20,10 +20,16 @@ class TouchTestStopAndHeaderTest {
         assertThat(pauseReason(recreating = false, inCall = false, screenOff = false)).isEqualTo(InvalidReason.BACKGROUND)
     }
 
-    @Test fun `losing focus is recorded as focus lost, or recreated, or a call`() {
-        assertThat(focusLossReason(recreating = false, inCall = false)).isEqualTo(InvalidReason.FOCUS_LOST)
-        assertThat(focusLossReason(recreating = false, inCall = true)).isEqualTo(InvalidReason.INCOMING_CALL)
-        assertThat(focusLossReason(recreating = true, inCall = false)).isEqualTo(InvalidReason.RECREATED)
+    @Test fun `losing focus is recorded as focus lost, or recreated, a call, or screen off`() {
+        assertThat(focusLossReason(recreating = false, inCall = false, screenOff = false)).isEqualTo(InvalidReason.FOCUS_LOST)
+        assertThat(focusLossReason(recreating = false, inCall = true, screenOff = false)).isEqualTo(InvalidReason.INCOMING_CALL)
+        assertThat(focusLossReason(recreating = true, inCall = false, screenOff = false)).isEqualTo(InvalidReason.RECREATED)
+        assertThat(focusLossReason(recreating = false, inCall = false, screenOff = true)).isEqualTo(InvalidReason.SCREEN_OFF)
+    }
+
+    @Test fun `focus loss order is recreated, then call, then screen off`() {
+        assertThat(focusLossReason(recreating = true, inCall = true, screenOff = true)).isEqualTo(InvalidReason.RECREATED)
+        assertThat(focusLossReason(recreating = false, inCall = true, screenOff = true)).isEqualTo(InvalidReason.INCOMING_CALL)
     }
 
     @Test fun `ColorOS version is read from getprop output, missing keys are empty`() {
