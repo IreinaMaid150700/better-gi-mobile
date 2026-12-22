@@ -100,7 +100,7 @@ object TouchTestScorer {
     private const val NS_PER_MS = 1_000_000L
     private const val SLACK_NS = NS_PER_MS
     private const val LATE_NS = 50 * NS_PER_MS
-    private const val MS_PER_MINUTE = 60_000L
+    internal const val MS_PER_MINUTE = 60_000L
 
     private class Cmd(val part: TouchTestPart, val lane: Int, val down: Boolean, val atNanos: Long) {
         var event: TouchRecord? = null

@@ -50,7 +50,7 @@ class SystemCancelLogTest {
         assertThat(r.cancelEventsByMinute.map { it.minute }).containsExactlyElementsIn(1..10).inOrder()
         assertThat(r.cancelEventsByMinute.map { it.count }).containsExactly(14, 16, 17, 15, 20, 12, 18, 12, 17, 17).inOrder()
         val elapsedMinutes = (full.header.getValue("part.end.nanos.RANDOM").toLong() - full.header.getValue("part.start.nanos.RANDOM").toLong()) /
-            (60_000.0 * NS_PER_MS)
+            (TouchTestScorer.MS_PER_MINUTE * NS_PER_MS).toDouble()
         assertThat(r.cancelEventsPerMinute).isWithin(1e-9).of(158 / elapsedMinutes)
         assertThat(r.criteria.single { it.code == CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE }.status).isEqualTo(CriterionStatus.INFO)
     }
