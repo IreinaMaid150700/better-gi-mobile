@@ -1,17 +1,22 @@
 package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import com.google.common.truth.Truth.assertThat
+import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import org.junit.Test
 
 class RunBreakScoringTest {
     private val t0 = 1_000_000_000_000L
     private val r0 = t0 + 1_000_000L * NS_PER_MS
 
-    private fun score(random: FakeLog, endAfterMs: Long = BREAK_RANDOM_END_AFTER_MS): TouchTestReport {
+    private fun score(
+        random: FakeLog,
+        endAfterMs: Long = BREAK_RANDOM_END_AFTER_MS,
+        scenario: Scenario = BREAK_RANDOM,
+    ): TouchTestReport {
         val taps = FakeLog(GENERATED_TAPS, t0)
         return TouchTestScorer.score(
             TouchTestInput(
-                LANE_POINTS, GENERATED_TAPS, BREAK_RANDOM, taps.gestures + random.gestures,
+                LANE_POINTS, GENERATED_TAPS, scenario, taps.gestures + random.gestures,
                 (taps.touches + random.touches).sortedBy { it.eventNanos }, emptyList(),
                 mapOf(TouchTestPart.TAPS to t0, TouchTestPart.RANDOM to r0), r0 + endAfterMs * NS_PER_MS, true,
             ),
@@ -19,7 +24,8 @@ class RunBreakScoringTest {
     }
 
     private fun TouchTestReport.failedCodes() = failedCriteria.map { it.code }
-    private fun TouchTestReport.measured(code: CriterionCode) = criteria.single { it.code == code }.measured
+    private fun TouchTestReport.criterion(code: CriterionCode) = criteria.single { it.code == code }
+    private fun TouchTestReport.measured(code: CriterionCode) = criterion(code).measured
 
     @Test fun `a run break with its UP and DOWN received passes part two`() {
         val r = score(breakLog(r0))
@@ -33,12 +39,13 @@ class RunBreakScoringTest {
     @Test fun `a hold cut in two by the break counts as one hold of the original length`() {
         val r = score(breakLog(r0))
         // Ba lần giữ: làn 0 (2000 ms, từ lần nhấn gốc), làn 1, làn 2.
-        assertThat(r.holdDeviation!!.count).isEqualTo(3)
-        assertThat(r.holdDeviation!!.maxMs).isAtMost(1.0)
+        val d = r.holdDeviation!!
+        assertThat(d.count).isEqualTo(3)
+        assertThat(d.maxMs).isAtMost(1.0)
     }
 
     @Test fun `a lost re-press at the break fails part two`() {
-        val r = score(breakLog(r0, dropRedown = true))
+        val r = score(breakLog(r0, dropReDown = true))
         assertThat(r.verdict).isEqualTo(Verdict.FAILED)
         assertThat(r.failedCodes()).contains(CriterionCode.RANDOM_ORDER_MATCHES)
     }
@@ -53,7 +60,7 @@ class RunBreakScoringTest {
         val r = score(breakLog(r0), endAfterMs = 130_000L)
         assertThat(r.runBreaksByMinute).containsExactly(MinuteBreaks(1, 1), MinuteBreaks(2, 0), MinuteBreaks(3, 0)).inOrder()
         assertThat(r.runBreaksPerMinute).isWithin(1e-9).of(1 / (130.0 / 60.0))
-        val c = r.criteria.single { it.code == CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE }
+        val c = r.criterion(CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE)
         assertThat(c.status).isEqualTo(CriterionStatus.INFO)
         assertThat(c.unit).isEqualTo(CriterionUnit.PER_MINUTE)
         assertThat(c.part).isEqualTo(TouchTestPart.RANDOM)
@@ -66,10 +73,34 @@ class RunBreakScoringTest {
 
     @Test fun `max new presses in a run is the largest over all gestures`() {
         val r = score(breakLog(r0, newPresses = 10))
-        val c = r.criteria.single { it.code == CriterionCode.RUN_MAX_NEW_PRESSES }
+        val c = r.criterion(CriterionCode.RUN_MAX_NEW_PRESSES)
         assertThat(c.measured).isEqualTo(10.0)
         assertThat(c.status).isEqualTo(CriterionStatus.INFO)
         assertThat(c.part).isNull()
         assertThat(score(FakeLog(BREAK_RANDOM, r0)).measured(CriterionCode.RUN_MAX_NEW_PRESSES)).isEqualTo(0.0)
+    }
+
+    @Test fun `a re-press arriving 5 ms after the release is a real interruption`() {
+        val r = score(breakLog(r0, reDownLateMs = 5))
+        assertThat(r.verdict).isEqualTo(Verdict.FAILED)
+        assertThat(r.failedCodes()).contains(CriterionCode.RANDOM_ORDER_MATCHES)
+    }
+
+    @Test fun `a break with two continuing lanes and Android pointer counts passes`() {
+        val r = score(twoLaneBreakLog(r0), scenario = TWO_LANE_BREAK_RANDOM)
+        assertThat(r.measured(CriterionCode.ANOMALY_EXTRA_POINTERS)).isEqualTo(0.0)
+        assertThat(r.measured(CriterionCode.ANOMALY_UNEXPECTED_DOWN)).isEqualTo(0.0)
+        assertThat(r.measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(r.failedCriteria).isEmpty()
+        assertThat(r.verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
+    }
+
+    @Test fun `a rejected break gesture is not counted`() {
+        val log = breakLog(r0)
+        val i = log.gestures.indexOfFirst { it.runBreak }
+        log.gestures[i] = log.gestures[i].copy(outcome = GestureOutcome.REJECTED)
+        val r = score(log)
+        assertThat(r.runBreaksByMinute).containsExactly(MinuteBreaks(1, 0))
+        assertThat(r.runBreaksPerMinute).isEqualTo(0.0)
     }
 }

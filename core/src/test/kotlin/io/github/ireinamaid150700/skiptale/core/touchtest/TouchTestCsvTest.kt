@@ -102,7 +102,7 @@ class TouchTestCsvTest {
         )
         val sb = StringBuilder()
         writeTouchTestCsv(sb, emptyList(), emptyList(), log.gestures, log.touches, emptyList(), report)
-        val rows = sb.toString().split('\n').filter { it.isNotEmpty() }.filter { it.startsWith("gesture,") }
+        val rows = sb.toString().split('\n').filter { it.startsWith("gesture,") }
         assertThat(rows[3]).contains("0:U@1;0:D@1;2:D@1")
         assertThat(rows[3]).endsWith(",1,2")
         assertThat(rows[0]).endsWith(",0,0")

@@ -41,7 +41,8 @@ enum class CriterionCode {
     /** Bài 2, tham khảo: số lần hủy mỗi phút, trung bình. Từng phút nằm ở [TouchTestReport.cancelsByMinute]. */
     RANDOM_CANCELS_PER_MINUTE,
 
-    /** Bài 2, tham khảo: số cử chỉ ngắt lượt mỗi phút, trung bình. Từng phút nằm ở [TouchTestReport.runBreaksByMinute]. */
+    /** Bài 2, tham khảo: số cử chỉ ngắt lượt mỗi phút, trung bình. Từng phút nằm ở [TouchTestReport.runBreaksByMinute].
+     * Cử chỉ ngắt lượt bị REJECTED (chưa hề gửi) không tính. */
     RANDOM_RUN_BREAKS_PER_MINUTE,
 
     /** Bài 2, tham khảo: độ lệch thời gian giữ so với kịch bản, p50. */
@@ -150,8 +151,9 @@ data class MinuteCancels(val minute: Int, val count: Int)
  * @property cancelsPerMinute số cử chỉ bị hủy mỗi phút của bài 2, trung bình trên thời gian đã chạy; `null` khi bài 2
  *   chưa chạy.
  * @property cancelsByMinute số cử chỉ bị hủy của từng phút bài 2 đã chạy; rỗng khi bài 2 chưa chạy.
- * @property runBreaksPerMinute số cử chỉ ngắt lượt mỗi phút của bài 2, trung bình; `null` như [cancelsPerMinute].
- * @property runBreaksByMinute số cử chỉ ngắt lượt của từng phút bài 2 đã chạy.
+ * @property runBreaksPerMinute số cử chỉ ngắt lượt mỗi phút của bài 2, trung bình, không tính cử chỉ ngắt bị REJECTED;
+ *   `null` như [cancelsPerMinute].
+ * @property runBreaksByMinute số cử chỉ ngắt lượt của từng phút bài 2 đã chạy; cử chỉ bị REJECTED không tính.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
  */
 data class TouchTestReport(

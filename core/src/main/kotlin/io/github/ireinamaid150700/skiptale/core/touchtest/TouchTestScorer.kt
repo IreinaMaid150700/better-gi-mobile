@@ -2,6 +2,7 @@ package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
+import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -83,8 +84,9 @@ const val MATCH_AHEAD_MS = 2L
  * trước tới 1 ms sau giờ sự kiện. Khi cử chỉ bị hủy hoặc bị từ chối, mọi làn coi như nhả từ lúc có kết quả.
  *
  * **Cử chỉ ngắt lượt** ([GestureRecord.runBreak]): cặp nhả rồi nhấn lại cùng làn, cùng mốc là lệnh thật, được ghép
- * với sự kiện như mọi lệnh. Khi so thứ tự bài 2, cặp UP+DOWN đã nhận đủ cả hai bị bỏ qua (lần giữ vẫn tính là một, từ
- * lần nhấn gốc tới lần nhả thật); thiếu một trong hai thì vẫn tính là sai thứ tự.
+ * với sự kiện như mọi lệnh. Khi so thứ tự bài 2, cặp UP+DOWN đã nhận đủ và có cùng `eventNanos` bị bỏ qua (lần giữ
+ * vẫn tính là một, từ lần nhấn gốc tới lần nhả thật); thiếu một trong hai, hoặc hai sự kiện lệch giờ (nốt giữ bị
+ * gián đoạn thật), thì vẫn tính là sai thứ tự. Cử chỉ ngắt lượt bị REJECTED không tính vào số lần ngắt.
  *
  * **Bài 2, thứ tự.** Theo từng làn, sự kiện nhận được phải xen kẽ DOWN, UP bắt đầu bằng DOWN; khi không có hủy nào,
  * số sự kiện phải bằng số trong kịch bản. Làn đang giữ lúc cử chỉ bị hủy hoặc bị từ chối được bỏ qua việc so cho tới
@@ -229,18 +231,25 @@ object TouchTestScorer {
         for (i in g.changes.indices) {
             val up = g.changes[i]
             if (up.down) continue
-            val j = g.changes.indices.firstOrNull { g.changes[it].down && g.changes[it].lane == up.lane && g.changes[it].offsetMs == up.offsetMs } ?: continue
+            val j = g.changes.indices.firstOrNull {
+                val c = g.changes[it]
+                c.down && c.lane == up.lane && c.offsetMs == up.offsetMs
+            } ?: continue
             made[i].breakPartner = made[j]
             made[j].breakPartner = made[i]
         }
     }
 
-    /** Sự kiện của các cặp ngắt lượt mà cả UP lẫn DOWN đều đã nhận được (bộ chấm bỏ qua chúng khi so thứ tự). */
+    /**
+     * Sự kiện của các cặp ngắt lượt mà UP lẫn DOWN đều đã nhận được và có cùng `eventNanos` (Android tạo cả hai trong
+     * một bước, nốt giữ gián đoạn 0 ms); bộ chấm bỏ qua chúng khi so thứ tự. Cặp lệch giờ thì ở lại để bị tính là sai.
+     */
     private fun receivedBreakPairs(matching: Matching): Set<TouchRecord> {
-        val out = java.util.Collections.newSetFromMap(IdentityHashMap<TouchRecord, Boolean>())
+        val out = Collections.newSetFromMap(IdentityHashMap<TouchRecord, Boolean>())
         for (list in matching.cmds.values) for (c in list) {
             val e = c.event ?: continue
             val other = c.breakPartner?.event ?: continue
+            if (e.eventNanos != other.eventNanos) continue
             out += e
             out += other
         }
@@ -465,10 +474,14 @@ object TouchTestScorer {
         val order = checkRandomOrder(input.randomScenario, touches, gestures, held, receivedBreakPairs(matching), laneCount)
         val start = input.partStartNanos[TouchTestPart.RANDOM]
         val end = input.randomEndNanos
-        val timed = start != null && end != null
-        val elapsedMinutes = if (timed) (end!! - start!!).toDouble() / (MS_PER_MINUTE * NS_PER_MS) else 0.0
-        val cancels = if (timed) countByMinute(gestures, start!!, end!!) { it.outcome == GestureOutcome.CANCELLED } else emptyList()
-        val breaks = if (timed) countByMinute(gestures, start!!, end!!) { it.runBreak && it.outcome != GestureOutcome.REJECTED } else emptyList()
+        var cancels = emptyList<Int>()
+        var breaks = emptyList<Int>()
+        var elapsedMinutes = 0.0
+        if (start != null && end != null) {
+            elapsedMinutes = (end - start).toDouble() / (MS_PER_MINUTE * NS_PER_MS)
+            cancels = countByMinute(gestures, start, end) { it.outcome == GestureOutcome.CANCELLED }
+            breaks = countByMinute(gestures, start, end) { it.runBreak && it.outcome != GestureOutcome.REJECTED }
+        }
         return RandomResult(
             gestures.count { it.isLost() }, cancelEvents, order,
             cancels.mapIndexed { i, n -> MinuteCancels(i + 1, n) },
@@ -491,7 +504,7 @@ object TouchTestScorer {
 
     /**
      * So thứ tự nhấn/nhả của bài 2 theo từng làn (xem [TouchTestScorer]). Sự kiện trong [ignored] (cặp ngắt lượt đã
-     * nhận đủ UP và DOWN) không tham gia việc so này.
+     * nhận đủ UP và DOWN cùng `eventNanos`) không tham gia việc so này.
      * Độ lệch thời gian giữ chỉ tính các cặp trước lần hủy đầu tiên.
      */
     private fun checkRandomOrder(
