@@ -29,10 +29,14 @@ class ServiceCoverEnvironment(
     private val power = service.getSystemService(PowerManager::class.java)
     private val displays = service.getSystemService(DisplayManager::class.java)
 
+    /** Lần đọc trước có lỗi không: chỉ ghi log khi chuyển từ đọc được sang lỗi, để không lặp mỗi 500 ms. */
+    private var readFailing = false
+
     override fun windows(): List<ScreenWindow>? = try {
-        service.windows.map { it.toScreenWindow() }
+        service.windows.map { it.toScreenWindow() }.also { readFailing = false }
     } catch (e: RuntimeException) {
-        AppLog.w("uid cover windows unreadable: ${e.javaClass.simpleName}")
+        if (!readFailing) AppLog.w("uid cover windows unreadable: ${e.javaClass.simpleName}")
+        readFailing = true
         null
     }
 

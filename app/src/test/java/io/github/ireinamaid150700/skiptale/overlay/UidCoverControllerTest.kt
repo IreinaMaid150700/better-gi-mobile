@@ -11,6 +11,7 @@ import android.view.View
 import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
 import io.github.ireinamaid150700.skiptale.core.game.GamePackages
@@ -183,6 +184,51 @@ class UidCoverControllerTest {
         assertThat(shown()).isTrue()
     }
 
+    @Test fun `after unlocking with only the game's input window listed the cover shows`() {
+        playing()
+        env.windows = listOf(bubble(), keyboard(), gameInput())
+        event()
+        env.locked = true
+        env.screenOn = false
+        context.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        idle()
+        assertThat(shown()).isFalse()
+        env.locked = false
+        env.screenOn = true
+        context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        idle()
+        assertThat(shown()).isTrue()
+    }
+
+    @Test fun `connecting or switching on with only the game's input window listed shows the cover`() {
+        env.windows = listOf(keyboard(), gameInput())
+        enabled.value = true
+        start()
+        assertThat(shown()).isTrue()
+
+        enabled.value = false; idle()
+        enabled.value = true; idle()
+        assertThat(shown()).isTrue()
+    }
+
+    @Test fun `keeps the cover under full-screen system dialogs such as the share sheet`() {
+        listOf(
+            "android",
+            "com.android.intentresolver",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+        ).forEach { pkg ->
+            ShadowWindowManagerImpl.reset()
+            controller?.stop()
+            playing()
+            env.windows = listOf(bubble(), fullScreenApp(pkg))
+            env.active = pkg
+            event()
+            assertWithMessage(pkg).that(shown()).isTrue()
+            env.active = null
+        }
+    }
+
     @Test fun `keeps the cover under a small game assistant panel`() {
         playing()
         env.windows = listOf(bubble(), assistantPanel())
@@ -269,6 +315,24 @@ class UidCoverControllerTest {
         env.windows = listOf(bubble(), fullScreenApp("com.oplus.games"))
         event()
         assertThat(shown()).isFalse()
+    }
+
+    @Test fun `releasing the notification shade after 3 seconds does not hide the cover`() {
+        playing()
+        env.windows = listOf(bubble(), notificationShade())
+        event()
+        idle(3_000)
+        assertThat(shown()).isTrue()
+        // Máy ảo: thả thanh thông báo, game active lại khoảng 160 ms trước khi trở lại danh sách.
+        env.windows = listOf(bubble(), systemToast(), notificationShade(active = false))
+        env.active = GamePackages.GLOBAL
+        event()
+        idle(160)
+        assertThat(shown()).isTrue()
+        env.windows = listOf(bubble(), game())
+        env.active = null
+        event()
+        assertThat(shown()).isTrue()
     }
 
     @Test fun `game still active after it left the window list keeps the cover for at most 1 second`() {
@@ -487,6 +551,15 @@ class UidCoverControllerTest {
         assertThat(text.any { it.startsWith("uid cover hidden") }).isTrue()
         assertThat(text.any { it.startsWith("uid cover at 1996,1016") }).isTrue()
         text.forEach { assertThat(it).doesNotContainMatch("[0-9]{9}") }
+    }
+
+    @Test fun `logs the kind and frame of the active window when the cover shows or hides`() {
+        playing()
+        env.windows = listOf(bubble(), fullScreenApp("com.android.vending"))
+        event()
+        assertThat(logs().single { it.startsWith("uid cover shown") }).contains("activeWindow=APPLICATION:2376x1080@0,0")
+        assertThat(logs().single { it.startsWith("uid cover hidden") })
+            .contains("active=com.android.vending activeWindow=APPLICATION:2376x1080@0,0")
     }
 
     @Test fun `logs name only the game and the active package, and only when the cover changes`() {

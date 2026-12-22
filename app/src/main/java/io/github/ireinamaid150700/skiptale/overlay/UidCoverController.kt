@@ -18,6 +18,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import io.github.ireinamaid150700.skiptale.core.diag.UidMask
+import io.github.ireinamaid150700.skiptale.core.game.GamePackages
 import io.github.ireinamaid150700.skiptale.core.game.ScreenShape
 import io.github.ireinamaid150700.skiptale.core.game.ScreenWindow
 import io.github.ireinamaid150700.skiptale.core.game.UidCoverRule
@@ -91,8 +92,11 @@ class UidCoverController(
     private var verify = Verify.DONE
     private var verifyRequestedAt = 0L
 
-    /** Lúc ([SystemClock.uptimeMillis]) lần kiểm đầu tiên không thấy game sau khi game có trong danh sách; `null` khi game đang có. */
-    private var gameMissingSince: Long? = null
+    /**
+     * Lúc ([SystemClock.uptimeMillis]) lần kiểm đầu tiên thấy gói active là game mà game không có trong danh sách;
+     * `null` khi game có trong danh sách hoặc gói active không phải game.
+     */
+    private var gameActiveUnlistedSince: Long? = null
 
     private enum class Verify { FIRST, AFTER_CORRECTION, DONE }
 
@@ -174,22 +178,19 @@ class UidCoverController(
         val active = environment.activePackage()
         val now = SystemClock.uptimeMillis()
         val games = windows.orEmpty().filter { UidCoverRule.isGameWindow(it) }
-        if (games.isNotEmpty()) {
-            gameMissingSince = null
-        } else if (!windows.isNullOrEmpty() && showing && gameMissingSince == null) {
-            gameMissingSince = now
-        }
-        val missingFor = gameMissingSince?.let { now - it }
+        val gameActiveUnlisted = !windows.isNullOrEmpty() && games.isEmpty() && GamePackages.isGame(active)
+        gameActiveUnlistedSince = if (gameActiveUnlisted) gameActiveUnlistedSince ?: now else null
+        val missingFor = gameActiveUnlistedSince?.let { now - it }
         val show = UidCoverRule.shouldShow(
             locked = environment.isLockedOrScreenOff(),
             screen = screen,
             windows = windows,
             activePackage = active,
             showing = showing,
-            gameMissingForMs = missingFor,
+            gameActiveUnlistedForMs = missingFor,
         )
         if (show) place(screen)
-        setShowing(show, active, games)
+        setShowing(show, active, games, windows?.firstOrNull { it.active })
         handler.removeCallbacks(graceCheck)
         if (show && missingFor != null && missingFor <= UidCoverRule.GAME_ACTIVE_GRACE_MS) {
             handler.postDelayed(graceCheck, UidCoverRule.GAME_ACTIVE_GRACE_MS - missingFor + 1)
@@ -285,28 +286,29 @@ class UidCoverController(
     }
 
     /**
-     * Đổi hiện hoặc ẩn và ghi một dòng log khi trạng thái đổi. Log chỉ có gói active và các cửa sổ của game (loại,
-     * khung), không có tên gói của app khác đang mở.
+     * Đổi hiện hoặc ẩn và ghi một dòng log khi trạng thái đổi. Log có gói active, loại và khung của cửa sổ active,
+     * và các cửa sổ của game; không có tên gói của app khác đang mở.
      */
-    private fun setShowing(show: Boolean, active: String?, games: List<ScreenWindow>) {
+    private fun setShowing(show: Boolean, active: String?, games: List<ScreenWindow>, activeWindow: ScreenWindow?) {
         if (show == showing) return
         showing = show
         view?.visibility = if (show) View.VISIBLE else View.GONE
-        val gameText = games.joinToString(prefix = "[", postfix = "]") {
-            "${it.packageName}:${it.right - it.left}x${it.bottom - it.top}@${it.left},${it.top}"
-        }
+        val gameText = games.joinToString(prefix = "[", postfix = "]") { "${it.packageName}:${frame(it)}" }
+        val activeText = "active=$active activeWindow=${activeWindow?.let { "${it.kind}:${frame(it)}" }}"
         if (show) {
             val lp = params
             val s = placedFor
             AppLog.i(
                 "uid cover shown at ${lp?.x},${lp?.y} ${lp?.width}x${lp?.height} " +
-                    "screen=${s?.width}x${s?.height} rot=${s?.rotation} active=$active game=$gameText",
+                    "screen=${s?.width}x${s?.height} rot=${s?.rotation} $activeText game=$gameText",
             )
             requestVerify()
         } else {
-            AppLog.i("uid cover hidden: active=$active locked=${environment.isLockedOrScreenOff()} game=$gameText")
+            AppLog.i("uid cover hidden: $activeText locked=${environment.isLockedOrScreenOff()} game=$gameText")
         }
     }
+
+    private fun frame(w: ScreenWindow) = "${w.right - w.left}x${w.bottom - w.top}@${w.left},${w.top}"
 
     /** Đọc lại vị trí thật sau lần vẽ kế tiếp; nếu không có lần vẽ nào thì lần kiểm theo chu kỳ sẽ làm. */
     private fun requestVerify() {
