@@ -188,6 +188,8 @@ class TouchTestRun(
                 changes = event.plan.changes(),
                 outcome = null,
                 resultNanos = null,
+                runBreak = event.plan.breaksRun,
+                newPressesInRun = event.newPressesInRun,
             )
             is ControllerEvent.Result -> gestures[event.id]?.let {
                 gestures[event.id] = it.copy(outcome = event.outcome, resultNanos = event.atNanos)
@@ -221,6 +223,10 @@ class TouchTestRun(
         if (ended) return
         ended = true
         currentPart = null
+        AppLog.i(
+            "touch test run breaks=${gestures.values.count { it.runBreak }} " +
+                "max presses in run=${gestures.values.maxOfOrNull { it.newPressesInRun } ?: 0}",
+        )
         val result = Result(
             partsStarted = partsStarted.toList(),
             partStartNanos = partStartNanos.toMap(),
