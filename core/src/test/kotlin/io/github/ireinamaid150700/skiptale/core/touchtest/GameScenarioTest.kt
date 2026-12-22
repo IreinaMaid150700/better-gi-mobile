@@ -43,9 +43,9 @@ class GameScenarioTest {
         val s = generateScenario(TouchTestPart.GAME, 7L)
         assertThat(s.part).isEqualTo(TouchTestPart.GAME)
         assertThat(s.seed).isEqualTo(7L)
-        assertThat(s.changes).hasSize(2728)
+        assertThat(s.changes).hasSize(2796)
         assertThat(s.changes.first()).isEqualTo(LaneChange(500, 1, true, PressKind.SHORT))
-        assertThat(s.changes.last()).isEqualTo(LaneChange(297_546, 5, false))
+        assertThat(s.changes.last()).isEqualTo(LaneChange(298_458, 5, false))
     }
 
     @Test fun `generateScenario uses the default seed 20261223 for part three`() {
@@ -206,14 +206,29 @@ class GameScenarioTest {
         during.zipWithNext { a, b -> b.at - a.at }
     }
 
+    /** Vị trí của `g10` trong các khoảng `g2..g11` của một đoạn chạm trần. */
+    private val G10_INDEX = 8
+
     @Test fun `every seed from 0 to 199 has exactly 2 slow and 2 fast cap runs`() {
         for (seed in 0L..199L) {
             val runs = capRunGaps(notesOf(generateGameChanges(seed)))
             val slow = runs.count { gaps -> gaps.all { it in 32L..45L } }
-            val fast = runs.count { gaps -> gaps.all { it in 20L..29L } }
+            val fast = runs.count { gaps -> gaps.filterIndexed { i, _ -> i != G10_INDEX }.all { it in 20L..29L } && gaps[G10_INDEX] in 8L..29L }
             assertWithMessage("seed $seed").that(slow).isEqualTo(2)
             assertWithMessage("seed $seed").that(fast).isEqualTo(2)
             assertWithMessage("seed $seed").that(slow + fast).isEqualTo(runs.size)
+        }
+    }
+
+    @Test fun `every seed from 0 to 199 has one fast cap run with g10 of 8 to 14 ms and one with g10 of 20 to 29 ms, other gaps 20 to 29 ms`() {
+        for (seed in 0L..199L) {
+            val fast = capRunGaps(notesOf(generateGameChanges(seed))).filter { gaps -> gaps.none { it >= 30 } }
+            assertWithMessage("seed $seed").that(fast).hasSize(2)
+            assertWithMessage("seed $seed").that(fast.count { it[G10_INDEX] in 8L..14L }).isEqualTo(1)
+            assertWithMessage("seed $seed").that(fast.count { it[G10_INDEX] in 20L..29L }).isEqualTo(1)
+            for (gaps in fast) {
+                assertWithMessage("seed $seed").that(gaps.filterIndexed { i, _ -> i != G10_INDEX }.all { it in 20L..29L }).isTrue()
+            }
         }
     }
 
