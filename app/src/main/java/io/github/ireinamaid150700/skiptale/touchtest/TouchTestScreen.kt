@@ -266,11 +266,12 @@ private fun CriterionRow(c: Criterion) {
     }
 }
 
+@Composable
 private fun format(value: Double?, unit: CriterionUnit): String = when {
     value == null -> "–"
     unit == CriterionUnit.COUNT -> value.roundToInt().toString()
-    unit == CriterionUnit.MS -> String.format(Locale.ROOT, "%.1f ms", value)
-    else -> String.format(Locale.ROOT, "%.2f/phút", value)
+    unit == CriterionUnit.MS -> stringResource(R.string.touch_test_value_ms, String.format(Locale.ROOT, "%.1f", value))
+    else -> stringResource(R.string.touch_test_value_per_minute, String.format(Locale.ROOT, "%.2f", value))
 }
 
 @StringRes
@@ -279,7 +280,7 @@ internal fun reasonLabel(reason: InvalidReason?): Int = when (reason) {
     InvalidReason.ACCESSIBILITY_OFF -> R.string.touch_test_reason_a11y
     InvalidReason.SCREEN_OFF -> R.string.touch_test_reason_screen
     InvalidReason.INCOMING_CALL -> R.string.touch_test_reason_call
-    InvalidReason.NOTIFICATION_SHADE -> R.string.touch_test_reason_shade
+    InvalidReason.FOCUS_LOST -> R.string.touch_test_reason_focus_lost
     InvalidReason.BACKGROUND -> R.string.touch_test_reason_background
     InvalidReason.RECREATED -> R.string.touch_test_reason_recreated
     InvalidReason.USER_STOPPED -> R.string.touch_test_reason_stopped

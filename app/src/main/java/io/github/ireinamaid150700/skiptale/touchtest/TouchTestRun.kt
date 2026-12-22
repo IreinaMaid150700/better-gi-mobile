@@ -33,6 +33,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * @param watchdog gọi mỗi [WATCHDOG_MS] trên luồng `touch-test`; trả lý do nếu phải dừng.
  * @param onProgress tiến độ, gọi trên luồng `touch-test`, thưa (mỗi [PROGRESS_MS]).
  * @param onPartStart gọi khi một bài bắt đầu (để lấy mẫu tần số màn hình).
+ * @param onMidpoint gọi một lần, trên luồng `touch-test`, khi lần chạy đi được nửa thời gian dự kiến của mọi bài
+ *   (xem [plannedDurationMs]); không gọi nếu lần chạy dừng trước đó.
  */
 class TouchTestRun(
     private val lanes: List<LanePoint>,
@@ -41,6 +43,7 @@ class TouchTestRun(
     private val watchdog: () -> InvalidReason? = { null },
     private val onProgress: (Progress) -> Unit = {},
     private val onPartStart: (TouchTestPart) -> Unit = {},
+    private val onMidpoint: () -> Unit = {},
     private val onEnd: (Result) -> Unit,
 ) {
     /** Tiến độ của bài đang chạy. [remainingMs] tính tới hết mọi bài. */
@@ -126,6 +129,7 @@ class TouchTestRun(
             return
         }
         val scenario = scenarios[index]
+        if (index == 0) handler.postAtTime({ onMidpoint() }, token, SystemClock.uptimeMillis() + plannedDurationMs(scenarios) / 2)
         partIndex = index
         currentPart = scenario.part
         partsStarted += scenario.part
@@ -161,7 +165,7 @@ class TouchTestRun(
         val part = scenarios[partIndex]
         val elapsed = now - partStartUptimeMs
         val partEnd = part.changes.lastOrNull()?.atMs ?: 0L
-        val later = scenarios.drop(partIndex + 1).sumOf { (it.changes.lastOrNull()?.atMs ?: 0L) + PART_TAIL_MS }
+        val later = plannedDurationMs(scenarios.drop(partIndex + 1))
         val remaining = (partEnd - elapsed).coerceAtLeast(0) + PART_TAIL_MS + later
         val done = part.changes.count { it.atMs <= elapsed }
         onProgress(Progress(part.part, done, part.changes.size, remaining))
@@ -209,7 +213,8 @@ class TouchTestRun(
         ending = true
         handler.removeCallbacksAndMessages(token)
         markPartEnd()
-        if (::controller.isInitialized && controller.held.isNotEmpty()) controller.releaseAll()
+        // Gọi cả khi held rỗng: một lô nhấn có thể đang chờ cử chỉ nhả cuối cùng xong, và sẽ được gửi sau đó.
+        if (::controller.isInitialized) controller.releaseAll()
         handler.postDelayed(::finish, END_SETTLE_MS)
     }
 
@@ -244,6 +249,10 @@ class TouchTestRun(
     }
 
     companion object {
+        /** Thời gian dự kiến của mọi bài, từ lúc bài đầu bắt đầu: thay đổi cuối của mỗi bài cộng [PART_TAIL_MS]. */
+        fun plannedDurationMs(scenarios: List<Scenario>): Long =
+            scenarios.sumOf { (it.changes.lastOrNull()?.atMs ?: 0L) + PART_TAIL_MS }
+
         /** Chờ sau lô cuối của mỗi bài, để nhận đủ sự kiện và kết quả. */
         const val PART_TAIL_MS = 1_000L
 

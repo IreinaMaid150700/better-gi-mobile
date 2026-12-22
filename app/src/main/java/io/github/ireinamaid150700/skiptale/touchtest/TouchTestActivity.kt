@@ -37,7 +37,7 @@ import kotlin.math.hypot
 /**
  * Màn Thử chạm (issue 8): nằm ngang, che thanh hệ thống, giữ màn hình sáng, xin tần số màn hình cao nhất.
  * Ghi mọi sự kiện chạm ở [dispatchTouchEvent] (trước giao diện), chuyển cho [TouchTestSession], và báo Không hợp lệ
- * khi bị đưa ra nền, tắt màn hình, kéo thanh thông báo, có cuộc gọi, hay bị tạo lại giữa chừng.
+ * khi bị đưa ra nền, tắt màn hình, mất focus, có cuộc gọi, hay bị tạo lại giữa chừng.
  * Màn này không phải game, nên AutoSkip tự tạm dừng khi nó đang mở.
  */
 class TouchTestActivity : ComponentActivity() {
@@ -94,7 +94,7 @@ class TouchTestActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        if (TouchTestSession.active) TouchTestSession.stop(pauseReason())
+        if (TouchTestSession.active) TouchTestSession.stop(pauseReason(isChangingConfigurations, inCall(), screenOff()))
         super.onPause()
     }
 
@@ -103,7 +103,7 @@ class TouchTestActivity : ComponentActivity() {
         if (hasFocus) {
             hideSystemBars()
         } else if (TouchTestSession.active) {
-            TouchTestSession.stop(if (inCall()) InvalidReason.INCOMING_CALL else InvalidReason.NOTIFICATION_SHADE)
+            TouchTestSession.stop(focusLossReason(isChangingConfigurations, inCall()))
         }
     }
 
@@ -142,15 +142,10 @@ class TouchTestActivity : ComponentActivity() {
         TouchTestSession.start(this, points, header(), autoSkip, ::currentRefreshRate)
     }
 
-    /** Lý do dừng khi activity rời tiền cảnh. */
-    private fun pauseReason(): InvalidReason {
+    private fun screenOff(): Boolean {
         val power = getSystemService(PowerManager::class.java)
         val keyguard = getSystemService(KeyguardManager::class.java)
-        return when {
-            inCall() -> InvalidReason.INCOMING_CALL
-            power?.isInteractive == false || keyguard?.isKeyguardLocked == true -> InvalidReason.SCREEN_OFF
-            else -> InvalidReason.BACKGROUND
-        }
+        return power?.isInteractive == false || keyguard?.isKeyguardLocked == true
     }
 
     private fun inCall(): Boolean {
@@ -257,6 +252,7 @@ class TouchTestActivity : ComponentActivity() {
             "android.sdk" to Build.VERSION.SDK_INT.toString(),
             "rom.display" to Build.DISPLAY,
             "rom.incremental" to Build.VERSION.INCREMENTAL,
+        ) + readSystemProps(COLOR_OS_PROPS).toList() + listOf(
             "screen.real" to "${w}x$h",
             "screen.densityDpi" to ScreenMetrics.densityDpi(this).toString(),
             "display.modes" to display?.supportedModes?.joinToString(" ") { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}" }.orEmpty(),
@@ -275,6 +271,24 @@ class TouchTestActivity : ComponentActivity() {
             AppLog.e("no accessibility settings", e)
         }
     }
+}
+
+/**
+ * Lý do dừng khi màn thử rời tiền cảnh (`onPause`). [recreating] (`isChangingConfigurations`) đứng trước: khi activity
+ * bị tạo lại, `onPause` chạy trước `onCreate` của bản mới, nên không được ghi thành bị đưa ra nền.
+ */
+internal fun pauseReason(recreating: Boolean, inCall: Boolean, screenOff: Boolean): InvalidReason = when {
+    recreating -> InvalidReason.RECREATED
+    inCall -> InvalidReason.INCOMING_CALL
+    screenOff -> InvalidReason.SCREEN_OFF
+    else -> InvalidReason.BACKGROUND
+}
+
+/** Lý do dừng khi màn thử mất focus. Mất focus không chỉ do thanh thông báo, nên ghi chung là [InvalidReason.FOCUS_LOST]. */
+internal fun focusLossReason(recreating: Boolean, inCall: Boolean): InvalidReason = when {
+    recreating -> InvalidReason.RECREATED
+    inCall -> InvalidReason.INCOMING_CALL
+    else -> InvalidReason.FOCUS_LOST
 }
 
 /** Lý do nút Bắt đầu không chạy. */

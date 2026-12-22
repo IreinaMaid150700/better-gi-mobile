@@ -86,8 +86,9 @@ object TouchTestSession {
             watchdog = { watchdog(audio) },
             onProgress = { _state.value = TouchTestState.Running(it) },
             onPartStart = { part ->
-                refresh += RefreshRateSample(if (part == TouchTestPart.TAPS) RefreshPhase.START else RefreshPhase.MIDDLE, System.nanoTime(), refreshRate())
+                if (part == TouchTestPart.TAPS) refresh += RefreshRateSample(RefreshPhase.START, System.nanoTime(), refreshRate())
             },
+            onMidpoint = { refresh += RefreshRateSample(RefreshPhase.MIDDLE, System.nanoTime(), refreshRate()) },
             onEnd = { result ->
                 _state.value = TouchTestState.Scoring
                 refresh += RefreshRateSample(RefreshPhase.END, System.nanoTime(), refreshRate())

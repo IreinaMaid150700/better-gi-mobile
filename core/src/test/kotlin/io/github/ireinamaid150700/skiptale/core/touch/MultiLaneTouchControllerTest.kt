@@ -130,6 +130,35 @@ class MultiLaneTouchControllerTest {
         assertThat(controller.held).isEmpty()
     }
 
+    @Test fun `stopping while a release is in flight and a press waits, release all still lifts the waiting press`() {
+        // Màn thử dừng đúng lúc: cử chỉ nhả cuối cùng đang chạy, lô nhấn kế tiếp đang chờ nó xong.
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.press(1)
+        assertThat(dispatcher.sent).hasSize(2)
+        assertThat(controller.held).isEmpty()
+
+        controller.releaseAll()
+        complete(releaseId)
+
+        // Lô nhấn đang chờ đi ra, rồi được nhả ngay; không còn làn nào giữ sau khi màn thử dừng.
+        assertThat(dispatcher.sent.drop(2).map { it.second.heldAfter }).containsExactly(setOf(1), emptySet<Int>()).inOrder()
+        assertThat(controller.held).isEmpty()
+    }
+
+    @Test fun `without release all, a press waiting behind the last release stays held`() {
+        // Vì sao màn thử phải gọi releaseAll() cả khi held rỗng: lô nhấn đang chờ vẫn được gửi sau đó.
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.press(1)
+        complete(releaseId)
+        assertThat(controller.held).containsExactly(1)
+    }
+
     @Test fun `continued gestures may be sent while the previous one is in flight`() {
         controller.press(0)
         controller.press(1)

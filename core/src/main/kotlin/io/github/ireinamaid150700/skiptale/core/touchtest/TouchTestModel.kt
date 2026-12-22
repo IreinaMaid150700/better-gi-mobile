@@ -102,7 +102,9 @@ enum class InvalidReason {
     ACCESSIBILITY_OFF,
     SCREEN_OFF,
     INCOMING_CALL,
-    NOTIFICATION_SHADE,
+
+    /** Màn thử mất focus mà vẫn ở tiền cảnh: thanh thông báo, hộp thoại hệ thống, cửa sổ nổi của app khác... */
+    FOCUS_LOST,
     BACKGROUND,
     RECREATED,
     USER_STOPPED,

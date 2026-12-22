@@ -94,11 +94,13 @@
     <string name="touch_test_not_run">chưa chạy</string>
     <string name="touch_test_info">tham khảo</string>
     <string name="touch_test_limit">ngưỡng ≤ %1$s</string>
+    <string name="touch_test_value_ms">%1$s ms</string>
+    <string name="touch_test_value_per_minute">%1$s/phút</string>
     <string name="touch_test_reason_hand">có chạm tay vào màn hình</string>
     <string name="touch_test_reason_a11y">Trợ năng bị tắt hoặc bị ngắt</string>
     <string name="touch_test_reason_screen">màn hình tắt hoặc bị khóa</string>
     <string name="touch_test_reason_call">có cuộc gọi</string>
-    <string name="touch_test_reason_shade">thanh thông báo bị kéo xuống hoặc có cửa sổ khác che</string>
+    <string name="touch_test_reason_focus_lost">màn thử mất focus, ví dụ do thanh thông báo, hộp thoại hay cửa sổ khác hiện lên</string>
     <string name="touch_test_reason_background">app bị đưa ra nền</string>
     <string name="touch_test_reason_recreated">màn thử bị tạo lại</string>
     <string name="touch_test_reason_stopped">bạn bấm Dừng</string>
