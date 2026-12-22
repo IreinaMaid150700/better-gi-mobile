@@ -223,9 +223,6 @@ class ControllerAgainstAndroidRulesTest {
         runChanges(changes, label, injectLatencyMs, resultLatencyMs, requireRunBreak = false)
     }
 
-    /** Số cử chỉ ngắt lượt và `newPressesInRun` lớn nhất của một lần chạy. */
-    private data class RunStats(val runBreaks: Int, val maxNewPresses: Int)
-
     /**
      * Chạy [changes] qua bộ điều khiển và bộ giả, rồi kiểm: không lỗi, mã ngón không trùng và không tới 10, trần số
      * lần nhấn mỗi lượt, trạng thái sau từng lô khớp kịch bản, lô gửi đúng hạn, thứ tự nhấn/nhả từng làn khớp kịch bản
@@ -237,7 +234,7 @@ class ControllerAgainstAndroidRulesTest {
         injectLatencyMs: Long,
         resultLatencyMs: Long,
         requireRunBreak: Boolean,
-    ): RunStats {
+    ) {
         val batches: List<ChangeBatch> = batchChanges(changes)
         val rig = Rig(lanes, injectLatencyMs, resultLatencyMs)
         val base = 100L
@@ -314,8 +311,6 @@ class ControllerAgainstAndroidRulesTest {
             d.plan.strokes.filter { it.willContinue && !it.continuesPrevious && it.lane in released }.size
         }
         assertWithMessage("$label số cặp UP+DOWN").that(pairs).isEqualTo(plannedPairs)
-        println("STATS $label: cử chỉ ngắt lượt=$runBreaks, newPressesInRun lớn nhất=$maxNew, cử chỉ=${rig.fake.dispatches.size}")
-        return RunStats(runBreaks, maxNew)
     }
 
     // ------------------------------------------------------------------ test

@@ -26,7 +26,8 @@ data class OutcomeRecord(val timeMs: Long, val id: Long, val outcome: GestureOut
  *  - nét mới: `StrokeDescription(path.moveTo(x, y), startMs, durationMs, willContinue)`;
  *  - nét nối: `last[lane].continueStroke(path, startMs, durationMs, willContinue)`;
  *  - sau khi gửi: gỡ `last` của mọi làn có nét nhả (`willContinue` = false), rồi `last[lane]` = nét còn tiếp vừa tạo.
- *    Thứ tự này cần cho cử chỉ ngắt lượt, nơi một làn có hai nét (nhả rồi nhấn lại). `last` chỉ bị xóa khi bộ điều khiển phát `ControllerEvent.Reset`,
+ *    Thứ tự này cần cho cử chỉ ngắt lượt, nơi một làn có hai nét (nhả rồi nhấn lại). `last` chỉ bị xóa khi bộ điều
+ *    khiển phát `ControllerEvent.Reset`,
  *    như `AccessibilityLaneDispatcher.forget()` của app. Test nối listener của bộ điều khiển với [onControllerEvent].
  *
  * Android ném lỗi lúc dựng (quá 20 nét, quá 60 s, nối nét không `willContinue`, tham số sai...) thì [dispatch]
