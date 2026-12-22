@@ -82,6 +82,26 @@ class MultiLaneTouchControllerTest {
         )
     }
 
+    @Test fun `strokes go held lanes first, then new presses, then releases`() {
+        controller.apply(setOf(1, 3, 5), emptySet())
+        complete()
+        controller.apply(pressed = setOf(0, 4), released = setOf(1))
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(3, 0, continues = true, willContinue = true),
+            stroke(5, 0, continues = true, willContinue = true),
+            stroke(0, 1, continues = false, willContinue = true),
+            stroke(4, 1, continues = false, willContinue = true),
+            stroke(1, 0, continues = true, willContinue = false),
+        ).inOrder()
+    }
+
+    @Test fun `a new press on a lower lane than a held one still comes after it`() {
+        controller.press(3)
+        complete()
+        controller.press(1)
+        assertThat(lastPlan().strokes.map { it.lane }).containsExactly(3, 1).inOrder()
+    }
+
     @Test fun `planned changes put presses at the stroke start and releases at the stroke end`() {
         controller.apply(setOf(0), emptySet())
         complete()

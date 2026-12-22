@@ -149,18 +149,23 @@ const val NEW_STROKE_START_IN_CONTINUATION_MS = 1L
  * - làn nhả: nối nét, bắt đầu 0 ms, dài 1 ms, không tiếp nữa;
  * - làn mới nhấn: nét mới, bắt đầu 1 ms, dài 1 ms, còn tiếp;
  * - không có làn nào đang giữ ([held] rỗng): cử chỉ thường, nét mới bắt đầu ở 0 ms.
- * Nét sắp theo số làn.
+ *
+ * Thứ tự nét là: làn giữ tiếp, rồi làn mới nhấn, rồi làn nhả (trong mỗi nhóm theo số làn). Android
+ * (`MotionEventInjector.appendDownEvents`, Android 12–16) lấy chỉ số con trỏ của `POINTER_DOWN` bằng vị trí của nét
+ * trong bước, không phải vị trí của con trỏ mới trong sự kiện; vị trí hai bên chỉ trùng khi nét mới đứng ngay sau
+ * mọi nét còn giữ sau bước đó. Nét nhả bị gỡ trước khi thêm nét mới, nên phải đứng sau cùng.
  */
 fun planGesture(lanes: List<LanePoint>, held: Set<Int>, target: Set<Int>): GesturePlan {
     require(held != target) { "no change" }
     val newStart = if (held.isEmpty()) 0L else NEW_STROKE_START_IN_CONTINUATION_MS
-    val strokes = (held + target).sorted().map { lane ->
-        val point = lanes[lane]
-        when (lane) {
-            !in held -> StrokePlan(lane, point, newStart, STROKE_DURATION_MS, continuesPrevious = false, willContinue = true)
-            in target -> StrokePlan(lane, point, 0, STROKE_DURATION_MS, continuesPrevious = true, willContinue = true)
-            else -> StrokePlan(lane, point, 0, STROKE_DURATION_MS, continuesPrevious = true, willContinue = false)
-        }
+    val kept = held.intersect(target).sorted().map { lane ->
+        StrokePlan(lane, lanes[lane], 0, STROKE_DURATION_MS, continuesPrevious = true, willContinue = true)
     }
-    return GesturePlan(strokes)
+    val pressed = (target - held).sorted().map { lane ->
+        StrokePlan(lane, lanes[lane], newStart, STROKE_DURATION_MS, continuesPrevious = false, willContinue = true)
+    }
+    val released = (held - target).sorted().map { lane ->
+        StrokePlan(lane, lanes[lane], 0, STROKE_DURATION_MS, continuesPrevious = true, willContinue = false)
+    }
+    return GesturePlan(kept + pressed + released)
 }
