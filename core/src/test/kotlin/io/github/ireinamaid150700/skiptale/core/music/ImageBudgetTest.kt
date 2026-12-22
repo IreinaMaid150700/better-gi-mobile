@@ -94,6 +94,26 @@ class ImageBudgetTest {
         assertThat(budget.columnsWrittenByWindow()[1]).isEqualTo(0L)
     }
 
+    @Test fun `the sparse minimum is met only when every window has at least 30 sparse frames`() {
+        val enough = budget(columnsLimit = 400)
+        runWindow(enough, 0) { 1 }
+        runWindow(enough, 1) { 1 }
+        assertThat(enough.sparseSavedByWindow().min()).isAtLeast(30)
+        assertThat(enough.sparseMinMet()).isTrue()
+
+        // Mỗi cửa sổ 80: đợt lấy 60, phần còn lại chỉ đủ cho khoảng 20 khung thưa.
+        val short = budget(columnsLimit = 160)
+        runWindow(short, 0) { 1 }
+        runWindow(short, 1) { 1 }
+        assertThat(short.sparseSavedByWindow().max()).isLessThan(30)
+        assertThat(short.sparseMinMet()).isFalse()
+
+        // Cửa sổ chưa chạy tới thì chưa đủ.
+        val unfinished = budget(columnsLimit = 400)
+        runWindow(unfinished, 0) { 1 }
+        assertThat(unfinished.sparseMinMet()).isFalse()
+    }
+
     @Test fun `full frames keep their own budget when the columns are full`() {
         val budget = budget(columnsLimit = 200)
         runWindow(budget, 0) { 1 }

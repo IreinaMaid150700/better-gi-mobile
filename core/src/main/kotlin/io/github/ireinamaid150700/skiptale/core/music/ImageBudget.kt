@@ -160,6 +160,10 @@ class ImageBudget(
     @Synchronized
     fun sparseSavedByWindow(): List<Int> = savedSparse.toList()
 
+    /** Cửa sổ nào cũng đã ghi xong ít nhất [SPARSE_MIN_PER_WINDOW] khung thưa (cửa sổ chưa chạy tới thì chưa đủ). */
+    @Synchronized
+    fun sparseMinMet(): Boolean = savedSparse.all { it >= SPARSE_MIN_PER_WINDOW }
+
     private fun estimate(kind: Int, firstGuess: Long): Long =
         if (sampleCount[kind] > 0) sampleBytes[kind] / sampleCount[kind] else firstGuess
 
@@ -176,5 +180,8 @@ class ImageBudget(
 
         /** Cột thô của mọi cửa sổ, chia đều cho từng cửa sổ. */
         const val COLUMNS_LIMIT_BYTES = 75L * 1024 * 1024
+
+        /** Số khung thưa tối thiểu mỗi cửa sổ Tech lead cần (2026-12-23). */
+        const val SPARSE_MIN_PER_WINDOW = 30
     }
 }

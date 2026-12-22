@@ -40,7 +40,11 @@ import java.util.zip.GZIPOutputStream
  * - `profile.bin.gz` (mô tả trong `profile.txt`): hồ sơ cột của từng khung.
  * - `columns/`: cột thô của 6 làn ghép ngang, PNG không mất dữ liệu.
  * - `full/`: khung đầy đủ đã che UID, PNG lúc tìm làn, JPEG chất lượng 90 cho các khung định kỳ.
- * - `probes.csv`, `readings.csv`, `events.csv`, `summary.properties`.
+ * - `probes.csv`: lần chạm thử gửi đi, kết quả cử chỉ, và từng làn đã sáng sau bao lâu. Cột `aborted` ghi lý do
+ *   ([io.github.ireinamaid150700.skiptale.core.music.ProbeSkipReason]) khi lần chạm bị cắt ngang vì chạm thử kết thúc
+ *   sớm, để trống khi lần chạm chạy hết.
+ * - `readings.csv`, `events.csv`, `summary.properties` (`columns.sparse.min_met`: cửa sổ nào cũng đủ
+ *   [ImageBudget.SPARSE_MIN_PER_WINDOW] khung thưa).
  *
  * Luồng khung chỉ chép dữ liệu cần ghi rồi giao việc: một luồng ghi tuần tự cho CSV, hồ sơ cột và khung đầy đủ, hai luồng
  * nén cột thô với hàng chờ có giới hạn. Hàng chờ đầy thì bỏ khung cột đó và đếm vào `columns.dropped`, để bộ nhớ không
@@ -103,7 +107,7 @@ class MeasureRecorder(
             frames = File(dir, "frames.csv").bufferedWriter()
             frames.appendLine(framesHeader())
             probes = File(dir, "probes.csv").bufferedWriter()
-            probes.appendLine("kind,probe_id,lanes,hold_ms,t_ns,accepted,round_trip_ms")
+            probes.appendLine("kind,probe_id,lanes,hold_ms,t_ns,accepted,round_trip_ms,aborted")
             readings = File(dir, "readings.csv").bufferedWriter()
             readings.appendLine("t_ns,refresh_hz,temperature_c")
             events = File(dir, "events.csv").bufferedWriter()
@@ -143,15 +147,15 @@ class MeasureRecorder(
 
     /** Một cử chỉ chạm thử vừa gửi ([dispatched] = hệ thống nhận) hoặc vừa có kết quả. */
     fun tap(probeId: Int, lanes: List<Int>, holdMs: Long, atNanos: Long, dispatched: Boolean) =
-        io { probes.appendLine("sent,$probeId,${lanes.joinToString(" ")},$holdMs,$atNanos,$dispatched,") }
+        io { probes.appendLine("sent,$probeId,${lanes.joinToString(" ")},$holdMs,$atNanos,$dispatched,,") }
 
     fun tapResult(probeId: Int, atNanos: Long, completed: Boolean) =
-        io { probes.appendLine("result,$probeId,,,$atNanos,$completed,") }
+        io { probes.appendLine("result,$probeId,,,$atNanos,$completed,,") }
 
     fun probeDone(probeId: Int, results: List<ProbeResult>) = io {
         results.forEach {
             val rt = it.roundTripMs?.let { ms -> String.format(Locale.ROOT, "%.3f", ms) }.orEmpty()
-            probes.appendLine("lane,$probeId,${it.lane},${it.holdMs},,${it.accepted},$rt")
+            probes.appendLine("lane,$probeId,${it.lane},${it.holdMs},,${it.accepted},$rt,${it.abortedBy?.name.orEmpty()}")
         }
     }
 
@@ -317,6 +321,7 @@ class MeasureRecorder(
         put("columns.bytes.by_window", budget.columnsWrittenByWindow().joinToString(","))
         put("columns.burst.by_window", budget.burstSavedByWindow().joinToString(","))
         put("columns.sparse.by_window", budget.sparseSavedByWindow().joinToString(","))
+        put("columns.sparse.min_met", budget.sparseMinMet())
         put("full.over_budget", fullOverBudget.get())
         put("frames.rows_over_budget", rowsOverBudget.get())
         put("images.bytes", budget.writtenBytes())

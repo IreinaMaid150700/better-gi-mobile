@@ -61,10 +61,19 @@ data class MeasureConfig(
     )
 }
 
-/** Vì sao chạm thử kết thúc mà chưa chạm lần nào. */
+/**
+ * Vì sao chạm thử kết thúc sớm: trước lần chạm đầu ([MeasureAction.ProbesSkipped]), hoặc giữa một lần chạm
+ * ([ProbeResult.abortedBy]).
+ */
 enum class ProbeSkipReason {
-    /** Thấy nốt rơi ở nửa trên cột: bài đã chạy. */
+    /** Bộ dò nốt rơi thấy nốt dời xuống qua nhiều khung liền ở nửa trên một cột: bài đã chạy. */
     NOTES_FALLING,
+
+    /**
+     * Nửa trên cột lệch khỏi nền đã lấy (hai khối liền nhau đổi hơn [MeasureConfig.noteDelta]) mà bộ dò nốt rơi chưa thấy
+     * nốt rơi: có thể nốt vừa vào cột, hoặc nền đổi (lửa, ánh sáng cảnh). Không phân biệt được hai trường hợp.
+     */
+    COLUMNS_CHANGED,
 
     /** Nửa trên cột không lần nào yên đủ [MeasureConfig.baselineStillMs] trước khi hết giờ chạm thử. */
     NEVER_STILL,
@@ -306,11 +315,11 @@ class MeasureSession(
                 nextProbeAt = now + config.probeGapMs * NS_PER_MS
             }
         }
-        val notesComing = notesInUpperColumns(sample, lanes)
+        val columnsChanged = upperColumnsDifferFromBase(sample, lanes)
         val noTimeForNext = pending == null &&
             lanesFoundAt + config.probeMaxMs * NS_PER_MS - now < config.probeTimeoutMs * NS_PER_MS
-        if (notesComing || probeTimeUp(now) || noTimeForNext || (plan.isEmpty() && pending == null)) {
-            endProbing(now, if (notesComing) ProbeSkipReason.NOTES_FALLING else ProbeSkipReason.NO_TIME_LEFT, out)
+        if (columnsChanged || probeTimeUp(now) || noTimeForNext || (plan.isEmpty() && pending == null)) {
+            endProbing(now, if (columnsChanged) ProbeSkipReason.COLUMNS_CHANGED else ProbeSkipReason.NO_TIME_LEFT, out)
             return
         }
         if (pending == null && now >= nextProbeAt) {
@@ -355,9 +364,12 @@ class MeasureSession(
         return true
     }
 
-    /** Kết thúc chạm thử và chuyển sang ghi. Chưa chạm lần nào thì báo [MeasureAction.ProbesSkipped] với [reason]. */
+    /**
+     * Kết thúc chạm thử và chuyển sang ghi. Lần chạm đang chờ (chưa sáng đủ, chưa hết giờ chờ) bị cắt ngang, ghi
+     * [reason] vào [ProbeResult.abortedBy]. Chưa chạm lần nào thì báo [MeasureAction.ProbesSkipped] với [reason].
+     */
     private fun endProbing(now: Long, reason: ProbeSkipReason, out: MutableList<MeasureAction>) {
-        resolvePending(out)
+        resolvePending(out, abortedBy = reason)
         plan.clear()
         if (nextProbeId == 1) {
             probesSkipped = reason
@@ -366,13 +378,13 @@ class MeasureSession(
         beginRecording(now, out)
     }
 
-    private fun resolvePending(out: MutableList<MeasureAction>) {
+    private fun resolvePending(out: MutableList<MeasureAction>, abortedBy: ProbeSkipReason? = null) {
         val p = pending ?: return
         pending = null
         val accepted = p.accepted ?: true
         val results = p.lanes.map { lane ->
             val lit = p.litAt[lane]
-            ProbeResult(lane, p.holdMs, accepted, lit?.let { (it - p.sentAt) / NS_PER_MS.toDouble() })
+            ProbeResult(lane, p.holdMs, accepted, lit?.let { (it - p.sentAt) / NS_PER_MS.toDouble() }, abortedBy)
         }
         _probes += results
         out += MeasureAction.ProbeDone(results)
@@ -415,10 +427,11 @@ class MeasureSession(
     }
 
     /**
-     * Có nốt ở nửa trên của cột: hai khối liền nhau của dải giữa một làn có một kênh màu lệch khỏi nền hơn
+     * Nửa trên của cột lệch khỏi nền: hai khối liền nhau của dải giữa một làn có một kênh màu lệch khỏi nền hơn
      * [MeasureConfig.noteDelta]. Xét từng kênh chứ không xét độ sáng, vì hoa vàng và nền lửa cam sáng gần bằng nhau.
+     * Nốt vào cột hay nền đổi đều làm lệch (xem [ProbeSkipReason.COLUMNS_CHANGED]).
      */
-    private fun notesInUpperColumns(sample: FrameSample, lanes: Int): Boolean {
+    private fun upperColumnsDifferFromBase(sample: FrameSample, lanes: Int): Boolean {
         val base = columnBase ?: return false
         val upper = LaneGeometry.PROFILE_BLOCKS / 2
         for (lane in 0 until lanes) {

@@ -61,6 +61,14 @@ class MeasureSessionTest {
         return f
     }
 
+    /** Khung đếm ngược có một mảng sáng dần tại chỗ ở nửa trên cột làn 1 (y 270 tới 310), độ sáng [level] (giới hạn 255). */
+    private fun glow(level: Int): SyntheticFrame {
+        val f = countdownFrame(xs, List(6) { y }, width = 1188, height = 540, radius = 10)
+        val v = level.coerceAtMost(255)
+        for (yy in 270..310) for (x in xs[1] - 30..xs[1] + 30) f.set(x, yy, v, v, v)
+        return f
+    }
+
     /** Nốt rơi của QA: đỉnh hoa đổi 270, 290, 310 rồi quay lại, theo số thứ tự khung [i]. */
     private fun jumpingNote(i: Int) = withNote(top = 270 + 20 * (i % 3))
 
@@ -289,6 +297,36 @@ class MeasureSessionTest {
         assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
         rig.frames(300)
         assertThat(rig.taps()).hasSize(1)
+    }
+
+    @Test
+    fun `a background that changes slowly ends the probes as columns changed, not as notes falling`() {
+        val rig = Rig()
+        var frames = 0
+        while (rig.session.phase != MeasurePhase.RECORDING && frames < 60) rig.frame(glow(20 + 8 * frames++))
+        assertThat(rig.taps()).isEmpty()
+        val checks = rig.actions.filterIsInstance<MeasureAction.BaselineChecked>()
+        assertThat(checks.none { it.moving }).isTrue()
+        assertThat(rig.actions).contains(MeasureAction.ProbesSkipped(ProbeSkipReason.COLUMNS_CHANGED))
+        assertThat(rig.session.probesSkipped).isEqualTo(ProbeSkipReason.COLUMNS_CHANGED)
+    }
+
+    @Test
+    fun `a probe cut short is marked aborted with the reason, a probe that finished is not`() {
+        val rig = Rig()
+        rig.frames(BASELINE_FRAMES)
+        val first = rig.taps().single()
+        rig.frame(lit(first.lanes))
+        while (rig.taps().size < 2) rig.frame()
+        rig.frame(withNote())
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
+        val probes = rig.session.probes
+        assertThat(probes).hasSize(4)
+        assertThat(probes.take(2).map { it.abortedBy }).containsExactly(null, null)
+        assertThat(probes.take(2).all { it.roundTripMs != null }).isTrue()
+        assertThat(probes.drop(2).map { it.abortedBy }).containsExactly(ProbeSkipReason.COLUMNS_CHANGED, ProbeSkipReason.COLUMNS_CHANGED)
+        assertThat(rig.actions.filterIsInstance<MeasureAction.ProbeDone>().last().results).isEqualTo(probes.drop(2))
+        assertThat(rig.session.probesSkipped).isNull()
     }
 
     @Test

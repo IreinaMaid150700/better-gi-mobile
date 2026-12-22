@@ -67,8 +67,16 @@ data class FrameTiming(
  *
  * @property accepted hệ thống nhận cử chỉ (không bị từ chối hay hủy).
  * @property roundTripMs từ lúc gửi cử chỉ tới khung đầu tiên thấy vành sáng; `null` khi không thấy sáng (không đo được).
+ * @property abortedBy chạm thử kết thúc giữa lần chạm này (chưa sáng, chưa hết giờ chờ) vì lý do này; `null` khi lần chạm
+ *   chạy hết. Lần bị cắt ngang mà không sáng không có nghĩa là game không nhận mức giữ đó.
  */
-data class ProbeResult(val lane: Int, val holdMs: Long, val accepted: Boolean, val roundTripMs: Double?)
+data class ProbeResult(
+    val lane: Int,
+    val holdMs: Long,
+    val accepted: Boolean,
+    val roundTripMs: Double?,
+    val abortedBy: ProbeSkipReason? = null,
+)
 
 /** Vì sao một lần đo dừng. */
 enum class MeasureStopReason {

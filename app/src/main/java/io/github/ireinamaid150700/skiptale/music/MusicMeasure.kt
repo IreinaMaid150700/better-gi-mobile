@@ -269,7 +269,12 @@ object MusicMeasure {
                         AppState.measureStatus.value = MeasureStatus.Running(startedAtMillis, action.phase)
                     }
                     is MeasureAction.Tap -> tap(action)
-                    is MeasureAction.ProbeDone -> recorder?.probeDone(lastProbeId, action.results)
+                    is MeasureAction.ProbeDone -> {
+                        recorder?.probeDone(lastProbeId, action.results)
+                        action.results.firstNotNullOfOrNull { it.abortedBy }?.let {
+                            recorder?.event(System.nanoTime(), "probe $lastProbeId aborted ${it.name}")
+                        }
+                    }
                     is MeasureAction.BaselineChecked -> recorder?.event(
                         System.nanoTime(),
                         String.format(Locale.ROOT, "baseline max_delta=%.1f moving=%b", action.maxDelta, action.moving),
@@ -277,6 +282,7 @@ object MusicMeasure {
                     is MeasureAction.ProbesSkipped -> {
                         val why = when (action.reason) {
                             ProbeSkipReason.NOTES_FALLING -> "notes falling in the columns"
+                            ProbeSkipReason.COLUMNS_CHANGED -> "upper columns differ from the baseline, no falling note seen"
                             ProbeSkipReason.NEVER_STILL -> "columns never still long enough before probing time ran out"
                             ProbeSkipReason.NO_TIME_LEFT -> "columns still too late for a probe"
                         }
