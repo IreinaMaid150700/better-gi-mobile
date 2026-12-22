@@ -301,6 +301,7 @@ internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.RANDOM_NO_CANCEL_EVENTS -> R.string.crit_random_cancel_events
     CriterionCode.RANDOM_ORDER_MATCHES -> R.string.crit_random_order
     CriterionCode.RANDOM_CANCELS_PER_MINUTE -> R.string.crit_random_cancels_per_minute
+    CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE -> R.string.crit_random_cancel_events_per_minute
     CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE -> R.string.crit_random_run_breaks_per_minute
     CriterionCode.RANDOM_HOLD_DEVIATION_P50 -> R.string.crit_random_hold_p50
     CriterionCode.RANDOM_HOLD_DEVIATION_P95 -> R.string.crit_random_hold_p95

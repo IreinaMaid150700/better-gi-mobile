@@ -38,8 +38,17 @@ enum class CriterionCode {
     /** Bài 2: số chỗ thứ tự nhấn/nhả lệch kịch bản (phải bằng 0). */
     RANDOM_ORDER_MATCHES,
 
-    /** Bài 2, tham khảo: số lần hủy mỗi phút, trung bình. Từng phút nằm ở [TouchTestReport.cancelsByMinute]. */
+    /**
+     * Bài 2, tham khảo: số cử chỉ bị hủy mỗi phút (kết quả `onCancelled` của cử chỉ Trợ năng), trung bình.
+     * Từng phút nằm ở [TouchTestReport.cancelsByMinute].
+     */
     RANDOM_CANCELS_PER_MINUTE,
+
+    /**
+     * Bài 2, tham khảo: số sự kiện hủy (`ACTION_CANCEL`) màn thử nhận được mỗi phút, trung bình; mỗi sự kiện tính một
+     * lần dù có nhiều con trỏ. Từng phút nằm ở [TouchTestReport.cancelEventsByMinute].
+     */
+    RANDOM_CANCEL_EVENTS_PER_MINUTE,
 
     /** Bài 2, tham khảo: số cử chỉ ngắt lượt mỗi phút, trung bình. Từng phút nằm ở [TouchTestReport.runBreaksByMinute].
      * Cử chỉ ngắt lượt bị REJECTED (chưa hề gửi) không tính. */
@@ -135,6 +144,9 @@ data class HoldLevelStats(
 /** Số cử chỉ ngắt lượt ở phút thứ [minute] (từ 1) của bài 2. */
 data class MinuteBreaks(val minute: Int, val count: Int)
 
+/** Số sự kiện hủy màn thử nhận được ở phút thứ [minute] (từ 1) của bài 2. */
+data class MinuteCancelEvents(val minute: Int, val count: Int)
+
 /** Số cử chỉ bị hủy ở phút thứ [minute] (từ 1) của bài 2. */
 data class MinuteCancels(val minute: Int, val count: Int)
 
@@ -154,6 +166,9 @@ data class MinuteCancels(val minute: Int, val count: Int)
  * @property runBreaksPerMinute số cử chỉ ngắt lượt mỗi phút của bài 2, trung bình, không tính cử chỉ ngắt bị REJECTED;
  *   `null` như [cancelsPerMinute].
  * @property runBreaksByMinute số cử chỉ ngắt lượt của từng phút bài 2 đã chạy; cử chỉ bị REJECTED không tính.
+ * @property cancelEventsPerMinute số sự kiện hủy màn thử nhận được mỗi phút của bài 2, trung bình; `null` như
+ *   [cancelsPerMinute]. Khác [cancelsPerMinute]: đây đếm sự kiện chạm `ACTION_CANCEL`, kể cả khi cử chỉ không báo hủy.
+ * @property cancelEventsByMinute số sự kiện hủy màn thử nhận được của từng phút bài 2 đã chạy.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
  */
 data class TouchTestReport(
@@ -173,6 +188,8 @@ data class TouchTestReport(
     val runBreaksPerMinute: Double?,
     val runBreaksByMinute: List<MinuteBreaks>,
     val holdDeviation: LatencyStats?,
+    val cancelEventsPerMinute: Double?,
+    val cancelEventsByMinute: List<MinuteCancelEvents>,
 ) {
     /** Các tiêu chí trượt. */
     val failedCriteria: List<Criterion> get() = criteria.filter { it.status == CriterionStatus.FAILED }

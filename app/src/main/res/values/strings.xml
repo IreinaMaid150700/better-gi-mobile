@@ -116,7 +116,8 @@
     <string name="crit_random_cancelled">Bài 2 · số cử chỉ bị hủy hoặc từ chối</string>
     <string name="crit_random_cancel_events">Bài 2 · số sự kiện hủy màn thử nhận</string>
     <string name="crit_random_order">Bài 2 · số chỗ sai thứ tự nhấn, nhả</string>
-    <string name="crit_random_cancels_per_minute">Bài 2 · số lần hủy mỗi phút</string>
+    <string name="crit_random_cancels_per_minute">Bài 2 · số cử chỉ bị hủy mỗi phút</string>
+    <string name="crit_random_cancel_events_per_minute">Bài 2 · số sự kiện hủy màn thử nhận mỗi phút</string>
     <string name="crit_random_run_breaks_per_minute">Bài 2 · số lần ngắt lượt chạm mỗi phút</string>
     <string name="crit_random_hold_p50">Bài 2 · lệch thời gian giữ, p50</string>
     <string name="crit_random_hold_p95">Bài 2 · lệch thời gian giữ, p95</string>

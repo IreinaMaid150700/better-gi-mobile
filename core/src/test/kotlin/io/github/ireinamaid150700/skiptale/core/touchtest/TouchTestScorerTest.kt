@@ -111,6 +111,26 @@ class TouchTestScorerTest {
 
     private fun laneEnd(log: FakeLog, i: Int): Long = log.scenario.changes[i + laneNext(log, i)].atMs - log.scenario.changes[i].atMs
 
+    // ---- Số sự kiện hủy mỗi phút
+
+    @Test fun `cancel events per minute count each event once and split by minute`() {
+        val e = randomLog().touches[3].copy(action = TouchAction.CANCEL)
+        fun cancelAt(sec: Long, pointer: Int) = e.copy(pointerId = pointer, eventNanos = r0 + sec * 1000 * NS_PER_MS)
+        val base = input(extraTouches = listOf(cancelAt(10, 0), cancelAt(10, 1), cancelAt(70, 0), cancelAt(140, 0)))
+        val r = TouchTestScorer.score(base.copy(randomEndNanos = r0 + 150_000 * NS_PER_MS))
+        assertThat(r.cancelEventsByMinute.map { it.count }).containsExactly(1, 1, 1).inOrder()
+        assertThat(r.cancelEventsByMinute.map { it.minute }).containsExactly(1, 2, 3).inOrder()
+        assertThat(r.cancelEventsPerMinute).isWithin(1e-9).of(3 / 2.5)
+        assertThat(r.measured(CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE)).isWithin(1e-9).of(3 / 2.5)
+        assertThat(r.criteria.single { it.code == CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE }.status).isEqualTo(CriterionStatus.INFO)
+    }
+
+    @Test fun `cancel events per minute are empty when part two did not run`() {
+        val r = TouchTestScorer.score(input(random = null))
+        assertThat(r.cancelEventsPerMinute).isNull()
+        assertThat(r.cancelEventsByMinute).isEmpty()
+    }
+
     // ---- Không hợp lệ
 
     private val someEvent get() = tapsLog().touches[100]

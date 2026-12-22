@@ -134,6 +134,8 @@ object TouchTestScorer {
         val cancelsPerMinute: Double?,
         val breaksByMinute: List<MinuteBreaks>,
         val breaksPerMinute: Double?,
+        val cancelEventsByMinute: List<MinuteCancelEvents>,
+        val cancelEventsPerMinute: Double?,
     )
 
     private class Interval(val start: Long, var end: Long = Long.MAX_VALUE)
@@ -196,6 +198,8 @@ object TouchTestScorer {
             runBreaksPerMinute = if (randomRun) random.breaksPerMinute else null,
             runBreaksByMinute = if (randomRun) random.breaksByMinute else emptyList(),
             holdDeviation = if (randomRun) stats(random.order.holdDeviationsNanos) else null,
+            cancelEventsPerMinute = if (randomRun) random.cancelEventsPerMinute else null,
+            cancelEventsByMinute = if (randomRun) random.cancelEventsByMinute else emptyList(),
         )
     }
 
@@ -497,36 +501,42 @@ object TouchTestScorer {
         laneCount: Int,
     ): RandomResult {
         val gestures = input.gestures.filter { it.part == TouchTestPart.RANDOM }
-        val cancelEvents = touches.filter { it.part == TouchTestPart.RANDOM && it.action == TouchAction.CANCEL }
-            .map { it.eventNanos }.distinct().size
+        val cancelEventTimes = touches.filter { it.part == TouchTestPart.RANDOM && it.action == TouchAction.CANCEL }
+            .map { it.eventNanos }.distinct()
         val order = checkRandomOrder(input.randomScenario, touches, gestures, held, receivedBreakPairs(matching), laneCount)
         val start = input.partStartNanos[TouchTestPart.RANDOM]
         val end = input.randomEndNanos
         var cancels = emptyList<Int>()
         var breaks = emptyList<Int>()
+        var cancelEventCounts = emptyList<Int>()
         var elapsedMinutes = 0.0
         if (start != null && end != null) {
             elapsedMinutes = (end - start).toDouble() / (MS_PER_MINUTE * NS_PER_MS)
             cancels = countByMinute(gestures, start, end) { it.outcome == GestureOutcome.CANCELLED }
             breaks = countByMinute(gestures, start, end) { it.runBreak && it.outcome != GestureOutcome.REJECTED }
+            cancelEventCounts = countTimesByMinute(cancelEventTimes, start, end)
         }
         return RandomResult(
-            gestures.count { it.isLost() }, cancelEvents, order,
+            gestures.count { it.isLost() }, cancelEventTimes.size, order,
             cancels.mapIndexed { i, n -> MinuteCancels(i + 1, n) },
             if (elapsedMinutes > 0) cancels.sum() / elapsedMinutes else null,
             breaks.mapIndexed { i, n -> MinuteBreaks(i + 1, n) },
             if (elapsedMinutes > 0) breaks.sum() / elapsedMinutes else null,
+            cancelEventCounts.mapIndexed { i, n -> MinuteCancelEvents(i + 1, n) },
+            if (elapsedMinutes > 0) cancelEventCounts.sum() / elapsedMinutes else null,
         )
     }
 
     /** Số cử chỉ thỏa [match] của từng phút đã chạy, từ [startNanos] tới [endNanos]. */
-    private fun countByMinute(gestures: List<GestureRecord>, startNanos: Long, endNanos: Long, match: (GestureRecord) -> Boolean): List<Int> {
+    private fun countByMinute(gestures: List<GestureRecord>, startNanos: Long, endNanos: Long, match: (GestureRecord) -> Boolean): List<Int> =
+        countTimesByMinute(gestures.filter(match).map { it.sentNanos }, startNanos, endNanos)
+
+    /** Số mốc giờ [times] rơi vào từng phút đã chạy, từ [startNanos] tới [endNanos]; mốc ngoài khoảng dồn vào phút đầu hoặc cuối. */
+    private fun countTimesByMinute(times: List<Long>, startNanos: Long, endNanos: Long): List<Int> {
         val minuteNanos = MS_PER_MINUTE * NS_PER_MS
         val minutes = ceil((endNanos - startNanos).toDouble() / minuteNanos).toInt().coerceAtLeast(1)
         val counts = IntArray(minutes)
-        for (g in gestures) if (match(g)) {
-            counts[((g.sentNanos - startNanos) / minuteNanos).toInt().coerceIn(0, minutes - 1)]++
-        }
+        for (t in times) counts[((t - startNanos) / minuteNanos).toInt().coerceIn(0, minutes - 1)]++
         return counts.toList()
     }
 
@@ -660,6 +670,7 @@ object TouchTestScorer {
         b.limit(CriterionCode.RANDOM_NO_CANCEL_EVENTS, rp, randomRun, random.cancelEvents.toDouble(), 0.0, CriterionUnit.COUNT)
         b.limit(CriterionCode.RANDOM_ORDER_MATCHES, rp, randomRun, random.order.mismatches.toDouble(), 0.0, CriterionUnit.COUNT)
         b.info(CriterionCode.RANDOM_CANCELS_PER_MINUTE, rp, randomRun, random.cancelsPerMinute, CriterionUnit.PER_MINUTE)
+        b.info(CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE, rp, randomRun, random.cancelEventsPerMinute, CriterionUnit.PER_MINUTE)
         b.info(CriterionCode.RANDOM_RUN_BREAKS_PER_MINUTE, rp, randomRun, random.breaksPerMinute, CriterionUnit.PER_MINUTE)
         val dev = stats(random.order.holdDeviationsNanos)
         b.info(CriterionCode.RANDOM_HOLD_DEVIATION_P50, rp, randomRun, dev.p50Ms, CriterionUnit.MS)

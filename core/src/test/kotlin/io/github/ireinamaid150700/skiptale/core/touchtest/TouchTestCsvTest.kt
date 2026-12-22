@@ -63,6 +63,10 @@ class TouchTestCsvTest {
         assertThat(rows).containsExactly("cancels_per_minute,1,0")
     }
 
+    @Test fun `one cancel_events_per_minute row for each minute of part two`() {
+        assertThat(write(emptyList()).kind("cancel_events_per_minute")).containsExactly("cancel_events_per_minute,1,0")
+    }
+
     @Test fun `gesture row carries changes outcome and result`() {
         val g = write(emptyList()).kind("gesture").first()
         assertThat(g).startsWith("gesture,TAPS,0,500000000,0,1,1,0:D@1;2:U@31,CANCELLED,508000000")
