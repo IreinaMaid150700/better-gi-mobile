@@ -54,4 +54,18 @@ class TouchTestLabelsTest {
         assertThat(isLastPart(TouchTestMode.TAPS_AND_RANDOM, TouchTestPart.RANDOM)).isTrue()
         assertThat(isLastPart(TouchTestMode.TAPS_AND_RANDOM, TouchTestPart.TAPS)).isFalse()
     }
+
+    @Test fun `criteria split into deciding and reference groups keeping order`() {
+        fun c(code: CriterionCode, status: CriterionStatus) = Criterion(code, null, status, 0.0, null, CriterionUnit.COUNT)
+        val list = listOf(
+            c(CriterionCode.TAPS_ALL_RECEIVED, CriterionStatus.PASSED), c(CriterionCode.TAPS_MAX_LATENCY, CriterionStatus.INFO),
+            c(CriterionCode.RANDOM_ORDER_MATCHES, CriterionStatus.FAILED), c(CriterionCode.GAME_ORDER_MATCHES, CriterionStatus.NOT_RUN),
+            c(CriterionCode.TAPS_SLOW_COUNT, CriterionStatus.INFO),
+        )
+        val (deciding, reference) = splitCriteria(list)
+        assertThat(deciding.map { it.code }).containsExactly(
+            CriterionCode.TAPS_ALL_RECEIVED, CriterionCode.RANDOM_ORDER_MATCHES, CriterionCode.GAME_ORDER_MATCHES,
+        ).inOrder()
+        assertThat(reference.map { it.code }).containsExactly(CriterionCode.TAPS_MAX_LATENCY, CriterionCode.TAPS_SLOW_COUNT).inOrder()
+    }
 }

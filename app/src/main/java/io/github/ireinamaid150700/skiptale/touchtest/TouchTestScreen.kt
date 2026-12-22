@@ -283,8 +283,19 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
             )
         }
         report.dodge?.let { DodgeLines(it) }
-        report.criteria.forEach { CriterionRow(it) }
-        report.dodge?.unavoidableCancels?.forEach { UnavoidableCancelsRow(it) }
+        val (deciding, reference) = splitCriteria(report.criteria)
+        deciding.forEach { CriterionRow(it) }
+        val unavoidable = report.dodge?.unavoidableCancels.orEmpty()
+        if (reference.isNotEmpty() || unavoidable.isNotEmpty()) {
+            Text(
+                stringResource(R.string.touch_test_reference_header),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.sm),
+            )
+            reference.forEach { CriterionRow(it) }
+            unavoidable.forEach { UnavoidableCancelsRow(it) }
+        }
         Text(
             stringResource(if (finished.logFile != null) R.string.touch_test_log_saved else R.string.touch_test_log_failed),
             style = MaterialTheme.typography.bodySmall,
@@ -316,6 +327,18 @@ private fun DodgeLines(dodge: DodgeSummary) {
     }
 }
 
+/** Tách [criteria] thành nhóm quyết định (đạt, trượt, chưa chạy) và nhóm tham khảo (INFO), giữ thứ tự. */
+internal fun splitCriteria(criteria: List<Criterion>): Pair<List<Criterion>, List<Criterion>> =
+    criteria.partition { it.status != CriterionStatus.INFO }
+
+/** Ô dấu ✓/✗/·/– rộng cố định để chữ nhãn các dòng thẳng hàng. */
+@Composable
+private fun MarkCell(mark: String, color: androidx.compose.ui.graphics.Color) {
+    Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+        Text(mark, color = color, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
 /** Giá trị `x/y (z%)` của tỉ lệ hủy sau lần không né được; không có lần nào thì chỉ `0/0`. */
 internal fun cancelRateText(u: UnavoidableCancels): String =
     if (u.cases == 0) "0/0" else "${u.cancelled}/${u.cases} (${(u.cancelled * 100.0 / u.cases).roundToInt()}%)"
@@ -328,7 +351,7 @@ private fun UnavoidableCancelsRow(u: UnavoidableCancels) {
     }
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Text("·", color = color, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        MarkCell("·", color)
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(cancelRateText(u), style = MaterialTheme.typography.bodyMedium)
     }
@@ -347,14 +370,13 @@ private fun CriterionRow(c: Criterion) {
         CriterionStatus.NOT_RUN -> stringResource(R.string.touch_test_not_run)
         else -> buildString {
             append(format(c.measured, c.unit))
-            when {
-                c.status == CriterionStatus.INFO -> append(" (").append(stringResource(R.string.touch_test_info)).append(')')
-                c.threshold != null -> append(" (").append(stringResource(R.string.touch_test_limit, format(c.threshold, c.unit))).append(')')
+            if (c.status != CriterionStatus.INFO && c.threshold != null) {
+                append(" (").append(stringResource(R.string.touch_test_limit, format(c.threshold, c.unit))).append(')')
             }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Text(mark, color = color, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        MarkCell(mark, color)
         Text(stringResource(criterionLabel(c)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(value, style = MaterialTheme.typography.bodyMedium, color = if (c.status == CriterionStatus.FAILED) colors.error else colors.onSurface)
     }
