@@ -57,6 +57,7 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
 import io.github.ireinamaid150700.skiptale.core.touchtest.PartStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.TAP_COUNT
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestReport
 import io.github.ireinamaid150700.skiptale.core.touchtest.UnavoidableCancels
 import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
@@ -258,6 +259,12 @@ internal fun isLastPart(mode: TouchTestMode, part: TouchTestPart): Boolean =
 
 private fun minutesCeil(ms: Long): Int = ceil(ms / 60_000.0).toInt()
 
+/**
+ * Dòng đỏ "hệ thống đã giành chạm" chỉ hiện khi có lần hủy ở chỗ app tưởng là né được; lần hủy giải thích được đã có ở
+ * dòng "Hủy do hệ thống", nên dòng đỏ không bao giờ nằm dưới tiêu đề Đạt vì những lần đó.
+ */
+internal fun showSystemCanceledWarning(report: TouchTestReport): Boolean = (report.systemCancelsWithoutUnavoidable ?: 0) > 0
+
 @Composable
 private fun ResultPanel(finished: TouchTestState.Finished) {
     val report = finished.report
@@ -273,15 +280,15 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
                 stringResource(reasonLabel(report.invalidReason)),
             )
         }
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(body, style = MaterialTheme.typography.bodyMedium)
-        if (report.systemCanceledEvents > 0) {
+        if (showSystemCanceledWarning(report)) {
             Text(
-                stringResource(R.string.touch_test_system_canceled, report.systemCanceledEvents),
+                stringResource(R.string.touch_test_system_canceled, report.systemCancelsWithoutUnavoidable ?: 0),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(body, style = MaterialTheme.typography.bodyMedium)
         report.dodge?.let { DodgeLines(it) }
         val (deciding, reference) = splitCriteria(report.criteria)
         deciding.forEach { CriterionRow(it) }

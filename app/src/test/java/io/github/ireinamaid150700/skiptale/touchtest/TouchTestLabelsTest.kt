@@ -8,7 +8,9 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionUnit
 import io.github.ireinamaid150700.skiptale.core.touchtest.FingerGroup
 import io.github.ireinamaid150700.skiptale.core.touchtest.UnavoidableCancels
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestInput
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
+import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestScorer
 import org.junit.Test
 
 class TouchTestLabelsTest {
@@ -72,5 +74,16 @@ class TouchTestLabelsTest {
     @Test fun `decimals on screen use a comma`() {
         assertThat(decimal(12.5, 1)).isEqualTo("12,5")
         assertThat(decimal(3.14159, 2)).isEqualTo("3,14")
+    }
+
+    private fun emptyReport() = TouchTestScorer.score(
+        TouchTestInput(emptyList(), emptyMap(), emptyList(), emptyList(), emptyList(), emptyMap(), emptyMap(), true),
+    )
+
+    @Test fun `the red warning shows only when system cancels without an unavoidable record are counted`() {
+        val base = emptyReport()
+        assertThat(showSystemCanceledWarning(base.copy(systemCancelsWithoutUnavoidable = null))).isFalse()
+        assertThat(showSystemCanceledWarning(base.copy(systemCancelsWithoutUnavoidable = 0, systemCanceledEvents = 5))).isFalse()
+        assertThat(showSystemCanceledWarning(base.copy(systemCancelsWithoutUnavoidable = 2))).isTrue()
     }
 }
