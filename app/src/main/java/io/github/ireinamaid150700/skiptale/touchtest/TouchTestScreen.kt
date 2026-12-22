@@ -382,12 +382,17 @@ private fun CriterionRow(c: Criterion) {
     }
 }
 
+/** Số thập phân trên màn dùng dấu phẩy kiểu tiếng Việt; CSV vẫn dùng dấu chấm. */
+internal fun decimal(value: Double, digits: Int): String = String.format(VIETNAMESE, "%.${digits}f", value)
+
+private val VIETNAMESE: Locale = Locale.forLanguageTag("vi")
+
 @Composable
 private fun format(value: Double?, unit: CriterionUnit): String = when {
     value == null -> "–"
     unit == CriterionUnit.COUNT -> value.roundToInt().toString()
-    unit == CriterionUnit.MS -> stringResource(R.string.touch_test_value_ms, String.format(Locale.ROOT, "%.1f", value))
-    else -> stringResource(R.string.touch_test_value_per_minute, String.format(Locale.ROOT, "%.2f", value))
+    unit == CriterionUnit.MS -> stringResource(R.string.touch_test_value_ms, decimal(value, 1))
+    else -> stringResource(R.string.touch_test_value_per_minute, decimal(value, 2))
 }
 
 @StringRes

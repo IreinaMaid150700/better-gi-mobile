@@ -143,11 +143,11 @@
     <string name="crit_game_cancel_events">Bài 3 · số sự kiện hủy màn thử nhận</string>
     <string name="crit_game_order">Bài 3 · số chỗ sai thứ tự nhấn, nhả</string>
     <string name="crit_game_early_releases">Bài 3 · số lần nhả sớm nốt ngắn</string>
-    <string name="crit_game_unavoidable">Bài 3 · số ca không né được luật ba ngón</string>
+    <string name="crit_game_unavoidable">Bài 3 · số lần không né được luật ba ngón</string>
     <string name="crit_game_dropped">Bài 3 · số lần nhấn bị bỏ vì chạm trần</string>
     <string name="crit_game_delayed">Bài 3 · số lần đợi nốt ngắn giữ đủ lâu</string>
     <string name="crit_game_max_delay">Bài 3 · thời gian đợi lớn nhất</string>
-    <string name="crit_game_max_short_of_min">Bài 3 · số ms thiếu lớn nhất ở ca không né được</string>
+    <string name="crit_game_max_short_of_min">Bài 3 · số ms thiếu lớn nhất ở lần không né được</string>
     <string name="crit_game_run_breaks">Bài 3 · số lần ngắt lượt chạm</string>
     <string name="crit_game_cancel_events_per_minute">Bài 3 · số sự kiện hủy màn thử nhận mỗi phút</string>
     <string name="crit_off_lane">Số lần chạm lệch quá 20 px so với làn</string>

@@ -68,4 +68,9 @@ class TouchTestLabelsTest {
         ).inOrder()
         assertThat(reference.map { it.code }).containsExactly(CriterionCode.TAPS_MAX_LATENCY, CriterionCode.TAPS_SLOW_COUNT).inOrder()
     }
+
+    @Test fun `decimals on screen use a comma`() {
+        assertThat(decimal(12.5, 1)).isEqualTo("12,5")
+        assertThat(decimal(3.14159, 2)).isEqualTo("3,14")
+    }
 }
