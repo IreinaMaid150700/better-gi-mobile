@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
@@ -32,6 +33,8 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.TouchAction
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchRecord
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 /**
@@ -74,7 +77,7 @@ class TouchTestActivity : ComponentActivity() {
         }
         requestHighestRefreshRate()
         hideSystemBars()
-        Thread { colorOsProps = readSystemProps(COLOR_OS_PROPS) }.apply { isDaemon = true }.start()
+        lifecycleScope.launch(Dispatchers.IO) { colorOsProps = readSystemProps(COLOR_OS_PROPS) }
         setContent {
             SkipTaleTheme {
                 TouchTestScreen(
