@@ -19,10 +19,18 @@ const val MAX_NEW_PRESSES_PER_RUN = 10
 data class LanePoint(val x: Float, val y: Float)
 
 /**
- * Một lần đổi trạng thái của một làn: nhấn ([down] = true) hoặc nhả, ở thời điểm [atMs]
- * (ms, tính từ đầu kịch bản hoặc đầu lô, tùy nơi dùng).
+ * Kiểu nốt của một lần nhấn, cho các luật né cử chỉ ColorOS (issue #15):
+ * - [SHORT]: nốt ngắn (nốt chạm). Bộ điều khiển được nhả sớm khi nó đã giữ đủ thời gian tối thiểu.
+ * - [HOLD]: nốt giữ. Không bao giờ bị nhả sớm; chỉ nốt giữ mới được ngắt lượt chủ động.
  */
-data class LaneChange(val atMs: Long, val lane: Int, val down: Boolean)
+enum class PressKind { SHORT, HOLD }
+
+/**
+ * Một lần đổi trạng thái của một làn: nhấn ([down] = true) hoặc nhả, ở thời điểm [atMs]
+ * (ms, tính từ đầu kịch bản hoặc đầu lô, tùy nơi dùng). [kind] chỉ có nghĩa với lần nhấn; bài 1 và bài 2 để mặc định
+ * [PressKind.HOLD], tức không bị nhả sớm.
+ */
+data class LaneChange(val atMs: Long, val lane: Int, val down: Boolean, val kind: PressKind = PressKind.HOLD)
 
 /**
  * Một nét trong cử chỉ gửi qua Trợ năng, mô tả không phụ thuộc Android.
