@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -159,9 +161,15 @@ internal fun TouchTestScreen(
                             }
                         }
                     }
-                    StatusText(current, mode)
+                    // Có dòng đỏ thì ẩn lời giới thiệu để phần đầu không lấn xuống vùng làn.
+                    if (block == null || !choosing) StatusText(current, mode)
                     when (block) {
-                        StartBlock.ACCESSIBILITY -> InlineMessage(stringResource(R.string.touch_test_need_a11y))
+                        StartBlock.ACCESSIBILITY -> {
+                            InlineMessage(stringResource(R.string.touch_test_need_a11y))
+                            TextButton(onClick = onOpenAccessibility, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.touch_test_need_a11y_action))
+                            }
+                        }
                         StartBlock.AUTOSKIP -> InlineMessage(stringResource(R.string.touch_test_autoskip_busy))
                         null -> Unit
                     }
@@ -184,9 +192,6 @@ internal fun TouchTestScreen(
                                 stringResource(if (current is TouchTestState.Finished) R.string.touch_test_again else R.string.touch_test_start),
                                 onStart,
                             )
-                            if (block == StartBlock.ACCESSIBILITY) {
-                                AppButton(stringResource(R.string.touch_test_need_a11y_action), onOpenAccessibility, kind = ButtonKind.TEXT)
-                            }
                             AppButton(stringResource(R.string.touch_test_close), onClose, kind = ButtonKind.TEXT)
                         }
                     }

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
 import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestReport
@@ -158,5 +159,48 @@ class TouchTestResultUiTest : UiTestBase() {
         showResult(TouchTestReports.tapsRandomReport(), TouchTestMode.TAPS_AND_RANDOM)
         compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(R.string.touch_test_mode_taps_random))).assertIsSelected()
         compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(R.string.touch_test_mode_game))).assertIsNotSelected()
+    }
+
+    private var lanePoints: List<LanePoint> = emptyList()
+
+    /** Màn chờ (Idle) có [block]; ghi lại điểm các làn mà màn báo ra. */
+    private fun showIdle(block: StartBlock?, mode: TouchTestMode = TouchTestMode.GAME) {
+        val state = MutableStateFlow<TouchTestState>(TouchTestState.Idle)
+        val lit = mutableStateListOf(false, false, false, false, false, false)
+        show { SkipTaleTheme { TouchTestScreen(state, lit, block, mode, {}, { lanePoints = it }, {}, {}, {}, {}, {}) } }
+    }
+
+    private val density get() = app.resources.displayMetrics.density
+
+    /** Đỉnh các vòng làn, px: điểm chạm của làn trừ bán kính vòng 28 dp. */
+    private val laneCircleTop get() = lanePoints.minOf { it.y } - 28 * density
+
+    @Test fun `the accessibility off screen hides the intro and keeps buttons and text off the lanes`() {
+        showIdle(StartBlock.ACCESSIBILITY)
+        assertThat(count(app.getString(R.string.touch_test_intro_game))).isEqualTo(0)
+        assertThat(count(app.getString(R.string.touch_test_intro))).isEqualTo(0)
+        assertThat(count(app.getString(R.string.touch_test_need_a11y))).isEqualTo(1)
+
+        fun bounds(text: String) = compose.onNode(hasText(text)).fetchSemanticsNode().boundsInRoot
+        val action = bounds(app.getString(R.string.touch_test_need_a11y_action))
+        val start = bounds(app.getString(R.string.touch_test_start))
+        val close = bounds(app.getString(R.string.touch_test_close))
+        val message = bounds(app.getString(R.string.touch_test_need_a11y))
+        // Nút Mở cài đặt Trợ năng nằm bên trái, cột nút bên phải chỉ còn Bắt đầu và Đóng.
+        assertThat(action.right).isLessThan(start.left)
+        assertThat(action.center.x).isLessThan(start.center.x)
+        assertThat(start.left).isEqualTo(close.left)
+        compose.onAllNodes(hasText(app.getString(R.string.touch_test_need_a11y_action))).assertCountEquals(1)
+        // Mọi nút và dòng chữ nằm trên đỉnh vòng làn.
+        for (b in listOf(action, start, close, message)) assertThat(b.bottom).isAtMost(laneCircleTop)
+    }
+
+    @Test fun `the idle screens keep every button above the lane circles`() {
+        for (mode in TouchTestMode.entries) {
+            showIdle(null, mode)
+            fun bottom(text: String) = compose.onNode(hasText(text)).fetchSemanticsNode().boundsInRoot.bottom
+            assertThat(bottom(app.getString(R.string.touch_test_start))).isAtMost(laneCircleTop)
+            assertThat(bottom(app.getString(R.string.touch_test_close))).isAtMost(laneCircleTop)
+        }
     }
 }
