@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -79,8 +80,11 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Làn nằm trong khoảng này của chiều rộng, tránh mép màn hình (ColorOS nhận cử chỉ vuốt quay lại ở mép). */
-private const val LANES_LEFT = 0.14f
-private const val LANES_RIGHT = 0.86f
+/** Thẻ nhận diện khung kết quả cho test. */
+internal const val RESULT_PANEL_TAG = "touch_test_result_panel"
+
+internal const val LANES_LEFT = 0.14f
+internal const val LANES_RIGHT = 0.86f
 
 /** Điểm chạm của các làn ở độ cao này; nút và chữ nằm ở phần trên, cách xa. */
 private const val LANE_Y = 0.66f
@@ -210,8 +214,10 @@ internal fun TouchTestScreen(
                 Surface(
                     Modifier
                         .weight(1f)
-                        .fillMaxWidth(0.7f)
+                        // Rộng đúng bằng vùng làn (làn đối xứng hai bên), để nền làn không lộ ra hai bên khung.
+                        .fillMaxWidth(LANES_RIGHT - LANES_LEFT)
                         .align(Alignment.CenterHorizontally)
+                        .testTag(RESULT_PANEL_TAG)
                         .padding(bottom = Spacing.lg),
                     shape = MaterialTheme.shapes.large,
                     tonalElevation = 3.dp,

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import com.google.common.truth.Truth.assertThat
@@ -313,5 +314,15 @@ class TouchTestResultUiTest : UiTestBase() {
         showResult(TouchTestReports.gameReport())
         assertThat(count(app.getString(R.string.touch_test_reference_header))).isEqualTo(1)
         assertThat(count("Số liệu tham khảo")).isEqualTo(0)
+    }
+
+    @Test fun `the result panel is exactly as wide as the lane area so no lane background shows beside it`() {
+        for (report in listOf(TouchTestReports.gameReport(), TouchTestReports.gameReport(interruptAtMs = 500))) {
+            showResult(report)
+            val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
+            val panel = compose.onNodeWithTag(RESULT_PANEL_TAG).fetchSemanticsNode().boundsInRoot
+            assertThat(panel.left).isWithin(1f).of(width * LANES_LEFT)
+            assertThat(panel.right).isWithin(1f).of(width * LANES_RIGHT)
+        }
     }
 }
