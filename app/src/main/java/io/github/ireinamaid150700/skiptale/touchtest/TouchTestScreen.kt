@@ -163,7 +163,7 @@ internal fun TouchTestScreen(
                         // Dòng đỏ và nút liền nhau (không cách), để cả cụm nằm trên vùng làn ở cỡ chữ 130%.
                         StartBlock.ACCESSIBILITY -> Column {
                             InlineMessage(stringResource(R.string.touch_test_need_a11y))
-                            // Không dùng AppButton: nó luôn rộng hết cột và căn giữa chữ, không căn trái cùng dòng đỏ được.
+                            // Cần nút ôm chữ và căn trái cùng dòng đỏ; AppButton rộng hết cột và căn giữa chữ nên không hợp ở đây.
                             TextButton(onClick = onOpenAccessibility, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text(stringResource(R.string.touch_test_need_a11y_action))
                             }
