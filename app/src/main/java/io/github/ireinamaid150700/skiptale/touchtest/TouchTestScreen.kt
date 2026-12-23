@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -145,7 +148,8 @@ internal fun TouchTestScreen(
                 }
             }
         }
-        Column(Modifier.fillMaxSize()) {
+        // Lề an toàn của hệ thống (vết cắt màn hình, thanh hệ thống nếu hiện) là phần cộng thêm vào đệm 24 dp và 8 dp của header, không thay cho đệm đó.
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xl),

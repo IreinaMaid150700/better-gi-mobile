@@ -3,6 +3,9 @@ package io.github.ireinamaid150700.skiptale.touchtest
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.Color
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
+import androidx.core.graphics.Insets
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalFocusManager
@@ -381,5 +384,28 @@ class TouchTestResultUiTest : UiTestBase() {
         } finally {
             RuntimeEnvironment.setFontScale(1f)
         }
+    }
+
+    @Test fun `the header padding is added to the display cutout inset and not replaced by it`() {
+        val scenario = showIdle(null)
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        fun titleBounds() = compose.onNode(hasText(app.getString(R.string.touch_test_title)), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val before = titleBounds()
+        assertThat(before.left).isEqualTo(24 * density)
+        val cutoutLeft = (48 * density).toInt()
+        val cutoutTop = (20 * density).toInt()
+        scenario.onActivity { activity ->
+            ViewCompat.dispatchApplyWindowInsets(
+                activity.window.decorView,
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(cutoutLeft, cutoutTop, 0, 0))
+                    .build(),
+            )
+        }
+        compose.waitForIdle()
+        val after = titleBounds()
+        // Lề trái vẫn 24 dp tính từ mép vùng an toàn; đệm trên 8 dp cộng thêm vào lề trên.
+        assertThat(after.left).isEqualTo(cutoutLeft + 24 * density)
+        assertThat(after.top).isGreaterThan(before.top + cutoutTop - 1f)
     }
 }
