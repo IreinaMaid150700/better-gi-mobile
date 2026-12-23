@@ -151,8 +151,11 @@ internal fun TouchTestScreen(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
                 verticalAlignment = Alignment.Top,
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    val choosing = current is TouchTestState.Idle || current is TouchTestState.Finished
+                val choosing = current is TouchTestState.Idle || current is TouchTestState.Finished
+                // Có dòng đỏ thì không cách giữa hàng chip và dòng đỏ (hàng chip đã có đệm vùng chạm 48 dp), để dòng đỏ xuống
+                // 2 dòng cùng nút chữ vẫn kết thúc không quá mép trên vùng làn.
+                val gap = if (block != null && choosing) 0.dp else Spacing.sm
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) {
                     FlowRow(
                         Modifier.selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.lg),

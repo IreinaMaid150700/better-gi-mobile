@@ -12,6 +12,7 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -323,6 +324,62 @@ class TouchTestResultUiTest : UiTestBase() {
             val panel = compose.onNodeWithTag(RESULT_PANEL_TAG).fetchSemanticsNode().boundsInRoot
             assertThat(panel.left).isWithin(1f).of(width * LANES_LEFT)
             assertThat(panel.right).isWithin(1f).of(width * LANES_RIGHT)
+        }
+    }
+
+    @Test fun `the autoskip red line says what to do and fits one line length`() {
+        val line = app.getString(R.string.touch_test_autoskip_busy)
+        assertThat(line.length).isAtMost(60)
+        assertThat(line).contains("Tắt AutoSkip")
+    }
+
+    @Test fun `each start block shows exactly one red line and hides the intro`() {
+        val a11y = app.getString(R.string.touch_test_need_a11y)
+        val autoSkip = app.getString(R.string.touch_test_autoskip_busy)
+        for (mode in TouchTestMode.entries) {
+            showIdle(StartBlock.ACCESSIBILITY, mode)
+            assertThat(count(a11y)).isEqualTo(1)
+            assertThat(count(autoSkip)).isEqualTo(0)
+            showIdle(StartBlock.AUTOSKIP, mode)
+            assertThat(count(a11y)).isEqualTo(0)
+            assertThat(count(autoSkip)).isEqualTo(1)
+            for (intro in listOf(R.string.touch_test_intro, R.string.touch_test_intro_game)) {
+                assertThat(count(app.getString(intro))).isEqualTo(0)
+            }
+            // Nút chữ của Trợ năng không xuất hiện ở dòng đỏ AutoSkip.
+            assertThat(count(app.getString(R.string.touch_test_need_a11y_action))).isEqualTo(0)
+        }
+    }
+
+    /** Số dòng của chữ có nội dung [text]. */
+    private fun lineCountOf(text: String): Int {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        return layouts.first().lineCount
+    }
+
+    @Test @Config(qualifiers = "w656dp-h360dp-land-480dpi")
+    fun `a red line that wraps to two lines still ends above the lane area at 100 percent`() {
+        showIdle(StartBlock.AUTOSKIP)
+        assertThat(lineCountOf(app.getString(R.string.touch_test_autoskip_busy))).isEqualTo(2)
+        assertNothingOnLaneArea(StartBlock.AUTOSKIP, TouchTestMode.GAME, listOf(1f))
+    }
+
+    @Test fun `at 130 percent the red line and the text button end above the lane circles`() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            for (block in StartBlock.entries) {
+                showIdle(block)
+                val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+                val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+                val circleTop = root.height * 0.66f - 28 * density
+                val bottoms = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot.bottom } +
+                    compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
+                assertThat(bottoms.max()).isLessThan(circleTop)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
         }
     }
 }
