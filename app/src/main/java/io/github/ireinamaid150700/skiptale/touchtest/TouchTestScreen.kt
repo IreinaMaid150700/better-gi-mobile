@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -167,7 +168,12 @@ internal fun TouchTestScreen(
                         StartBlock.ACCESSIBILITY -> Column {
                             InlineMessage(stringResource(R.string.touch_test_need_a11y))
                             // Cần nút ôm chữ và căn trái cùng dòng đỏ; AppButton rộng hết cột và căn giữa chữ nên không hợp ở đây.
-                            TextButton(onClick = onOpenAccessibility, modifier = Modifier.heightIn(min = 48.dp)) {
+                            // Đệm đầu bằng 0 để chữ thẳng hàng với tiêu đề và dòng đỏ (Spacing.xl từ mép), vẫn cao tối thiểu 48 dp.
+                            TextButton(
+                                onClick = onOpenAccessibility,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(start = 0.dp, top = Spacing.sm, end = Spacing.md, bottom = Spacing.sm),
+                            ) {
                                 Text(stringResource(R.string.touch_test_need_a11y_action))
                             }
                         }

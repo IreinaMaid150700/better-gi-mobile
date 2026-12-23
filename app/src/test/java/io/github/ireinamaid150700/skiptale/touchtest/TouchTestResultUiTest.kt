@@ -289,4 +289,16 @@ class TouchTestResultUiTest : UiTestBase() {
         assertWithMessage("focused nodes after each step: $focusedPerStep").that(steps).isEqualTo(1)
         assertWithMessage("focused nodes after each step: $focusedPerStep").that(focusedPerStep).containsExactly(1)
     }
+
+    @Test fun `the accessibility action text lines up with the title and the red line and the button stays 48 dp high`() {
+        showIdle(StartBlock.ACCESSIBILITY)
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        val margin = 24 * density
+        fun textLeft(text: String) = compose.onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        assertThat(textLeft(app.getString(R.string.touch_test_title))).isEqualTo(margin)
+        assertThat(textLeft(app.getString(R.string.touch_test_need_a11y_action))).isEqualTo(margin)
+        val button = compose.onNode(hasText(app.getString(R.string.touch_test_need_a11y_action))).fetchSemanticsNode().boundsInRoot
+        assertThat(button.height).isAtLeast(48 * density)
+        assertThat(button.width).isAtLeast(48 * density)
+    }
 }
