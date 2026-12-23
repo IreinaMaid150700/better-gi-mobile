@@ -1,13 +1,5 @@
 package io.github.ireinamaid150700.skiptale.touchtest
 
-import android.graphics.Bitmap
-import androidx.activity.ComponentActivity
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.ui.test.hasText
-import androidx.core.view.drawToBitmap
-import androidx.test.core.app.ActivityScenario
-import com.google.common.truth.Truth.assertThat
-import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
@@ -28,13 +20,7 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestInput
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestReport
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestScorer
-import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
 import io.github.ireinamaid150700.skiptale.core.touchtest.generateScenario
-import io.github.ireinamaid150700.skiptale.ui.UiTestBase
-import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
-import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Test
-import org.robolectric.annotation.Config
 import java.io.File
 import java.util.zip.GZIPInputStream
 
