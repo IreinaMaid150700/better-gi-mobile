@@ -21,6 +21,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
+import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionStatus
 import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestReport
 import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
@@ -37,6 +38,7 @@ import java.io.File
 class TouchTestResultUiTest : UiTestBase() {
     private var errorColor = Color.Unspecified
     private var normalColor = Color.Unspecified
+    private var markColor = Color.Unspecified
 
     private fun showResult(report: TouchTestReport, mode: TouchTestMode = TouchTestMode.GAME) {
         val state = MutableStateFlow<TouchTestState>(TouchTestState.Finished(report, File("log.csv")))
@@ -45,6 +47,7 @@ class TouchTestResultUiTest : UiTestBase() {
             SkipTaleTheme {
                 errorColor = MaterialTheme.colorScheme.error
                 normalColor = MaterialTheme.colorScheme.onSurface
+                markColor = MaterialTheme.colorScheme.onSurfaceVariant
                 TouchTestScreen(state, lit, null, mode, {}, {}, {}, {}, {}, {}, {})
             }
         }
@@ -56,6 +59,13 @@ class TouchTestResultUiTest : UiTestBase() {
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
         return layouts.first().layoutInput.style.color
+    }
+
+    /** Màu chữ của mọi node có chữ đúng bằng [text]. */
+    private fun colorsOfAll(text: String): List<Color> = compose.onAllNodesWithText(text).fetchSemanticsNodes().map { node ->
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        layouts.first().layoutInput.style.color
     }
 
     private fun count(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().size
@@ -79,14 +89,29 @@ class TouchTestResultUiTest : UiTestBase() {
         assertThat(count(app.getString(R.string.touch_test_dodge_not_scored))).isEqualTo(1)
     }
 
-    private fun assertUnscored(report: TouchTestReport, mode: TouchTestMode) {
-        assertThat(report.verdict).isEqualTo(Verdict.INVALID)
+    /** Đổi một tiêu chí quyết định thành NOT_RUN, như khi một bài chưa chạy. */
+    private fun withNotRunRow(report: TouchTestReport): TouchTestReport {
+        val index = report.criteria.indexOfFirst { it.status != CriterionStatus.INFO }
+        return report.copy(criteria = report.criteria.mapIndexed { i, c ->
+            if (i == index) c.copy(status = CriterionStatus.NOT_RUN, measured = null) else c
+        })
+    }
+
+    private fun assertUnscored(original: TouchTestReport, mode: TouchTestMode) {
+        assertThat(original.verdict).isEqualTo(Verdict.INVALID)
+        val report = withNotRunRow(original)
         showResult(report, mode)
         assertThat(count("✗")).isEqualTo(0)
         // Dấu ✓ duy nhất là của chip đang chọn.
         assertThat(count("✓")).isEqualTo(1)
         assertThat(count(app.getString(R.string.touch_test_unscored_header))).isEqualTo(1)
         assertThat(count("·")).isGreaterThan(0)
+        // Hàng chưa chạy cũng dùng dấu · như các hàng khác: mọi hàng tiêu chí đều có một dấu ·.
+        assertThat(report.criteria.any { it.status == CriterionStatus.NOT_RUN }).isTrue()
+        val shownRows = report.criteria.count { it.code != CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE }
+        assertThat(count("·")).isAtLeast(shownRows)
+        // Dấu · màu thường, không xanh (đạt) cũng không đỏ (trượt).
+        assertThat(colorsOfAll("·").all { it == markColor }).isTrue()
     }
 
     @Test fun `an invalid game run has no pass or fail marks and a header for the unscored figures`() {

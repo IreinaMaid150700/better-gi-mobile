@@ -407,13 +407,16 @@ private fun UnavoidableCancelsRow(u: UnavoidableCancels) {
 @Composable
 private fun CriterionRow(c: Criterion, scored: Boolean) {
     val colors = MaterialTheme.colorScheme
-    val (mark, color) = when {
-        // Lần chạy không hợp lệ: số đo chỉ để xem, không đạt hay trượt.
-        !scored && c.status != CriterionStatus.NOT_RUN -> "·" to colors.onSurfaceVariant
-        c.status == CriterionStatus.PASSED -> "✓" to colors.primary
-        c.status == CriterionStatus.FAILED -> "✗" to colors.error
-        c.status == CriterionStatus.INFO -> "·" to colors.onSurfaceVariant
-        else -> "–" to colors.onSurfaceVariant
+    // Lần chạy không hợp lệ: số đo chỉ để xem, không đạt hay trượt, kể cả hàng chưa chạy.
+    val (mark, color) = if (!scored) {
+        "·" to colors.onSurfaceVariant
+    } else {
+        when (c.status) {
+            CriterionStatus.PASSED -> "✓" to colors.primary
+            CriterionStatus.FAILED -> "✗" to colors.error
+            CriterionStatus.INFO -> "·" to colors.onSurfaceVariant
+            CriterionStatus.NOT_RUN -> "–" to colors.onSurfaceVariant
+        }
     }
     val value = when (c.status) {
         CriterionStatus.NOT_RUN -> stringResource(R.string.touch_test_not_run)
