@@ -110,7 +110,8 @@ class TouchTestResultUiTest : UiTestBase() {
         assertThat(mark.config.getOrNull(SemanticsProperties.Text)?.single()?.text).isEqualTo("·")
         assertThat(mark.textColor()).isEqualTo(markColor)
         // Mọi dấu · trên màn đều màu thường, không xanh (đạt) cũng không đỏ (trượt).
-        assertThat(compose.onAllNodesWithText("·").fetchSemanticsNodes().all { it.textColor() == markColor }).isTrue()
+        val colors = compose.onAllNodesWithText("·").fetchSemanticsNodes().map { it.textColor() }
+        assertThat(colors).containsExactlyElementsIn(List(colors.size) { markColor })
     }
 
     /** Node dấu đầu hàng của hàng tiêu chí có nhãn [label]: node đứng ngay trước nhãn trong cùng nhóm (hàng gồm dấu, nhãn, giá trị). */
@@ -240,8 +241,7 @@ class TouchTestResultUiTest : UiTestBase() {
     }
 
     @Test fun `no button or text of the accessibility off screen reaches the lane area at 100 and 130 percent`() {
-        assertNothingOnLaneArea(StartBlock.ACCESSIBILITY, TouchTestMode.GAME)
-        assertNothingOnLaneArea(StartBlock.ACCESSIBILITY, TouchTestMode.TAPS_AND_RANDOM)
+        for (mode in TouchTestMode.entries) assertNothingOnLaneArea(StartBlock.ACCESSIBILITY, mode)
     }
 
     @Test fun `no button or text of the plain waiting screens reaches the lane area at 100 percent`() {
