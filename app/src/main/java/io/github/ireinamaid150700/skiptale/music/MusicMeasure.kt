@@ -31,6 +31,7 @@ import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
 import io.github.ireinamaid150700.skiptale.core.music.ProbeSkipReason
 import io.github.ireinamaid150700.skiptale.core.music.ProfileFrame
 import io.github.ireinamaid150700.skiptale.core.music.RgbaFrame
+import io.github.ireinamaid150700.skiptale.core.music.distinctFrameTiming
 import io.github.ireinamaid150700.skiptale.core.music.estimateFallSpeed
 import io.github.ireinamaid150700.skiptale.core.music.frameTiming
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -419,11 +420,14 @@ object MusicMeasure {
             } else {
                 null
             }
+            val distinct = runCatching { distinctFrameTiming(profiles) }
+                .onFailure { AppLog.e("music measure distinct frame timing failed", it) }.getOrNull()
             return bareSummary(stopped).copy(
                 timing = timing,
                 refreshHz = pickStartMiddleEnd(refresh),
                 temperatureC = listOf(temperature.firstOrNull(), temperature.lastOrNull()),
                 fallSpeedPxPerMs = fall,
+                distinctTiming = distinct,
             )
         }
 

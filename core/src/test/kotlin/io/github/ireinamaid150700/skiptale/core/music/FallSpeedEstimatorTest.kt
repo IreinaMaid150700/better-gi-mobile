@@ -1,8 +1,12 @@
 package io.github.ireinamaid150700.skiptale.core.music
 
+import com.google.common.collect.Range
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
+import java.io.DataInputStream
+import java.io.EOFException
 import java.util.Random
+import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -81,7 +85,103 @@ class FallSpeedEstimatorTest {
         assertThat(estimateFallSpeed(frames(120), blockPx, minPairs = 100_000)).isNull()
     }
 
+    @Test
+    fun `Lan A captures give a fall speed between 0_61 and 0_67 px per ms`() {
+        // Tech lead theo bông hoa vàng ở làn 1 qua ảnh cột c002158 tới c002171: 0,61 tới 0,67 px/ms.
+        val est = estimateFallSpeed(lanA().captures, LAN_A_BLOCK_PX)!!
+        assertThat(est).isIn(Range.closed(0.61, 0.67))
+    }
+
+    @Test
+    fun `duplicate captures do not change the fall speed`() {
+        val lanA = lanA()
+        assertThat(lanA.distinct.size).isLessThan(lanA.captures.size)
+        assertThat(estimateFallSpeed(lanA.captures, LAN_A_BLOCK_PX)).isEqualTo(estimateFallSpeed(lanA.distinct, LAN_A_BLOCK_PX))
+
+        // Mỗi khung game được chụp hai lần, lần sau cách nửa khung và giống hệt từng byte.
+        val game = frames(120)
+        val doubled = game.flatMap { listOf(it, ProfileFrame(it.timestampNanos + frameNs / 2, it.lanes.map(FloatArray::copyOf))) }
+        assertThat(estimateFallSpeed(doubled, blockPx)).isEqualTo(estimateFallSpeed(game, blockPx))
+    }
+
+    @Test
+    fun `game frames captured twice count once at the game frame interval`() {
+        val game = frames(120)
+        val doubled = game.flatMap { listOf(it, ProfileFrame(it.timestampNanos + frameNs / 2, it.lanes.map(FloatArray::copyOf))) }
+        val timing = distinctFrameTiming(doubled)!!
+        assertThat(timing.fps).isWithin(0.01).of(60.0)
+        assertThat(timing.intervalP50Ms).isWithin(0.001).of(frameNs / 1e6)
+        assertThat(timing.intervalP99Ms).isWithin(0.001).of(frameNs / 1e6)
+    }
+
+    @Test
+    fun `intervals that start on a frame without notes are not counted`() {
+        // 60 khung có nốt ở 60 fps, rồi nốt hết; nền chỉ đổi mỗi 100 ms (nhấp nháy cả cột, không có nốt).
+        val notes = frames(60)
+        val quietStart = notes.last().timestampNanos + frameNs
+        val quiet = frames(10, noteLanes = emptySet(), flicker = 8f).mapIndexed { k, f ->
+            ProfileFrame(quietStart + k * 100_000_000L, f.lanes)
+        }
+        val timing = distinctFrameTiming(notes + quiet)!!
+        assertThat(timing.intervalP99Ms).isWithin(0.001).of(frameNs / 1e6)
+        assertThat(timing.fps).isWithin(0.01).of(60.0)
+    }
+
+    @Test
+    fun `no interval with a note gives null timing`() {
+        assertThat(distinctFrameTiming(frames(120, noteLanes = emptySet(), flicker = 8f))).isNull()
+        assertThat(distinctFrameTiming(frames(1))).isNull()
+    }
+
+    @Test
+    fun `Lan A shows about 45 distinct game frames per second`() {
+        // 863 lần chụp trong 10 s, 451 hình khác nhau: máy chụp khoảng 86 lần mỗi giây, game vẽ khoảng 45 khung.
+        val lanA = lanA()
+        val timing = distinctFrameTiming(lanA.captures)!!
+        assertThat(timing.fps).isIn(Range.closed(44.0, 46.0))
+        assertThat(timing.intervalP50Ms).isIn(Range.closed(21.0, 23.0))
+        assertThat(timing.intervalP99Ms).isAtLeast(timing.intervalP50Ms)
+        assertThat(distinctFrameTiming(lanA.distinct)).isEqualTo(timing)
+    }
+
+    /** Các lần chụp của Lần A và riêng những lần chụp có hình khác lần trước, theo cờ ghi trong tệp. */
+    private class Captures(val captures: List<ProfileFrame>, val distinct: List<ProfileFrame>)
+
+    /**
+     * 10 giây hồ sơ cột của Lần A (log 20261223-182009, khung 1726 tới 2588, gồm cả các khung tech lead dùng để đo).
+     * Chỉ có độ sáng dải giữa của cột làn, không có ảnh hay UID.
+     *
+     * Định dạng, lặp lại cho từng lần chụp: mốc ns (8 byte big-endian), một byte cờ (1 = dải giữa giống hệt lần chụp
+     * trước, 0 = mới). Cờ 0 thì theo sau là 6 × 58 số 2 byte big-endian: tổng R+G+B của dải giữa ở từng khối, theo làn
+     * rồi theo khối. Chia 3 cho ra đúng giá trị `FrameSample.coreLuma`.
+     */
+    private fun lanA(): Captures {
+        val captures = ArrayList<ProfileFrame>()
+        val distinct = ArrayList<ProfileFrame>()
+        val stream = requireNotNull(javaClass.getResourceAsStream("/music/lan-a-profile.bin.gz"))
+        DataInputStream(GZIPInputStream(stream).buffered()).use { input ->
+            var last: List<FloatArray>? = null
+            while (true) {
+                val ts = try { input.readLong() } catch (_: EOFException) { break }
+                val lanes = if (input.readByte().toInt() == 1) {
+                    requireNotNull(last).map(FloatArray::copyOf)
+                } else {
+                    List(LAN_A_LANES) { FloatArray(LaneGeometry.PROFILE_BLOCKS) { input.readUnsignedShort() / 3f } }.also {
+                        distinct += ProfileFrame(ts, it)
+                    }
+                }
+                captures += ProfileFrame(ts, lanes)
+                last = lanes
+            }
+        }
+        return Captures(captures, distinct)
+    }
+
     private companion object {
         const val SPEED = 0.8
+        const val LAN_A_LANES = 6
+
+        /** Cột Lần A cao 973 − 509 = 464 px, chia 58 khối. */
+        const val LAN_A_BLOCK_PX = 464 / LaneGeometry.PROFILE_BLOCKS
     }
 }

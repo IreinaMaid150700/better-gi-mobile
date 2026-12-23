@@ -3,6 +3,8 @@ package io.github.ireinamaid150700.skiptale.core.music
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+private const val NS_PER_MS = 1_000_000.0
+
 /** Khoảng cách ngắn nhất giữa hai khung liền nhau để một cặp được dùng, ms. Ngắn hơn thì độ dời quá nhỏ để đo. */
 const val FALL_MIN_PAIR_GAP_MS = 5.0
 
@@ -28,6 +30,9 @@ class ProfileFrame(val timestampNanos: Long, val lanes: List<FloatArray>)
  * Tốc độ rơi ước được, pixel mỗi ms, hoặc `null` khi không đủ dữ liệu.
  *
  * Cách tính:
+ * - Bỏ khung trùng trước (xem [distinctFrames]): máy chụp nhanh hơn game vẽ, nên một khung game thường được chụp hai
+ *   lần. Nếu giữ, cặp "lần chụp sau, khung game kế" có độ dời của cả một khung game mà khoảng cách chỉ nửa khung, làm
+ *   tốc độ gấp đôi (Lần A: 1,20 thay vì 0,62 px/ms).
  * - Nền đứng yên bị trừ đi: với mỗi làn, nền của mỗi khối là trung vị độ sáng của khối đó qua mọi khung.
  *   Phần dư bằng hồ sơ trừ nền.
  * - Với mỗi làn và mỗi cặp khung liền nhau có khoảng cách trong [[FALL_MIN_PAIR_GAP_MS], [FALL_MAX_PAIR_GAP_MS]] ms,
@@ -43,26 +48,105 @@ class ProfileFrame(val timestampNanos: Long, val lanes: List<FloatArray>)
  */
 fun estimateFallSpeed(frames: List<ProfileFrame>, blockPx: Int, minPairs: Int = 20): Double? {
     require(blockPx > 0) { "blockPx $blockPx" }
-    if (frames.size < 2) return null
-    val laneCount = frames.minOf { it.lanes.size }
+    val distinct = distinctFrames(frames)
     val speeds = ArrayList<Double>()
-    for (lane in 0 until laneCount) {
-        val blocks = frames[0].lanes[lane].size
-        val usable = frames.filter { it.lanes[lane].size == blocks }
-        if (usable.size < 2 || blocks < 2) continue
-        val baseline = FloatArray(blocks) { b -> median(DoubleArray(usable.size) { usable[it].lanes[lane][b].toDouble() }).toFloat() }
-        val residuals = usable.map { f -> FloatArray(blocks) { f.lanes[lane][it] - baseline[it] } }
-        val energies = residuals.map { r -> centeredEnergy(r) }
-        for (i in 0 until usable.size - 1) {
-            val dtMs = (usable[i + 1].timestampNanos - usable[i].timestampNanos) / 1_000_000.0
+    for (lane in laneResiduals(distinct)) {
+        for (k in 0 until lane.frames.size - 1) {
+            val dtMs = (lane.frames[k + 1].timestampNanos - lane.frames[k].timestampNanos) / NS_PER_MS
             if (dtMs < FALL_MIN_PAIR_GAP_MS || dtMs > FALL_MAX_PAIR_GAP_MS) continue
-            if (energies[i] < FALL_MIN_RESIDUAL_ENERGY || energies[i + 1] < FALL_MIN_RESIDUAL_ENERGY) continue
-            val shift = bestShift(residuals[i], residuals[i + 1]) ?: continue
+            if (!lane.hasNote(k) || !lane.hasNote(k + 1)) continue
+            val shift = bestShift(lane.residuals[k], lane.residuals[k + 1]) ?: continue
             speeds += shift * blockPx / dtMs
         }
     }
     if (speeds.size < minPairs) return null
     return median(speeds.toDoubleArray())
+}
+
+/**
+ * Nhịp vẽ của game, đo trên các khung game khác nhau (xem [distinctFrames]), khác với nhịp chụp ở [FrameTiming].
+ *
+ * @property intervals số khoảng cách được tính.
+ * @property fps số khung game khác nhau mỗi giây: [intervals] chia cho tổng độ dài các khoảng đó.
+ * @property intervalP50Ms trung vị khoảng cách giữa hai khung game khác nhau liền nhau, ms.
+ * @property intervalP99Ms phân vị 99 của khoảng cách đó, ms.
+ */
+data class DistinctFrameTiming(val intervals: Int, val fps: Double, val intervalP50Ms: Double, val intervalP99Ms: Double)
+
+/**
+ * Nhịp khung game khác nhau trong [frames], hoặc `null` khi không có khoảng nào được tính.
+ *
+ * Chỉ tính những lúc có ít nhất một nốt trong vùng đọc: khoảng từ một khung tới khung khác nhau kế tiếp được tính khi
+ * khung đầu có nốt ở ít nhất một làn (năng lượng phần dư từ [FALL_MIN_RESIDUAL_ENERGY], cùng cách trừ nền với
+ * [estimateFallSpeed]). Lúc không có nốt, hình có thể đứng yên lâu mà game vẫn vẽ đều, nên khoảng đó không nói gì về
+ * nhịp vẽ. Phân vị dùng rank gần nhất, giống [frameTiming].
+ */
+fun distinctFrameTiming(frames: List<ProfileFrame>): DistinctFrameTiming? {
+    val distinct = distinctFrames(frames)
+    val withNote = BooleanArray(distinct.size)
+    for (lane in laneResiduals(distinct)) {
+        for (k in lane.frames.indices) if (lane.hasNote(k)) withNote[lane.frameIndices[k]] = true
+    }
+    val intervals = (0 until distinct.size - 1).filter { withNote[it] }
+        .map { distinct[it + 1].timestampNanos - distinct[it].timestampNanos }
+        .sorted()
+    if (intervals.isEmpty()) return null
+    val totalNs = intervals.sum()
+    return DistinctFrameTiming(
+        intervals = intervals.size,
+        fps = if (totalNs > 0) intervals.size * 1e9 / totalNs else 0.0,
+        intervalP50Ms = nearestRank(intervals, 50)!! / NS_PER_MS,
+        intervalP99Ms = nearestRank(intervals, 99)!! / NS_PER_MS,
+    )
+}
+
+/**
+ * Các khung game khác nhau trong [frames]: bỏ khung mà hồ sơ cột ở mọi làn giống hệt khung ngay trước nó. Khung giữ
+ * lại mang mốc của lần chụp đầu tiên, tức lúc hình đó xuất hiện sớm nhất mà máy thấy.
+ */
+internal fun distinctFrames(frames: List<ProfileFrame>): List<ProfileFrame> {
+    val out = ArrayList<ProfileFrame>(frames.size)
+    for ((i, frame) in frames.withIndex()) {
+        if (i > 0 && sameProfile(frames[i - 1], frame)) continue
+        out += frame
+    }
+    return out
+}
+
+private fun sameProfile(a: ProfileFrame, b: ProfileFrame): Boolean =
+    a.lanes.size == b.lanes.size && a.lanes.indices.all { a.lanes[it].contentEquals(b.lanes[it]) }
+
+/**
+ * Phần dư của một làn sau khi trừ nền, trên những khung có cùng số khối với khung đầu ở làn đó.
+ *
+ * @property frameIndices chỉ số trong danh sách khung đưa vào của từng khung được dùng.
+ */
+private class LaneResidual(
+    val frames: List<ProfileFrame>,
+    val frameIndices: IntArray,
+    val residuals: List<FloatArray>,
+    private val energies: DoubleArray,
+) {
+    /** Khung thứ [k] (trong [frames]) có nốt trong vùng đọc ở làn này: năng lượng phần dư từ [FALL_MIN_RESIDUAL_ENERGY]. */
+    fun hasNote(k: Int): Boolean = energies[k] >= FALL_MIN_RESIDUAL_ENERGY
+}
+
+/**
+ * Phần dư từng làn của [frames]: nền mỗi khối là trung vị độ sáng của khối đó qua mọi khung dùng được; làn có dưới
+ * 2 khung dùng được hoặc dưới 2 khối bị bỏ.
+ */
+private fun laneResiduals(frames: List<ProfileFrame>): List<LaneResidual> {
+    if (frames.size < 2) return emptyList()
+    val laneCount = frames.minOf { it.lanes.size }
+    return (0 until laneCount).mapNotNull { lane ->
+        val blocks = frames[0].lanes[lane].size
+        val indices = frames.indices.filter { frames[it].lanes[lane].size == blocks }.toIntArray()
+        if (indices.size < 2 || blocks < 2) return@mapNotNull null
+        val usable = indices.map { frames[it] }
+        val baseline = FloatArray(blocks) { b -> median(DoubleArray(usable.size) { usable[it].lanes[lane][b].toDouble() }).toFloat() }
+        val residuals = usable.map { f -> FloatArray(blocks) { f.lanes[lane][it] - baseline[it] } }
+        LaneResidual(usable, indices, residuals, DoubleArray(residuals.size) { centeredEnergy(residuals[it]) })
+    }
 }
 
 /** Độ dời (khối, có phần lẻ) làm tương quan lớn nhất, hoặc `null` khi cặp không đạt các ngưỡng. */

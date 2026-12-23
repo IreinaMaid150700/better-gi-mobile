@@ -307,6 +307,12 @@ class MeasureRecorder(
         put("refresh.hz.start_middle_end", summary.refreshHz.joinToString(",") { it?.toString().orEmpty() })
         put("temperature.c.start_end", summary.temperatureC.joinToString(",") { it?.toString().orEmpty() })
         put("fall.speed.px_per_ms", summary.fallSpeedPxPerMs?.let(::fmt))
+        summary.distinctTiming.let { d ->
+            put("distinct.intervals", d?.intervals)
+            put("distinct.fps", d?.fps?.let(::fmt))
+            put("distinct.interval.p50.ms", d?.intervalP50Ms?.let(::fmt))
+            put("distinct.interval.p99.ms", d?.intervalP99Ms?.let(::fmt))
+        }
         put("probes.total", summary.probes.size)
         put("probes.lit", summary.probes.count { it.roundTripMs != null })
         put("probes.accepted", summary.probes.count { it.accepted })

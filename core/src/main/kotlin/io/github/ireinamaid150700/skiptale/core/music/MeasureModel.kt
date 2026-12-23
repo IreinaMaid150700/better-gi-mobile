@@ -128,6 +128,8 @@ enum class MeasureStopReason {
  * @property refreshHz tần số quét đọc ở đầu, giữa và cuối lần đo (phần tử `null` khi không đọc được).
  * @property temperatureC nhiệt độ máy (pin) ở đầu và cuối lần đo, độ C.
  * @property fallSpeedPxPerMs tốc độ rơi ước được, pixel mỗi ms; `null` khi không ước được.
+ * @property distinctTiming nhịp khung game khác nhau lúc có nốt trong vùng đọc, trên cùng các khung dùng để ước tốc độ
+ *   rơi; `null` khi không tính được.
  * @property touchPattern kiểu chạm của bài; `null` khi chưa có luật nhận nốt đủ tin cậy.
  * @property probingEnd chạm thử kết thúc thế nào; `null` khi chưa thấy làn hoặc không có chạm thử.
  */
@@ -142,4 +144,5 @@ data class MeasureSummary(
     val probes: List<ProbeResult>,
     val touchPattern: TouchPattern?,
     val probingEnd: ProbingEnd? = null,
+    val distinctTiming: DistinctFrameTiming? = null,
 )

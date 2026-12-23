@@ -2,6 +2,7 @@ package io.github.ireinamaid150700.skiptale.music
 
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.music.ColumnPlan
+import io.github.ireinamaid150700.skiptale.core.music.DistinctFrameTiming
 import io.github.ireinamaid150700.skiptale.core.music.MeasureStopReason
 import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
 import io.github.ireinamaid150700.skiptale.core.music.ProbeResult
@@ -18,8 +19,12 @@ class MeasureRecorderTest {
 
     private val plan = ColumnPlan(windowsMs = listOf(15_000L, 15_000L), burstFrames = 60, sparseMinGapMs = 125)
 
-    private fun finish(recorder: MeasureRecorder, probingEnd: ProbingEnd? = null) = recorder.finish(
-        MeasureSummary(0L, MeasureStopReason.USER, null, null, emptyList(), emptyList(), null, emptyList(), null, probingEnd),
+    private fun finish(
+        recorder: MeasureRecorder,
+        probingEnd: ProbingEnd? = null,
+        distinctTiming: DistinctFrameTiming? = null,
+    ) = recorder.finish(
+        MeasureSummary(0L, MeasureStopReason.USER, null, null, emptyList(), emptyList(), null, emptyList(), null, probingEnd, distinctTiming),
         emptyMap(),
     )
 
@@ -62,5 +67,20 @@ class MeasureRecorderTest {
         finish(MeasureRecorder(noLanes, 1188, 540, plan))
         assertThat(summaryOf(noLanes).getProperty("probes.end.reason")).isEmpty()
         assertThat(summaryOf(noLanes).getProperty("probes.sent")).isEmpty()
+    }
+
+    @Test fun `the summary has the distinct game frame rate and intervals, blank when not computed`() {
+        val timed = tmp.newFolder("timed")
+        finish(MeasureRecorder(timed, 1188, 540, plan), distinctTiming = DistinctFrameTiming(450, 45.0336, 22.118229, 35.910469))
+        val summary = summaryOf(timed)
+        assertThat(summary.getProperty("distinct.intervals")).isEqualTo("450")
+        assertThat(summary.getProperty("distinct.fps")).isEqualTo("45.034")
+        assertThat(summary.getProperty("distinct.interval.p50.ms")).isEqualTo("22.118")
+        assertThat(summary.getProperty("distinct.interval.p99.ms")).isEqualTo("35.910")
+
+        val untimed = tmp.newFolder("untimed")
+        finish(MeasureRecorder(untimed, 1188, 540, plan))
+        assertThat(summaryOf(untimed).getProperty("distinct.fps")).isEmpty()
+        assertThat(summaryOf(untimed).getProperty("distinct.interval.p99.ms")).isEmpty()
     }
 }
