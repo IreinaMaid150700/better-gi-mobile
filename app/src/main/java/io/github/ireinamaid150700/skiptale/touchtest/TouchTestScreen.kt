@@ -137,7 +137,7 @@ internal fun TouchTestScreen(
         }
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg),
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
                 verticalAlignment = Alignment.Top,
             ) {
@@ -164,8 +164,10 @@ internal fun TouchTestScreen(
                     // Có dòng đỏ thì ẩn lời giới thiệu để phần đầu không lấn xuống vùng làn.
                     if (block == null || !choosing) StatusText(current, mode)
                     when (block) {
-                        StartBlock.ACCESSIBILITY -> {
+                        // Dòng đỏ và nút liền nhau (không cách), để cả cụm nằm trên vùng làn ở cỡ chữ 130%.
+                        StartBlock.ACCESSIBILITY -> Column {
                             InlineMessage(stringResource(R.string.touch_test_need_a11y))
+                            // Không dùng AppButton: nó luôn rộng hết cột và căn giữa chữ, không căn trái cùng dòng đỏ được.
                             TextButton(onClick = onOpenAccessibility, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text(stringResource(R.string.touch_test_need_a11y_action))
                             }

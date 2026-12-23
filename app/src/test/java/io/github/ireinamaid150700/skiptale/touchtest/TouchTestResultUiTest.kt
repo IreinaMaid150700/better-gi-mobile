@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -12,11 +13,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.ireinamaid150700.skiptale.R
-import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
 import io.github.ireinamaid150700.skiptale.core.touchtest.CriterionCode
 import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestReport
@@ -25,6 +28,7 @@ import io.github.ireinamaid150700.skiptale.ui.UiTestBase
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -161,46 +165,80 @@ class TouchTestResultUiTest : UiTestBase() {
         compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(R.string.touch_test_mode_game))).assertIsNotSelected()
     }
 
-    private var lanePoints: List<LanePoint> = emptyList()
-
-    /** Màn chờ (Idle) có [block]; ghi lại điểm các làn mà màn báo ra. */
+    /** Màn chờ (Idle) có [block]. */
     private fun showIdle(block: StartBlock?, mode: TouchTestMode = TouchTestMode.GAME) {
         val state = MutableStateFlow<TouchTestState>(TouchTestState.Idle)
         val lit = mutableStateListOf(false, false, false, false, false, false)
-        show { SkipTaleTheme { TouchTestScreen(state, lit, block, mode, {}, { lanePoints = it }, {}, {}, {}, {}, {}) } }
+        show { SkipTaleTheme { TouchTestScreen(state, lit, block, mode, {}, {}, {}, {}, {}, {}, {}) } }
     }
 
-    private val density get() = app.resources.displayMetrics.density
+    /** Mép trên vùng làn: nền các làn bắt đầu ở 0,4 chiều cao màn. */
+    private val laneAreaTop get() = 0.4f * compose.onRoot().fetchSemanticsNode().boundsInRoot.height
 
-    /** Đỉnh các vòng làn, px: điểm chạm của làn trừ bán kính vòng 28 dp. */
-    private val laneCircleTop get() = lanePoints.minOf { it.y } - 28 * density
+    /**
+     * Mọi nút (kể cả vùng chạm tối thiểu, vì bounds của node đã gồm vùng đó) và mọi dòng chữ phải nằm hẳn trên vùng làn
+     * ([laneAreaTop]) ở cỡ chữ 100% và 130%.
+     */
+    private fun assertNothingOnLaneArea(block: StartBlock?, mode: TouchTestMode, scales: List<Float> = listOf(1f, 1.3f)) {
+        for (scale in scales) {
+            RuntimeEnvironment.setFontScale(scale)
+            try {
+                showIdle(block, mode)
+                val limit = laneAreaTop
+                val clickable = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+                val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
+                assertThat(clickable).isNotEmpty()
+                for (n in clickable + texts) {
+                    assertWithMessage("scale $scale block $block mode $mode node ${n.config}").that(n.boundsInRoot.bottom).isAtMost(limit)
+                }
+            } finally {
+                RuntimeEnvironment.setFontScale(1f)
+            }
+        }
+    }
 
-    @Test fun `the accessibility off screen hides the intro and keeps buttons and text off the lanes`() {
+    @Test fun `the accessibility off screen hides the intro and keeps the buttons in their columns`() {
         showIdle(StartBlock.ACCESSIBILITY)
         assertThat(count(app.getString(R.string.touch_test_intro_game))).isEqualTo(0)
         assertThat(count(app.getString(R.string.touch_test_intro))).isEqualTo(0)
         assertThat(count(app.getString(R.string.touch_test_need_a11y))).isEqualTo(1)
-
         fun bounds(text: String) = compose.onNode(hasText(text)).fetchSemanticsNode().boundsInRoot
         val action = bounds(app.getString(R.string.touch_test_need_a11y_action))
         val start = bounds(app.getString(R.string.touch_test_start))
         val close = bounds(app.getString(R.string.touch_test_close))
-        val message = bounds(app.getString(R.string.touch_test_need_a11y))
         // Nút Mở cài đặt Trợ năng nằm bên trái, cột nút bên phải chỉ còn Bắt đầu và Đóng.
         assertThat(action.right).isLessThan(start.left)
-        assertThat(action.center.x).isLessThan(start.center.x)
         assertThat(start.left).isEqualTo(close.left)
         compose.onAllNodes(hasText(app.getString(R.string.touch_test_need_a11y_action))).assertCountEquals(1)
-        // Mọi nút và dòng chữ nằm trên đỉnh vòng làn.
-        for (b in listOf(action, start, close, message)) assertThat(b.bottom).isAtMost(laneCircleTop)
     }
 
-    @Test fun `the idle screens keep every button above the lane circles`() {
-        for (mode in TouchTestMode.entries) {
-            showIdle(null, mode)
-            fun bottom(text: String) = compose.onNode(hasText(text)).fetchSemanticsNode().boundsInRoot.bottom
-            assertThat(bottom(app.getString(R.string.touch_test_start))).isAtMost(laneCircleTop)
-            assertThat(bottom(app.getString(R.string.touch_test_close))).isAtMost(laneCircleTop)
+    @Test fun `no button or text of the accessibility off screen reaches the lane area at 100 and 130 percent`() {
+        assertNothingOnLaneArea(StartBlock.ACCESSIBILITY, TouchTestMode.GAME)
+        assertNothingOnLaneArea(StartBlock.ACCESSIBILITY, TouchTestMode.TAPS_AND_RANDOM)
+    }
+
+    @Test fun `no button or text of the plain waiting screens reaches the lane area at 100 percent`() {
+        // Chỉ ở chữ 100%: lời giới thiệu 3 dòng ở chữ 130% còn lấn xuống nền làn (có từ trước, ngoài phạm vi vòng này).
+        for (mode in TouchTestMode.entries) assertNothingOnLaneArea(null, mode, listOf(1f))
+    }
+
+    @Test fun `no button or text of the autoskip busy screen reaches the lane area at 100 and 130 percent`() {
+        assertNothingOnLaneArea(StartBlock.AUTOSKIP, TouchTestMode.GAME)
+    }
+
+    private fun subtree(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap { subtree(it) }
+
+    @Test fun `each mode chip has exactly one click node and one focus target`() {
+        showResult(TouchTestReports.gameReport(), TouchTestMode.GAME)
+        val chips = compose.onAllNodes(hasRole(Role.RadioButton), useUnmergedTree = true).fetchSemanticsNodes()
+        assertThat(chips).hasSize(2)
+        for (chip in chips) {
+            val nodes = subtree(chip)
+            val label = nodes.firstNotNullOf { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
+            val clicks = nodes.count { it.config.contains(SemanticsActions.OnClick) }
+            val focus = nodes.count { it.config.contains(SemanticsProperties.Focused) }
+            assertWithMessage("click nodes of $label").that(clicks).isEqualTo(1)
+            assertWithMessage("focus targets of $label").that(focus).isEqualTo(1)
         }
     }
 }
