@@ -299,8 +299,9 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
         }
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(body, style = MaterialTheme.typography.bodyMedium)
-        report.dodge?.let { DodgeLines(it, report.verdict) }
-        val (deciding, reference) = splitCriteria(report.criteria)
+        report.dodge?.let { DodgeLines(it, report.verdict, dodgeCancelsIsError(report)) }
+        // Số lần hệ thống hủy ở chỗ app tưởng là né được đã có ở hàng quyết định của Bài 3 và ở dòng "Hủy do hệ thống".
+        val (deciding, reference) = splitCriteria(report.criteria.filter { it.code != CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE })
         val scored = report.verdict != Verdict.INVALID
         if (!scored) {
             Text(
@@ -338,9 +339,16 @@ internal fun dodgeStatusLabel(dodge: DodgeSummary, verdict: Verdict): Int = when
     else -> R.string.touch_test_dodge_not_run
 }
 
+/**
+ * Dòng "Hủy do hệ thống" chỉ đỏ khi hàng quyết định tương ứng ([CriterionCode.GAME_UNEXPLAINED_CANCELS]) hiện ✗, tức lần chạy
+ * hợp lệ và tiêu chí trượt; ngược lại màu thường.
+ */
+internal fun dodgeCancelsIsError(report: TouchTestReport): Boolean = report.verdict != Verdict.INVALID &&
+    report.criteria.any { it.code == CriterionCode.GAME_UNEXPLAINED_CANCELS && it.status == CriterionStatus.FAILED }
+
 /** Hai dòng tóm tắt luật né của Bài 3: kết quả và số lần hủy do hệ thống. */
 @Composable
-private fun DodgeLines(dodge: DodgeSummary, verdict: Verdict) {
+private fun DodgeLines(dodge: DodgeSummary, verdict: Verdict, cancelsIsError: Boolean) {
     val style = MaterialTheme.typography.bodyMedium
     Text(stringResource(dodgeStatusLabel(dodge, verdict)), style = style, fontWeight = FontWeight.SemiBold)
     if (dodge.status == PartStatus.NOT_RUN) return
@@ -351,7 +359,7 @@ private fun DodgeLines(dodge: DodgeSummary, verdict: Verdict) {
         else -> Text(
             stringResource(R.string.touch_test_dodge_cancels_unexplained, dodge.cancelEvents, dodge.unexplainedCancels),
             style = style,
-            color = MaterialTheme.colorScheme.error,
+            color = if (cancelsIsError) MaterialTheme.colorScheme.error else Color.Unspecified,
         )
     }
 }
