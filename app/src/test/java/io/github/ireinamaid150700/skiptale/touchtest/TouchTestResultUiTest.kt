@@ -44,4 +44,29 @@ class TouchTestResultUiTest : UiTestBase() {
         showResult(report)
         assertThat(count(app.getString(R.string.touch_test_dodge_not_scored))).isEqualTo(1)
     }
+
+    private fun assertUnscored(report: TouchTestReport, mode: TouchTestMode) {
+        assertThat(report.verdict).isEqualTo(Verdict.INVALID)
+        showResult(report, mode)
+        assertThat(count("✗")).isEqualTo(0)
+        // Dấu ✓ duy nhất là của chip đang chọn.
+        assertThat(count("✓")).isEqualTo(1)
+        assertThat(count(app.getString(R.string.touch_test_unscored_header))).isEqualTo(1)
+        assertThat(count("·")).isGreaterThan(0)
+    }
+
+    @Test fun `an invalid game run has no pass or fail marks and a header for the unscored figures`() {
+        assertUnscored(TouchTestReports.gameReport(cancelAtMs = 660, unavoidableAtMs = 600, interruptAtMs = 1000), TouchTestMode.GAME)
+        assertUnscored(TouchTestReports.gameReport(interruptAtMs = 500), TouchTestMode.GAME)
+    }
+
+    @Test fun `an invalid part one and two run has no pass or fail marks and a header for the unscored figures`() {
+        assertUnscored(TouchTestReports.tapsRandomReport(invalid = true), TouchTestMode.TAPS_AND_RANDOM)
+    }
+
+    @Test fun `a valid run keeps its marks and has no unscored header`() {
+        showResult(TouchTestReports.gameReport(cancelAtMs = 660, unavoidableAtMs = 600))
+        assertThat(count("✗")).isGreaterThan(0)
+        assertThat(count(app.getString(R.string.touch_test_unscored_header))).isEqualTo(0)
+    }
 }

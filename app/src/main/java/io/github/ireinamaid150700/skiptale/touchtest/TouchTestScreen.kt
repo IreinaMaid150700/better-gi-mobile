@@ -301,7 +301,15 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
         Text(body, style = MaterialTheme.typography.bodyMedium)
         report.dodge?.let { DodgeLines(it, report.verdict) }
         val (deciding, reference) = splitCriteria(report.criteria)
-        deciding.forEach { CriterionRow(it) }
+        val scored = report.verdict != Verdict.INVALID
+        if (!scored) {
+            Text(
+                stringResource(R.string.touch_test_unscored_header),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        deciding.forEach { CriterionRow(it, scored) }
         val unavoidable = report.dodge?.unavoidableCancels.orEmpty()
         if (reference.isNotEmpty() || unavoidable.isNotEmpty()) {
             Text(
@@ -310,7 +318,7 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Spacing.sm),
             )
-            reference.forEach { CriterionRow(it) }
+            reference.forEach { CriterionRow(it, scored) }
             unavoidable.forEach { UnavoidableCancelsRow(it) }
         }
         Text(
@@ -383,13 +391,15 @@ private fun UnavoidableCancelsRow(u: UnavoidableCancels) {
 }
 
 @Composable
-private fun CriterionRow(c: Criterion) {
+private fun CriterionRow(c: Criterion, scored: Boolean) {
     val colors = MaterialTheme.colorScheme
-    val (mark, color) = when (c.status) {
-        CriterionStatus.PASSED -> "✓" to colors.primary
-        CriterionStatus.FAILED -> "✗" to colors.error
-        CriterionStatus.INFO -> "·" to colors.onSurfaceVariant
-        CriterionStatus.NOT_RUN -> "–" to colors.onSurfaceVariant
+    val (mark, color) = when {
+        // Lần chạy không hợp lệ: số đo chỉ để xem, không đạt hay trượt.
+        !scored && c.status != CriterionStatus.NOT_RUN -> "·" to colors.onSurfaceVariant
+        c.status == CriterionStatus.PASSED -> "✓" to colors.primary
+        c.status == CriterionStatus.FAILED -> "✗" to colors.error
+        c.status == CriterionStatus.INFO -> "·" to colors.onSurfaceVariant
+        else -> "–" to colors.onSurfaceVariant
     }
     val value = when (c.status) {
         CriterionStatus.NOT_RUN -> stringResource(R.string.touch_test_not_run)
@@ -403,7 +413,7 @@ private fun CriterionRow(c: Criterion) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         MarkCell(mark, color)
         Text(stringResource(criterionLabel(c)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = if (c.status == CriterionStatus.FAILED) colors.error else colors.onSurface)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = if (scored && c.status == CriterionStatus.FAILED) colors.error else colors.onSurface)
     }
 }
 
