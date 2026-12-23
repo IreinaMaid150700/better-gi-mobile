@@ -70,4 +70,5 @@
     <color name="st_bubble_waiting">#AD1478</color>
     <color name="st_bubble_measure_ready">#00639B</color>
     <color name="st_bubble_measure_running">#B3261E</color>
+    <color name="st_bubble_measure_stopping">#5F6368</color>
 </resources>

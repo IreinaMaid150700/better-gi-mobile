@@ -259,6 +259,8 @@ internal data class BubbleStyle(@DrawableRes val icon: Int, @ColorRes val color:
 internal fun bubbleStyle(status: RunnerStatus, tool: ExclusiveTool, measure: MeasureStatus): BubbleStyle = when {
     tool == ExclusiveTool.MUSIC_MEASURE && measure is MeasureStatus.Running ->
         BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_running, R.string.overlay_measure_running)
+    tool == ExclusiveTool.MUSIC_MEASURE && measure is MeasureStatus.Stopping ->
+        BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_stopping, R.string.overlay_measure_stopping)
     tool == ExclusiveTool.MUSIC_MEASURE ->
         BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_ready, R.string.overlay_measure_ready)
     else -> BubbleStyle(bubbleIcon(status), bubbleColor(status), bubbleLabel(status))

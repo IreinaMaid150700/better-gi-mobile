@@ -164,6 +164,11 @@ class DiagnosticsTest : UiTestBase() {
         compose.onNodeWithText("Đang đo: chạm thử").assertExists()
     }
 
+    @Test fun `stopping measure says it is saving`() {
+        showSection(measureOn = true, measureStatus = MeasureStatus.Stopping)
+        compose.onNodeWithText("Đang dừng đo, chờ lưu xong…").assertExists()
+    }
+
     @Test fun `idle measure shows no status line`() {
         showSection(measureOn = true)
         compose.onAllNodesWithText("Đang đo", substring = true).assertCountEquals(0)

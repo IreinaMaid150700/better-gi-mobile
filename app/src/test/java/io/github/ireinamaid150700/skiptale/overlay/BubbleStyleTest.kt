@@ -84,6 +84,12 @@ class BubbleStyleTest {
         assertThat(autoSkip).isEqualTo(BubbleStyle(R.drawable.ic_status_idle, R.color.st_bubble_idle, R.string.overlay_idle))
     }
 
+    @Test fun `the bubble says stopping in grey while a measure is being stopped`() {
+        val stopping = bubbleStyle(RunnerStatus.IDLE, ExclusiveTool.MUSIC_MEASURE, MeasureStatus.Stopping)
+        assertThat(app.getString(stopping.label)).isEqualTo("Đang dừng đo 千音雅集: chờ lưu xong, giữ lâu để mở SkipTale")
+        assertThat(app.getColor(stopping.color)).isEqualTo(0xFF5F6368.toInt())
+    }
+
     @Test fun `tap with the measure tool on asks for capture and leaves auto skip off`() = withBubble { bubble ->
         AppState.setExclusiveTool(ExclusiveTool.MUSIC_MEASURE)
         ShadowLooper.idleMainLooper()

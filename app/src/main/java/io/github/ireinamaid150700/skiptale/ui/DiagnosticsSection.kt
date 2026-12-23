@@ -107,6 +107,7 @@ private fun MeasureStatusLines(status: MeasureStatus) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+        MeasureStatus.Stopping -> Text(stringResource(R.string.measure_stopping), style = MaterialTheme.typography.bodyMedium)
         is MeasureStatus.Finished -> MeasureFinished(status.summary)
     }
 }

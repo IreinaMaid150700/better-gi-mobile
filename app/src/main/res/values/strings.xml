@@ -72,6 +72,7 @@
     <string name="measure_step_export">Xong thì bấm Xuất log ở bên dưới.</string>
     <string name="measure_needs_capture">Chia sẻ màn hình ở mục Thiết lập trước khi đo.</string>
     <string name="measure_running">Đang đo: %1$s</string>
+    <string name="measure_stopping">Đang dừng đo, chờ lưu xong…</string>
     <string name="measure_phase_finding_lanes">tìm làn</string>
     <string name="measure_phase_probing">chạm thử</string>
     <string name="measure_phase_recording">đang ghi</string>
@@ -87,6 +88,7 @@
     <string name="measure_probes">Chạm thử thấy làn sáng: %1$d/%2$d lần</string>
     <string name="overlay_measure_ready">Đo 千音雅集: chạm để bắt đầu đo, giữ lâu để mở SkipTale</string>
     <string name="overlay_measure_running">Đang đo 千音雅集: chạm để dừng, giữ lâu để mở SkipTale</string>
+    <string name="overlay_measure_stopping">Đang dừng đo 千音雅集: chờ lưu xong, giữ lâu để mở SkipTale</string>
     <string name="log_title">Log</string>
     <string name="log_body">Gửi cho người phát triển khi app lỗi.</string>
     <string name="log_exporting">Đang xuất…</string>

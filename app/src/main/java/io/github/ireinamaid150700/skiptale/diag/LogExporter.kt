@@ -22,8 +22,8 @@ import java.util.Locale
 import java.util.Properties
 
 /**
- * Đóng log, ảnh mẫu, log của lần Thử chạm gần nhất, file của lần Đo 千音雅集 gần nhất (`music-measure/`), khung hình
- * (đã che UID) và thông tin máy thành
+ * Đóng log, ảnh mẫu, log của lần Thử chạm gần nhất, file của các lần Đo 千音雅集 còn giữ (`music-measure/`, chọn theo
+ * [MeasureFiles.exportEntries]), khung hình (đã che UID) và thông tin máy thành
  * `cacheDir/export/skiptale-<yyyyMMdd-HHmmss>.zip`, rồi chia sẻ qua FileProvider.
  */
 object LogExporter {

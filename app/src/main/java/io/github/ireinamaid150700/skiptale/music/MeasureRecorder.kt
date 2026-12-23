@@ -422,7 +422,7 @@ class MeasureRecorder(
         const val FULL_JPEG_GUESS_RATIO = 8
 
         /** Trần của cả thư mục; phần trên ngân sách ảnh dành cho CSV và hồ sơ cột (10 phút cần khoảng 40 MB). */
-        const val TOTAL_LIMIT_BYTES = 140L * 1024 * 1024
+        const val TOTAL_LIMIT_BYTES = MeasureFiles.EXPORT_LIMIT_BYTES
         const val STREAM_CHECK_ROWS = 120
         val STREAM_FILES = listOf("frames.csv", "profile.bin.gz", "probes.csv", "readings.csv", "events.csv")
         const val LANES_TAG = "lanes"

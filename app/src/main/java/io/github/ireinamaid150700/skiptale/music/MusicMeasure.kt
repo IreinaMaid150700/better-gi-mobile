@@ -9,6 +9,7 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.annotation.MainThread
 import io.github.ireinamaid150700.skiptale.AppState
@@ -38,10 +39,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -49,23 +48,39 @@ import java.util.Locale
  * `core`; ở đây chỉ có vòng đời và việc của Android.
  *
  * Khi chủ chạm nút nổi lúc công cụ đang bật: nếu chưa chia sẻ màn hình thì mở SkipTale để xin quyền; nếu đang đo thì
- * dừng; còn lại thì bắt đầu một lần đo. Mỗi lần đo có luồng riêng, bộ nhận khung riêng (màn ảo của phần chụp được chuyển
- * sang bộ này trong lúc đo, xem [ScreenCaptureService.redirectFrames]) và thư mục log riêng.
+ * dừng; còn lại thì bắt đầu một lần đo. Chạm dồn ngay sau khi bắt đầu hoặc dừng, và chạm lúc đang dừng, bị bỏ qua (xem
+ * [MeasureTapGate]); nút đổi sang "đang dừng" ([MeasureStatus.Stopping]) ngay lúc có lệnh dừng. Mỗi lần đo có luồng
+ * riêng, bộ nhận khung riêng (màn ảo của phần chụp được chuyển sang bộ này trong lúc đo, xem
+ * [ScreenCaptureService.redirectFrames]) và thư mục log riêng ([MeasureFiles]).
  */
 object MusicMeasure {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** Lần đo đang chạy; chỉ đọc và gán trên main thread. */
+    /** Lần đo đang chạy hoặc đang dừng; chỉ đọc và gán trên main thread. */
     private var current: MeasureRun? = null
+
+    /** Chỉ dùng trên main thread. */
+    private val tapGate = MeasureTapGate()
 
     /** Nút nổi được chạm trong lúc công cụ Đo đang bật. */
     @MainThread
     fun onBubbleClick(context: Context) {
-        current?.let {
-            it.requestStop(MeasureStopReason.USER)
-            return
+        val run = current
+        val state = when {
+            run == null -> MeasureTapGate.Run.NONE
+            run.stopping -> MeasureTapGate.Run.STOPPING
+            else -> MeasureTapGate.Run.RUNNING
         }
+        when (tapGate.onTap(SystemClock.uptimeMillis(), state)) {
+            MeasureTapGate.Action.IGNORE -> AppLog.i("music measure bubble tap ignored run=$state")
+            MeasureTapGate.Action.STOP -> run?.requestStop(MeasureStopReason.USER)
+            MeasureTapGate.Action.START -> start(context)
+        }
+    }
+
+    @MainThread
+    private fun start(context: Context) {
         if (AppState.exclusiveTool.value != ExclusiveTool.MUSIC_MEASURE) return
         val capture = ScreenCaptureService.instance
         val size = capture?.frameSize
@@ -94,6 +109,7 @@ object MusicMeasure {
     @MainThread
     private fun onRunFinished(run: MeasureRun) {
         if (current === run) current = null
+        tapGate.onRunFinished(SystemClock.uptimeMillis())
     }
 
     /**
@@ -117,6 +133,11 @@ object MusicMeasure {
         private val startedAtMillis = System.currentTimeMillis()
         private val watchers = CoroutineScope(Dispatchers.Main)
 
+        /** Đã có lệnh dừng; đặt từ bất kỳ luồng nào, không bao giờ trở lại `false`. */
+        @Volatile
+        var stopping = false
+            private set
+
         // Chỉ dùng trên luồng đo.
         /** Tạo trên luồng đo sau khi đã chuyển màn ảo; `null` trước đó, hoặc khi không tạo được thư mục log. */
         private var recorder: MeasureRecorder? = null
@@ -131,8 +152,8 @@ object MusicMeasure {
         private var finished = false
 
         /**
-         * Chuyển màn ảo sang bộ nhận khung của lần đo, rồi mới (trên luồng đo) xóa log cũ và tạo bộ ghi, để lần chuyển
-         * thất bại không làm mất log lần trước và không bỏ lại luồng ghi nào.
+         * Chuyển màn ảo sang bộ nhận khung của lần đo, rồi mới (trên luồng đo) dọn log cũ ([MeasureFiles.newRunDir]) và
+         * tạo bộ ghi, để lần chuyển thất bại không đụng tới log cũ và không bỏ lại luồng ghi nào.
          */
         fun start() {
             reader.setOnImageAvailableListener({ onImage() }, handler)
@@ -145,7 +166,7 @@ object MusicMeasure {
             AppLog.i("music measure start frame=${frameWidth}x$frameHeight")
             handler.post {
                 val created = try {
-                    MeasureRecorder(newRunDir(context), frameWidth, frameHeight, session.columnPlan)
+                    MeasureRecorder(MeasureFiles.newRunDir(MeasureFiles.root(context)), frameWidth, frameHeight, session.columnPlan)
                 } catch (e: Exception) {
                     AppLog.e("music measure cannot create its log", e)
                     null
@@ -163,9 +184,15 @@ object MusicMeasure {
             watchStops()
         }
 
-        /** Dừng từ bất kỳ luồng nào; việc dừng chạy trên luồng đo. */
+        /** Dừng từ bất kỳ luồng nào: nút đổi sang "đang dừng" ngay, còn việc dừng chạy trên luồng đo. */
         fun requestStop(reason: MeasureStopReason) {
+            markStopping()
             handler.post { handle(session.stop(reason), frame = null) }
+        }
+
+        private fun markStopping() {
+            stopping = true
+            AppState.measureStatus.value = MeasureStatus.Stopping
         }
 
         /** Phần chụp đang dừng (main thread): trả màn ảo về AutoSkip và đóng bộ nhận khung ngay, rồi mới kết thúc. */
@@ -266,7 +293,10 @@ object MusicMeasure {
                     is MeasureAction.PhaseChanged -> {
                         if (action.phase == MeasurePhase.RECORDING) recordingStartedAt = System.nanoTime()
                         recorder?.event(System.nanoTime(), "phase ${action.phase}")
-                        AppState.measureStatus.value = MeasureStatus.Running(startedAtMillis, action.phase)
+                        // Lệnh dừng có thể tới giữa lúc đang xử lý khung: không đổi nút từ "đang dừng" về "đang đo".
+                        AppState.measureStatus.update {
+                            if (it is MeasureStatus.Stopping) it else MeasureStatus.Running(startedAtMillis, action.phase)
+                        }
                     }
                     is MeasureAction.Tap -> tap(action)
                     is MeasureAction.ProbeDone -> {
@@ -356,6 +386,7 @@ object MusicMeasure {
         private fun finish(stopped: MeasureAction.Stopped) {
             if (finished) return
             finished = true
+            markStopping()
             var summary: MeasureSummary? = null
             try {
                 handler.removeCallbacksAndMessages(null)
@@ -466,14 +497,6 @@ object MusicMeasure {
             const val INITIAL_FRAMES = 4096
             const val NS_PER_MS = 1_000_000L
         }
-    }
-
-    /** Thư mục cho lần đo mới; xóa các lần đo cũ (chỉ giữ lần gần nhất). */
-    private fun newRunDir(context: Context): File {
-        val root = MeasureFiles.root(context)
-        root.listFiles()?.forEach { it.deleteRecursively() }
-        val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT).format(LocalDateTime.now())
-        return File(root, stamp)
     }
 
     /** Lần đọc đầu, lần đọc ở giữa danh sách và lần đọc cuối. */
