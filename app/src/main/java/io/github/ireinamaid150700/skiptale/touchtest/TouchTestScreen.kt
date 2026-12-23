@@ -321,7 +321,7 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
     }
 }
 
-/** Chữ của dòng luật né: lần chạy [Verdict.INVALID] bị dừng nên luật né không được tính, kể cả khi tiêu chí đang đạt. */
+/** Chữ của dòng luật né: lần chạy [Verdict.INVALID] bị gián đoạn nên luật né không được tính, kể cả khi tiêu chí đang đạt. */
 @StringRes
 internal fun dodgeStatusLabel(dodge: DodgeSummary, verdict: Verdict): Int = when {
     verdict == Verdict.INVALID -> R.string.touch_test_dodge_not_scored

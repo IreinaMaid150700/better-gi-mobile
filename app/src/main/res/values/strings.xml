@@ -100,7 +100,7 @@
     <string name="touch_test_dodge_passed">Luật né: Đạt</string>
     <string name="touch_test_dodge_failed">Luật né: Không đạt</string>
     <string name="touch_test_dodge_not_run">Luật né: chưa chạy</string>
-    <string name="touch_test_dodge_not_scored">Luật né: không tính (lần chạy bị dừng)</string>
+    <string name="touch_test_dodge_not_scored">Luật né: không tính (lần chạy bị gián đoạn)</string>
     <string name="touch_test_dodge_cancels_none">Hủy do hệ thống: không có</string>
     <string name="touch_test_dodge_cancels_explained">Hủy do hệ thống: %1$d lần, đều ngay sau lần không né được</string>
     <string name="touch_test_dodge_cancels_unexplained">Hủy do hệ thống: %1$d lần, trong đó %2$d lần ở chỗ app tưởng là né được</string>
