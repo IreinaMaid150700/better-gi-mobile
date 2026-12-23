@@ -84,6 +84,9 @@ private const val LANES_RIGHT = 0.86f
 /** Điểm chạm của các làn ở độ cao này; nút và chữ nằm ở phần trên, cách xa. */
 private const val LANE_Y = 0.66f
 
+/** Nền các làn bắt đầu ở tỉ lệ này của chiều cao màn; phần đầu màn (tiêu đề, chip, nút) phải nằm trên đó. */
+internal const val LANE_AREA_TOP_FRACTION = 0.4f
+
 /**
  * Giao diện màn Thử chạm. 6 làn ngang theo chiều rộng, sáng lên khi bị chạm; nút và chữ ở phần trên.
  * [onLanes] nhận điểm chạm của các làn và [onStopButton] nhận vùng nút Dừng, cả hai theo tọa độ màn hình thật.
@@ -127,7 +130,7 @@ internal fun TouchTestScreen(
                 val on = lit.getOrElse(i) { false }
                 drawRect(
                     color = if (on) colors.primaryContainer else colors.surfaceContainer,
-                    topLeft = Offset(c.x - laneWidth / 2 + 4f, size.height * 0.4f),
+                    topLeft = Offset(c.x - laneWidth / 2 + 4f, size.height * LANE_AREA_TOP_FRACTION),
                     size = androidx.compose.ui.geometry.Size(laneWidth - 8f, size.height * 0.6f),
                 )
                 if (on) {
