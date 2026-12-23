@@ -3,6 +3,13 @@ package io.github.ireinamaid150700.skiptale.touchtest
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.Role
@@ -38,6 +45,8 @@ class TouchTestResultUiTest : UiTestBase() {
     private var errorColor = Color.Unspecified
     private var normalColor = Color.Unspecified
     private var markColor = Color.Unspecified
+    private var focusManager: FocusManager? = null
+    private var inputMode: InputModeManager? = null
 
     private fun showResult(report: TouchTestReport, mode: TouchTestMode = TouchTestMode.GAME) {
         val state = MutableStateFlow<TouchTestState>(TouchTestState.Finished(report, File("log.csv")))
@@ -47,6 +56,8 @@ class TouchTestResultUiTest : UiTestBase() {
                 errorColor = MaterialTheme.colorScheme.error
                 normalColor = MaterialTheme.colorScheme.onSurface
                 markColor = MaterialTheme.colorScheme.onSurfaceVariant
+                focusManager = LocalFocusManager.current
+                inputMode = LocalInputModeManager.current
                 TouchTestScreen(state, lit, null, mode, {}, {}, {}, {}, {}, {}, {})
             }
         }
@@ -240,5 +251,42 @@ class TouchTestResultUiTest : UiTestBase() {
 
     @Test fun `no button or text of the autoskip busy screen reaches the lane area at 100 and 130 percent`() {
         for (mode in TouchTestMode.entries) assertNothingOnLaneArea(StartBlock.AUTOSKIP, mode)
+    }
+
+    /** Các node đang báo Focused = true ở cây chưa gộp. */
+    private fun focusedNodes(): List<SemanticsNode> =
+        compose.onAllNodes(SemanticsMatcher("focused") { n -> n.config.getOrNull(SemanticsProperties.Focused) == true }, useUnmergedTree = true)
+            .fetchSemanticsNodes()
+
+    /**
+     * Thay cho test đếm node click và node Focused trong cây semantics (đã xóa): cây semantics gộp hai selectable
+     * lồng nhau thành một node và selectable ngoài báo focused = false, nên cách đếm đó không thấy điểm dừng thứ hai.
+     * Test này đếm số lần chuyển focus tới đích kế tiếp (`moveFocus(Next)`) thật, từ chip Bài 1 và 2 tới chip Bài 3.
+     */
+    @Test fun `moving focus to the next target goes from one chip to the other in one step and never lands on nothing`() {
+        showResult(TouchTestReports.gameReport(), TouchTestMode.GAME)
+        val chips = TouchTestMode.entries.map { mode ->
+            compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(modeLabel(mode))))
+        }
+        val second = chips[1].fetchSemanticsNode().boundsInRoot
+        // Ở chế độ chạm Compose không cho nút nhận focus; chuyển sang chế độ bàn phím như khi người dùng nhấn phím.
+        compose.runOnIdle { inputMode!!.requestInputMode(InputMode.Keyboard) }
+        compose.waitForIdle()
+        chips[0].requestFocus()
+        compose.waitForIdle()
+        val first = chips[0].fetchSemanticsNode().boundsInRoot
+        assertThat(focusedNodes().map { it.boundsInRoot.center }).containsExactly(first.center)
+        // Một vòng: đi cho tới khi focus tới chip thứ hai, và ghi lại số node báo Focused sau mỗi bước.
+        val focusedPerStep = mutableListOf<Int>()
+        var steps = 0
+        do {
+            compose.runOnIdle { focusManager!!.moveFocus(FocusDirection.Next) }
+            compose.waitForIdle()
+            steps++
+            val focused = focusedNodes()
+            focusedPerStep += focused.size
+        } while (steps < 6 && focusedNodes().none { second.contains(it.boundsInRoot.center) })
+        assertWithMessage("focused nodes after each step: $focusedPerStep").that(steps).isEqualTo(1)
+        assertWithMessage("focused nodes after each step: $focusedPerStep").that(focusedPerStep).containsExactly(1)
     }
 }
