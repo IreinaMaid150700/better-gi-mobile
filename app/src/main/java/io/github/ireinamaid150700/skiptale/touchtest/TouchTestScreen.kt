@@ -131,7 +131,7 @@ internal fun TouchTestScreen(
                 drawRect(
                     color = if (on) colors.primaryContainer else colors.surfaceContainer,
                     topLeft = Offset(c.x - laneWidth / 2 + 4f, size.height * LANE_AREA_TOP_FRACTION),
-                    size = androidx.compose.ui.geometry.Size(laneWidth - 8f, size.height * 0.6f),
+                    size = androidx.compose.ui.geometry.Size(laneWidth - 8f, size.height * (1f - LANE_AREA_TOP_FRACTION)),
                 )
                 if (on) {
                     drawCircle(colors.primary, laneRadius, c)
