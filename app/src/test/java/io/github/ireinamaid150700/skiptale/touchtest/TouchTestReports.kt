@@ -1,5 +1,12 @@
 package io.github.ireinamaid150700.skiptale.touchtest
 
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.test.core.app.ActivityScenario
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
@@ -21,8 +28,25 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestReport
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestScorer
 import io.github.ireinamaid150700.skiptale.core.touchtest.generateScenario
+import io.github.ireinamaid150700.skiptale.ui.UiTestBase
+import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.util.zip.GZIPInputStream
+
+/** Màu chữ của node, đọc từ kết quả bố cục chữ (node phải có chữ). */
+internal fun SemanticsNode.textColor(): Color {
+    val layouts = mutableListOf<TextLayoutResult>()
+    config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+    return layouts.first().layoutInput.style.color
+}
+
+/** Màn chờ (Idle) của màn Thử chạm có [block] và [mode], dùng chung cho các test màn chờ. */
+internal fun UiTestBase.showIdle(block: StartBlock?, mode: TouchTestMode = TouchTestMode.GAME): ActivityScenario<ComponentActivity> {
+    val state = MutableStateFlow<TouchTestState>(TouchTestState.Idle)
+    val lit = mutableStateListOf(false, false, false, false, false, false)
+    return show { SkipTaleTheme { TouchTestScreen(state, lit, block, mode, {}, {}, {}, {}, {}, {}, {}) } }
+}
 
 /**
  * Báo cáo của bộ chấm thật dựng từ log nhỏ (tổng hợp) hoặc từ CSV thật 20:24, dùng chung cho các test màn kết quả.
@@ -147,7 +171,6 @@ object TouchTestReports {
         if (cell.isNotEmpty() || row.isNotEmpty()) { row.add(cell.toString()); rows.add(row) }
         return rows
     }
-
 
     /** Các cử chỉ và sự kiện của [scenario] bắt đầu ở [startNanos], mỗi lệnh một cử chỉ và một sự kiện, đều hoàn thành. */
     private fun logOf(scenario: Scenario, startNanos: Long): Pair<List<GestureRecord>, List<TouchRecord>> {

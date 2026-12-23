@@ -45,12 +45,6 @@ class TouchTestResultShotsTest : UiTestBase() {
         forEachVariant { variant -> shoot(showResult(report, mode), name, variant) }
     }
 
-    private fun showIdle(block: StartBlock?, mode: TouchTestMode = TouchTestMode.GAME): ActivityScenario<ComponentActivity> {
-        val state = MutableStateFlow<TouchTestState>(TouchTestState.Idle)
-        val lit = mutableStateListOf(false, false, false, false, false, false)
-        return show { SkipTaleTheme { TouchTestScreen(state, lit, block, mode, {}, {}, {}, {}, {}, {}, {}) } }
-    }
-
     @Test fun `waiting screens are shot for the designer`() {
         forEachVariant { variant ->
             shoot(showIdle(StartBlock.ACCESSIBILITY), "wait-a11y-off", variant)

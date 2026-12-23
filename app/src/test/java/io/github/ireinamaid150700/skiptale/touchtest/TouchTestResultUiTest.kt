@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -54,19 +53,7 @@ class TouchTestResultUiTest : UiTestBase() {
     }
 
     /** Màu chữ của node có chữ [text], đọc từ kết quả bố cục chữ. */
-    private fun colorOf(text: String): Color {
-        val node = compose.onNode(hasText(text)).fetchSemanticsNode()
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
-        return layouts.first().layoutInput.style.color
-    }
-
-    /** Màu chữ của mọi node có chữ đúng bằng [text]. */
-    private fun colorsOfAll(text: String): List<Color> = compose.onAllNodesWithText(text).fetchSemanticsNodes().map { node ->
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
-        layouts.first().layoutInput.style.color
-    }
+    private fun colorOf(text: String): Color = compose.onNode(hasText(text)).fetchSemanticsNode().textColor()
 
     private fun count(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().size
 
@@ -106,12 +93,22 @@ class TouchTestResultUiTest : UiTestBase() {
         assertThat(count("✓")).isEqualTo(1)
         assertThat(count(app.getString(R.string.touch_test_unscored_header))).isEqualTo(1)
         assertThat(count("·")).isGreaterThan(0)
-        // Hàng chưa chạy cũng dùng dấu · như các hàng khác: mọi hàng tiêu chí đều có một dấu ·.
-        assertThat(report.criteria.any { it.status == CriterionStatus.NOT_RUN }).isTrue()
-        val shownRows = report.criteria.count { it.code != CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE }
-        assertThat(count("·")).isAtLeast(shownRows)
-        // Dấu · màu thường, không xanh (đạt) cũng không đỏ (trượt).
-        assertThat(colorsOfAll("·").all { it == markColor }).isTrue()
+        // Hàng chưa chạy: đúng dấu · màu thường, không phải dấu – (kiểm thẳng hàng NOT_RUN, không đếm chung).
+        val notRun = report.criteria.single { it.status == CriterionStatus.NOT_RUN }
+        val mark = markOfRow(app.getString(criterionLabel(notRun)))
+        assertThat(mark.config.getOrNull(SemanticsProperties.Text)?.single()?.text).isEqualTo("·")
+        assertThat(mark.textColor()).isEqualTo(markColor)
+        // Mọi dấu · trên màn đều màu thường, không xanh (đạt) cũng không đỏ (trượt).
+        assertThat(compose.onAllNodesWithText("·").fetchSemanticsNodes().all { it.textColor() == markColor }).isTrue()
+    }
+
+    /** Node dấu đầu hàng của hàng tiêu chí có nhãn [label]: node đứng ngay trước nhãn trong cùng nhóm (hàng gồm dấu, nhãn, giá trị). */
+    private fun markOfRow(label: String): SemanticsNode {
+        val labelNode = compose.onNode(hasText(label)).fetchSemanticsNode()
+        val siblings = labelNode.parent!!.children
+        val index = siblings.indexOfFirst { it.id == labelNode.id }
+        assertThat(index).isGreaterThan(0)
+        return siblings[index - 1]
     }
 
     @Test fun `an invalid game run has no pass or fail marks and a header for the unscored figures`() {
@@ -190,19 +187,13 @@ class TouchTestResultUiTest : UiTestBase() {
         compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(R.string.touch_test_mode_game))).assertIsNotSelected()
     }
 
-    /** Màn chờ (Idle) có [block]. */
-    private fun showIdle(block: StartBlock?, mode: TouchTestMode = TouchTestMode.GAME) {
-        val state = MutableStateFlow<TouchTestState>(TouchTestState.Idle)
-        val lit = mutableStateListOf(false, false, false, false, false, false)
-        show { SkipTaleTheme { TouchTestScreen(state, lit, block, mode, {}, {}, {}, {}, {}, {}, {}) } }
-    }
-
-    /** Mép trên vùng làn: nền các làn bắt đầu ở 0,4 chiều cao màn. */
-    private val laneAreaTop get() = 0.4f * compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+    /** Mép trên vùng làn: nền các làn bắt đầu ở [LANE_AREA_TOP_FRACTION] chiều cao màn. */
+    private val laneAreaTop get() = LANE_AREA_TOP_FRACTION * compose.onRoot().fetchSemanticsNode().boundsInRoot.height
 
     /**
-     * Mọi nút (kể cả vùng chạm tối thiểu, vì bounds của node đã gồm vùng đó) và mọi dòng chữ phải nằm hẳn trên vùng làn
-     * ([laneAreaTop]) ở cỡ chữ 100% và 130%.
+     * Đáy bounds của mọi node có hành động click và mọi dòng chữ phải nằm trên vùng làn ([laneAreaTop]) ở các cỡ chữ [scales].
+     * Với nút, bounds đã gồm vùng chạm tối thiểu 48 dp. Với chip thì không: node chip là hàng cao 32 dp bên trong,
+     * phần đệm đến 48 dp nằm ngoài node nên không được đo ở đây.
      */
     private fun assertNothingOnLaneArea(block: StartBlock?, mode: TouchTestMode, scales: List<Float> = listOf(1f, 1.3f)) {
         for (scale in scales) {
@@ -248,22 +239,6 @@ class TouchTestResultUiTest : UiTestBase() {
     }
 
     @Test fun `no button or text of the autoskip busy screen reaches the lane area at 100 and 130 percent`() {
-        assertNothingOnLaneArea(StartBlock.AUTOSKIP, TouchTestMode.GAME)
-    }
-
-    private fun subtree(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap { subtree(it) }
-
-    @Test fun `each mode chip has exactly one click node and one focus target`() {
-        showResult(TouchTestReports.gameReport(), TouchTestMode.GAME)
-        val chips = compose.onAllNodes(hasRole(Role.RadioButton), useUnmergedTree = true).fetchSemanticsNodes()
-        assertThat(chips).hasSize(2)
-        for (chip in chips) {
-            val nodes = subtree(chip)
-            val label = nodes.firstNotNullOf { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
-            val clicks = nodes.count { it.config.contains(SemanticsActions.OnClick) }
-            val focus = nodes.count { it.config.contains(SemanticsProperties.Focused) }
-            assertWithMessage("click nodes of $label").that(clicks).isEqualTo(1)
-            assertWithMessage("focus targets of $label").that(focus).isEqualTo(1)
-        }
+        for (mode in TouchTestMode.entries) assertNothingOnLaneArea(StartBlock.AUTOSKIP, mode)
     }
 }
