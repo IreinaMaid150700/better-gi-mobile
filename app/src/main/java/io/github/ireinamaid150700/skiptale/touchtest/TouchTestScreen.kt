@@ -3,6 +3,7 @@ package io.github.ireinamaid150700.skiptale.touchtest
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +21,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
@@ -151,13 +153,7 @@ internal fun TouchTestScreen(
                         Text(stringResource(R.string.touch_test_title), style = MaterialTheme.typography.titleLarge)
                         if (choosing) {
                             for (m in TouchTestMode.entries) {
-                                FilterChip(
-                                    selected = mode == m,
-                                    onClick = { onMode(m) },
-                                    label = { Text(stringResource(modeLabel(m))) },
-                                    modifier = Modifier.selectable(selected = mode == m, role = Role.RadioButton, onClick = { onMode(m) }),
-                                    leadingIcon = if (mode == m) ({ Text("✓") }) else null,
-                                )
+                                ModeChip(modeLabel(m), selected = mode == m, onClick = { onMode(m) })
                             }
                         }
                     }
@@ -401,6 +397,38 @@ private fun UnavoidableCancelsRow(u: UnavoidableCancels) {
         MarkCell("·", color)
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(cancelRateText(LocalContext.current, u), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/**
+ * Chip chọn bài. Tự dựng thay `FilterChip` để chỉ có một đích chạm: `FilterChip` có `onClick` riêng,
+ * thêm `selectable` lên nó sẽ thành hai đích (hai điểm focus, gợn sóng không theo hình chip).
+ * Ở đây chỉ có một `selectable` vai trò RadioButton nằm trong `Surface` có hình chip nên gợn sóng bị cắt theo hình.
+ */
+@Composable
+private fun ModeChip(@StringRes label: Int, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = FilterChipDefaults.shape,
+        color = if (selected) colors.secondaryContainer else Color.Transparent,
+        border = if (selected) null else BorderStroke(1.dp, colors.outlineVariant),
+        modifier = Modifier.minimumInteractiveComponentSize(),
+    ) {
+        Row(
+            Modifier
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+                .heightIn(min = 32.dp)
+                .padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected) Text("✓", style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer)
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            )
+        }
     }
 }
 
