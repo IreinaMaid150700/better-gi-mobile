@@ -24,7 +24,8 @@ import java.util.Properties
 /**
  * Đóng log, ảnh mẫu, log của lần Thử chạm gần nhất, file của các lần Đo 千音雅集 còn giữ (`music-measure/`, chọn theo
  * [MeasureFiles.exportPlan], kèm mục lục `music-measure/index.properties`), khung hình (đã che UID) và thông tin máy thành
- * `cacheDir/export/skiptale-<yyyyMMdd-HHmmss>.zip`, rồi chia sẻ qua FileProvider.
+ * `cacheDir/export/skiptale-<yyyyMMdd-HHmmss>.zip`, rồi chia sẻ qua FileProvider. Gói luôn dưới 150 MB: file được chọn
+ * theo [ExportPlanner], những gì bị bỏ ghi trong `export.properties` của gói.
  */
 object LogExporter {
 
@@ -42,24 +43,27 @@ object LogExporter {
         tmpDir.deleteRecursively()
         if (!tmpDir.mkdirs()) throw IOException("cannot create $tmpDir")
         try {
-            val entries = mutableListOf<Pair<File, String>>()
-            AppLog.files().forEach { entries += it to "logs/${it.name}" }
-            SampleWriter(File(context.filesDir, "samples")).list()
-                .filter { it.name.endsWith(".png") || it.name.endsWith(".meta.properties") }
-                .forEach { entries += it to "samples/${it.name}" }
-            TouchTestLog.files(context).forEach { entries += it to "touch-test/${it.name}" }
-            entries += MeasureFiles.exportEntries(context, tmpDir)
+            val device = File(tmpDir, "device.properties")
+            device.outputStream().use { deviceProperties().store(it, null) }
+            // Thứ tự ưu tiên khi vượt trần, cao tới thấp: log của app (file hiện tại trước), log Thử chạm, khung hình, ảnh mẫu.
+            val optional = mutableListOf<Pair<File, String>>()
+            AppLog.files().asReversed().forEach { optional += it to "logs/${it.name}" }
+            TouchTestLog.files(context).forEach { optional += it to "touch-test/${it.name}" }
             frames.forEachIndexed { i, frame ->
                 val png = File(tmpDir, "frame-$i.png")
                 writeMasked(frame, png)
-                entries += png to "frames/${png.name}"
+                optional += png to "frames/${png.name}"
             }
-            val device = File(tmpDir, "device.properties")
-            device.outputStream().use { deviceProperties().store(it, null) }
-            entries += device to "device.properties"
+            SampleWriter(File(context.filesDir, "samples")).list()
+                .filter { it.name.endsWith(".png") || it.name.endsWith(".meta.properties") }
+                .forEach { optional += it to "samples/${it.name}" }
+            val plan = ExportPlanner.plan(listOf(device to "device.properties"), optional, MeasureFiles.root(context), tmpDir)
+            if (plan.dropped.isNotEmpty()) {
+                AppLog.w("log export over limit, dropped ${plan.dropped.size}: ${plan.dropped.joinToString { it.first }}")
+            }
 
             val zip = File(exportDir, "skiptale-${STAMP.format(LocalDateTime.now())}.zip")
-            val count = ZipBundler.bundle(entries, zip)
+            val count = ZipBundler.bundle(plan.entries, zip)
             AppLog.i("log exported ${zip.name} entries=$count")
             return zip
         } finally {

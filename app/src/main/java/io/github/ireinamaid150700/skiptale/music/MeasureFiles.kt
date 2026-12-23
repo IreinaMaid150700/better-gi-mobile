@@ -12,14 +12,14 @@ import java.util.Locale
  *
  * Một lần đo **có dữ liệu** khi đã ghi ít nhất [MIN_RECORDED_MS] ở giai đoạn RECORDING ([recordedMs], đọc từ
  * `frames.csv`). Lần chạm thừa vào nút nổi tạo lần đo không có dữ liệu: không thấy làn, hoặc thấy làn rồi dừng khi còn
- * chạm thử. Vì vậy lần đo có dữ liệu gần nhất luôn được giữ trên máy ([newRunDir]) và luôn được gửi đầy đủ trong Xuất
- * log ([exportPlan]).
+ * chạm thử. Lần đo có dữ liệu ghi dài nhất (bằng nhau thì lần mới hơn) luôn được giữ trên máy ([newRunDir]) và luôn
+ * được gửi đầy đủ trong Xuất log ([exportPlan]), nên một lần lỡ bắt đầu rồi chơi hơn 10 s không đẩy mất cả bài trước.
  */
 object MeasureFiles {
 
     /**
      * Trần dung lượng của phần `music-measure/` trong gói Xuất log, cũng là trần thư mục của một lần đo
-     * ([MeasureRecorder]). Cộng log của app và thông tin máy, gói Xuất log vẫn dưới 150 MB.
+     * ([MeasureRecorder]). Trần tổng của cả gói do `ExportPlanner` giữ.
      */
     const val EXPORT_LIMIT_BYTES = 140L * 1024 * 1024
 
@@ -31,7 +31,7 @@ object MeasureFiles {
 
     /** Vai trò của một lần đo trong gói Xuất log, ghi trong `music-measure/index.properties`. */
     enum class ExportRole(val key: String) {
-        /** Lần có dữ liệu gần nhất (không có thì lần gần nhất), gửi đủ file. */
+        /** Lần có dữ liệu ghi dài nhất (không có thì lần gần nhất), gửi đủ file. */
         MAIN("main"),
 
         /** Lần khác, gửi đủ file vì còn vừa trần. */
@@ -58,13 +58,13 @@ object MeasureFiles {
 
     /**
      * Thư mục cho lần đo mới (chưa tạo) trong [root]. Trước đó xóa các lần đo cũ, chỉ giữ lần gần nhất và lần có dữ liệu
-     * gần nhất (có thể là một), nên trên máy có nhiều nhất ba thư mục kể cả lần mới. Hai lần đo bắt đầu trong cùng một
-     * giây thì lần sau thêm hậu tố `-2`, `-3`, ... để không ghi đè lần trước.
+     * ghi dài nhất (có thể là một), nên trên máy có nhiều nhất ba thư mục kể cả lần mới. Hai lần đo bắt đầu trong cùng
+     * một giây thì lần sau thêm hậu tố `-2`, `-3`, ... để không ghi đè lần trước.
      */
     fun newRunDir(root: File, now: LocalDateTime = LocalDateTime.now()): File {
-        val runs = runs(root)
-        val keep = setOfNotNull(runs.firstOrNull(), runs.firstOrNull(::hasData))
-        runs.filterNot { it in keep }.forEach { it.deleteRecursively() }
+        val runs = runs(root).map { it to recordedMs(it) }
+        val keep = setOfNotNull(runs.firstOrNull()?.first, longestWithData(runs)?.first)
+        runs.map { it.first }.filterNot { it in keep }.forEach { it.deleteRecursively() }
         val stamp = STAMP.format(now)
         var dir = File(root, stamp)
         var suffix = 2
@@ -72,13 +72,10 @@ object MeasureFiles {
         return dir
     }
 
-    /** Như [exportEntries] với thư mục đo của app. */
-    fun exportEntries(context: Context, tmpDir: File): List<Pair<File, String>> = exportEntries(root(context), tmpDir)
-
     /**
      * File của các lần đo theo [exportPlan], kèm đường dẫn trong file zip (`music-measure/<lần đo>/...`), để Xuất log gói
-     * vào. Thêm `music-measure/index.properties` (ghi vào [tmpDir]) nói vai trò và thời lượng ghi của từng lần. Chưa đo
-     * lần nào thì trả danh sách rỗng.
+     * vào. Thêm `music-measure/index.properties` (ghi vào [tmpDir]) nói vai trò, thời lượng ghi của từng lần và `frames.csv`
+     * của lần đó có được gửi không. Chưa đo lần nào thì trả danh sách rỗng.
      */
     fun exportEntries(root: File, tmpDir: File, limitBytes: Long = EXPORT_LIMIT_BYTES): List<Pair<File, String>> {
         val plan = exportPlan(root, limitBytes)
@@ -86,12 +83,15 @@ object MeasureFiles {
         val index = File(tmpDir, "music-measure-$INDEX_NAME")
         index.bufferedWriter().use { out ->
             out.appendLine("# Runs in this export, main run first.")
-            out.appendLine("# role: main = newest run with data, all files; previous = another run, all files;")
+            out.appendLine("# role: main = longest run with data (newest run if none has data), all files;")
+            out.appendLine("#       previous = another run, all files;")
             out.appendLine("#       text-only = another run, small text files and frames.csv if it fitted.")
             out.appendLine("# recorded_ms: time recorded in the RECORDING phase; a run has data from $MIN_RECORDED_MS ms.")
+            out.appendLine("# frames_csv: sent; left_out = the run has one but it did not fit; absent = the run has none.")
             for (export in plan) {
                 out.appendLine("${export.run.name}.role=${export.role.key}")
                 out.appendLine("${export.run.name}.recorded_ms=${export.recordedMs}")
+                out.appendLine("${export.run.name}.frames_csv=${framesCsvState(export)}")
             }
         }
         val entries = plan.flatMap { export ->
@@ -101,13 +101,13 @@ object MeasureFiles {
     }
 
     /**
-     * Chọn file của các lần đo còn trên máy cho Xuất log. Lần chính là lần có dữ liệu gần nhất (không có thì là lần gần
-     * nhất), luôn được gửi đầy đủ. Mỗi lần khác, từ mới tới cũ, được gửi đầy đủ nếu tổng vẫn trong [limitBytes]; không thì
+     * Chọn file của các lần đo còn trên máy cho Xuất log. Lần chính là lần có dữ liệu ghi dài nhất (bằng nhau thì lần mới
+     * hơn; không lần nào có dữ liệu thì là lần gần nhất), luôn được gửi đầy đủ, kể cả khi vượt [limitBytes]. Mỗi lần khác, từ mới tới cũ, được gửi đầy đủ nếu tổng vẫn trong [limitBytes]; không thì
      * chỉ gửi [SMALL_FILES], cộng `frames.csv` nếu còn vừa.
      */
     fun exportPlan(root: File, limitBytes: Long = EXPORT_LIMIT_BYTES): List<RunExport> {
         val runs = runs(root).map { it to recordedMs(it) }
-        val (mainRun, mainRecorded) = runs.firstOrNull { it.second >= MIN_RECORDED_MS } ?: runs.firstOrNull() ?: return emptyList()
+        val (mainRun, mainRecorded) = longestWithData(runs) ?: runs.firstOrNull() ?: return emptyList()
         val plan = mutableListOf(RunExport(mainRun, ExportRole.MAIN, mainRecorded, filesOf(mainRun)))
         var used = plan.single().files.sumOf { it.length() }
         for ((run, recorded) in runs) {
@@ -146,7 +146,19 @@ object MeasureFiles {
         return ((last - first) / NS_PER_MS).coerceAtLeast(0)
     }
 
-    private fun hasData(run: File): Boolean = recordedMs(run) >= MIN_RECORDED_MS
+    /** Trong [runs] (mới nhất trước, kèm [recordedMs]), lần có dữ liệu ghi dài nhất; bằng nhau thì lần mới hơn. */
+    private fun longestWithData(runs: List<Pair<File, Long>>): Pair<File, Long>? =
+        runs.filter { it.second >= MIN_RECORDED_MS }.maxByOrNull { it.second }
+
+    /** `frames.csv` của lần đo trong [export]: `sent`, `left_out` (có nhưng không vừa trần) hoặc `absent`. */
+    private fun framesCsvState(export: RunExport): String {
+        val frames = File(export.run, FRAMES_CSV)
+        return when {
+            frames in export.files -> "sent"
+            frames.isFile -> "left_out"
+            else -> "absent"
+        }
+    }
 
     /** Cột `phase` (thứ 5) của một dòng `frames.csv`. */
     private fun phaseOf(row: String): String? = row.split(',', limit = 6).getOrNull(4)

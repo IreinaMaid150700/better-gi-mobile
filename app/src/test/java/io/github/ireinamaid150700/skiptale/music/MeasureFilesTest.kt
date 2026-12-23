@@ -170,7 +170,7 @@ class MeasureFilesTest {
         assertThat(index.getProperty("${shortTap.name}.role")).isEqualTo("previous")
     }
 
-    @Test fun `a new run keeps only the newest run and the newest run with data`() {
+    @Test fun `a new run keeps only the newest run and the longest run with data, the newer one when two are as long`() {
         val root = tmp.newFolder("music-measure")
         val oldSong = dataRun(File(root, "20261223-170000"))
         val song = dataRun(File(root, "20261223-181000"))
@@ -183,6 +183,64 @@ class MeasureFilesTest {
         assertThat(oldSong.exists()).isFalse()
         assertThat(shortTap.exists()).isFalse()
         assertThat(next.exists()).isFalse()
+    }
+
+    @Test fun `a short run with data after a full song does not push the song out, and the song stays the main run`() {
+        // Chuỗi QA: A ghi 60 s, rồi B ghi 12 s (lỡ bắt đầu, chơi hơn 10 s), rồi C không thấy làn.
+        val root = tmp.newFolder("music-measure")
+        val a = dataRun(MeasureFiles.newRunDir(root, at(18, 10, 0)), recordedMs = 60_000)
+        val b = dataRun(MeasureFiles.newRunDir(root, at(18, 12, 0)), recordedMs = 12_000)
+        val c = emptyRun(MeasureFiles.newRunDir(root, at(18, 13, 0)))
+
+        assertThat(a.isDirectory).isTrue()
+        val index = index(root)
+        assertThat(index.getProperty("${a.name}.role")).isEqualTo("main")
+        assertThat(index.getProperty("${a.name}.recorded_ms")).isEqualTo("60000")
+        assertThat(index.getProperty("${b.name}.role")).isEqualTo("previous")
+        assertThat(index.getProperty("${c.name}.role")).isEqualTo("previous")
+    }
+
+    @Test fun `the next run after that keeps the newest run and the song, not the shorter run with data`() {
+        val root = tmp.newFolder("music-measure")
+        val a = dataRun(MeasureFiles.newRunDir(root, at(18, 10, 0)), recordedMs = 60_000)
+        val b = dataRun(MeasureFiles.newRunDir(root, at(18, 12, 0)), recordedMs = 12_000)
+        val c = emptyRun(MeasureFiles.newRunDir(root, at(18, 13, 0)))
+
+        MeasureFiles.newRunDir(root, at(18, 14, 0))
+
+        assertThat(root.list()!!.toList()).containsExactly(a.name, c.name)
+        assertThat(b.exists()).isFalse()
+    }
+
+    @Test fun `two runs with data of the same length keep the newer one`() {
+        val root = tmp.newFolder("music-measure")
+        val older = dataRun(File(root, "20261223-170000"), recordedMs = 30_000)
+        val newer = dataRun(File(root, "20261223-180000"), recordedMs = 30_000)
+        val tap = emptyRun(File(root, "20261223-181000"))
+
+        MeasureFiles.newRunDir(root, at(18, 20, 0))
+
+        assertThat(root.list()!!.toList()).containsExactly(newer.name, tap.name)
+        assertThat(older.exists()).isFalse()
+    }
+
+    @Test fun `the index says whether each run sent its frames csv`() {
+        val root = tmp.newFolder("music-measure")
+        val older = dataRun(File(root, "20261223-181000"), imageBytes = 1_000)
+        val tap = emptyRun(File(root, "20261223-181500"))
+        File(tap, "frames.csv").delete()
+        val newest = dataRun(MeasureFiles.newRunDir(root, at(18, 20, 9)), imageBytes = 1_000)
+        val textOnly = bytesOf(newest) + bytesOf(older, small) + bytesOf(tap)
+
+        val withFrames = index(root, limitBytes = textOnly + File(older, "frames.csv").length())
+        assertThat(withFrames.getProperty("${newest.name}.frames_csv")).isEqualTo("sent")
+        assertThat(withFrames.getProperty("${older.name}.role")).isEqualTo("text-only")
+        assertThat(withFrames.getProperty("${older.name}.frames_csv")).isEqualTo("sent")
+        assertThat(withFrames.getProperty("${tap.name}.frames_csv")).isEqualTo("absent")
+
+        val withoutFrames = index(root, limitBytes = textOnly + File(older, "frames.csv").length() - 1)
+        assertThat(withoutFrames.getProperty("${older.name}.role")).isEqualTo("text-only")
+        assertThat(withoutFrames.getProperty("${older.name}.frames_csv")).isEqualTo("left_out")
     }
 
     @Test fun `a run started in the same second as the previous one gets its own directory`() {
