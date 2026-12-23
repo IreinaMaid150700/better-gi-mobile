@@ -418,7 +418,8 @@ private fun ModeChip(@StringRes label: Int, selected: Boolean, onClick: () -> Un
             Modifier
                 .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .heightIn(min = 32.dp)
-                .padding(horizontal = Spacing.lg),
+                // Như FilterChip: có dấu ✓ đầu thì cách trái 8dp, không có thì 16dp; cách phải luôn 16dp.
+                .padding(start = if (selected) Spacing.sm else Spacing.lg, end = Spacing.lg),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
