@@ -15,7 +15,10 @@ class MeasureSessionTest {
 
     private inner class Rig(config: MeasureConfig = MeasureConfig()) {
         var now = 1_000_000_000L
-        val session = MeasureSession({ now }, config).also { it.start() }
+
+        /** Các lần đọc đồng hồ kế tiếp, trước khi đồng hồ quay về [now]: để giả lập việc tốn thời gian trong một khung. */
+        val reads = ArrayDeque<Long>()
+        val session = MeasureSession({ reads.removeFirstOrNull() ?: now }, config).also { it.start() }
         val actions = ArrayList<MeasureAction>()
 
         fun frame(f: SyntheticFrame = countdown, stepNs: Long = FRAME_NS): List<MeasureAction> {
@@ -286,6 +289,65 @@ class MeasureSessionTest {
         // 3,23 s, chỉ còn 270 ms.
         assertThat(tapAtMs).hasSize(5)
         assertThat(tapAtMs.max()).isAtMost(3_500L - 400L)
+    }
+
+    @Test
+    fun `the 3500 ms of probing count from when the lane search finished, not from when its frame arrived`() {
+        val rig = Rig()
+        // Tìm làn trên khung đầu tốn 140 ms, như log Lần A.
+        val foundAt = rig.now + FRAME_NS + 140 * MS
+        rig.reads += listOf(rig.now + FRAME_NS, foundAt)
+        rig.frame(flame(on = true))
+        rig.reads.clear()
+        rig.now = foundAt
+        // Lửa nhấp nháy mãi: nền không bao giờ yên, chạm thử chỉ kết thúc khi hết giờ.
+        var i = 1
+        while (rig.session.phase == MeasurePhase.PROBING) rig.frame(flame(on = i++ % 2 == 0))
+        assertThat(rig.actions).contains(MeasureAction.ProbesSkipped(ProbeSkipReason.NEVER_STILL))
+        assertThat(rig.now - foundAt).isGreaterThan(3_500 * MS)
+        assertThat(rig.now - foundAt).isAtMost(3_500 * MS + FRAME_NS)
+    }
+
+    @Test
+    fun `probing that runs out of time after a few probes says why it ended and how many probes were sent`() {
+        val rig = Rig()
+        rig.frames(3 + 60 * 4)
+        val end = ProbingEnd(ProbeSkipReason.NO_TIME_LEFT, sent = 5, planned = 9)
+        assertThat(rig.actions.filterIsInstance<MeasureAction.ProbingEnded>()).containsExactly(MeasureAction.ProbingEnded(end))
+        assertThat(rig.session.probingEnd).isEqualTo(end)
+        assertThat(end.label).isEqualTo("NO_TIME_LEFT")
+    }
+
+    @Test
+    fun `probing that sends every planned probe ends as all done`() {
+        val rig = Rig()
+        rig.frames(BASELINE_FRAMES)
+        while (rig.session.phase == MeasurePhase.PROBING) {
+            val pending = rig.taps().lastOrNull()
+            rig.frames(2)
+            if (pending != null) rig.frame(lit(pending.lanes))
+        }
+        assertThat(rig.session.probingEnd).isEqualTo(ProbingEnd(reason = null, sent = 9, planned = 9))
+        assertThat(rig.session.probingEnd?.label).isEqualTo("ALL_DONE")
+    }
+
+    @Test
+    fun `a run stopped during probing records that probing ended with the stop`() {
+        val rig = Rig()
+        rig.frames(BASELINE_FRAMES)
+        val actions = rig.session.stop(MeasureStopReason.USER)
+        val end = ProbingEnd(reason = null, sent = 1, planned = 9, stoppedBy = MeasureStopReason.USER)
+        assertThat(actions.filterIsInstance<MeasureAction.ProbingEnded>()).containsExactly(MeasureAction.ProbingEnded(end))
+        assertThat(actions.last()).isInstanceOf(MeasureAction.Stopped::class.java)
+        assertThat(end.label).isEqualTo("STOPPED_USER")
+    }
+
+    @Test
+    fun `a run that never found the lanes has no probing end`() {
+        val rig = Rig()
+        rig.frames(130, empty)
+        assertThat(rig.session.probingEnd).isNull()
+        assertThat(rig.actions.filterIsInstance<MeasureAction.ProbingEnded>()).isEmpty()
     }
 
     @Test

@@ -319,6 +319,11 @@ object MusicMeasure {
                         recorder?.event(System.nanoTime(), "probes skipped ${action.reason.name}: $why")
                         AppLog.i("music measure probes skipped ${action.reason.name}: $why")
                     }
+                    is MeasureAction.ProbingEnded -> {
+                        val end = action.end
+                        recorder?.event(System.nanoTime(), "probes ended ${end.label} sent ${end.sent}/${end.planned}")
+                        AppLog.i("music measure probes ended ${end.label} sent ${end.sent}/${end.planned}")
+                    }
                     is MeasureAction.Sample -> Unit // ghi sau khi đo xong thời gian xử lý, xem onImage
                     is MeasureAction.OfferColumns -> {
                         val g = geometry
@@ -433,6 +438,7 @@ object MusicMeasure {
             fallSpeedPxPerMs = null,
             probes = session.probes.toList(),
             touchPattern = null,
+            probingEnd = session.probingEnd,
         )
 
         /**

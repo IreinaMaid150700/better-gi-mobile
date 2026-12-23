@@ -122,6 +122,9 @@ sealed interface MeasureAction {
     /** Chạm thử kết thúc mà chưa chạm lần nào, vì [reason]; chuyển sang ghi. */
     data class ProbesSkipped(val reason: ProbeSkipReason) : MeasureAction
 
+    /** Chạm thử đã kết thúc, dù vì sao: [end] có lý do và số lần đã chạm. Đến trước [Stopped] khi lần đo dừng giữa chừng. */
+    data class ProbingEnded(val end: ProbingEnd) : MeasureAction
+
     /** Lần đo kết thúc. [miss] chỉ có khi [reason] là [MeasureStopReason.NO_LANES]. */
     data class Stopped(val reason: MeasureStopReason, val miss: LaneMiss?) : MeasureAction
 }
@@ -138,14 +141,15 @@ sealed interface MeasureAction {
  *    - Nền của vành quanh chấm và của cột chỉ được nhận khi nửa trên cột yên liên tục [MeasureConfig.baselineStillMs].
  *      Thay đổi tại chỗ (lửa nhấp nháy, số đếm ngược) chỉ làm lấy lại nền từ khung đó. Mỗi lần bỏ hay nhận nền đều báo
  *      độ chuyển động ([MeasureAction.BaselineChecked]).
- *    - Hết [MeasureConfig.probeMaxMs] mà nền chưa yên thì bỏ chạm thử và ghi luôn.
+ *    - Hết [MeasureConfig.probeMaxMs] (tính từ lúc tìm làn xong) mà nền chưa yên thì bỏ chạm thử và ghi luôn.
  *    Có nền rồi thì chạm thử từng cặp làn với từng mức giữ. Một lần chạm có kết quả khi mọi làn của nó sáng xanh (độ
  *    xanh của vành tăng ít nhất [MeasureConfig.litDelta] so với nền) hoặc quá [MeasureConfig.probeTimeoutMs]. Thời gian
  *    một vòng là từ lúc gửi tới mốc của khung đầu tiên thấy sáng. Không bắt đầu lần chạm mới khi còn chưa tới
  *    [MeasureConfig.probeTimeoutMs] trước hạn [MeasureConfig.probeMaxMs], để lần chạm nào cũng chờ đủ. Giai đoạn này kết
  *    thúc khi chạm xong, khi tới hạn đó, khi thấy nốt rơi, hoặc khi nửa trên của cột lệch khỏi nền (bài sắp bắt đầu).
- *    Kết thúc mà chưa chạm lần nào thì báo [MeasureAction.ProbesSkipped] kèm lý do. Không có mức giữ nào để thử thì
- *    ghi ngay từ khung thấy làn.
+ *    Kết thúc mà chưa chạm lần nào thì báo [MeasureAction.ProbesSkipped] kèm lý do. Kết thúc vì bất kỳ lý do gì, kể cả
+ *    khi lần đo dừng giữa chạm thử, đều báo [MeasureAction.ProbingEnded]. Không có mức giữ nào để thử thì ghi ngay từ
+ *    khung thấy làn.
  * 3. [MeasurePhase.RECORDING]: chỉ ghi. Mọi khung trong [MeasureConfig.columnWindowsMs] được đưa cho ngân sách cột,
  *    khung đầy đủ mỗi [MeasureConfig.fullFrameEveryMs].
  *
@@ -177,6 +181,10 @@ class MeasureSession(
     var probesSkipped: ProbeSkipReason? = null
         private set
 
+    /** Chạm thử đã kết thúc thế nào (xem [MeasureAction.ProbingEnded]); `null` khi chưa kết thúc hoặc không chạm thử. */
+    var probingEnd: ProbingEnd? = null
+        private set
+
     private var startedAt = 0L
     private var lastMiss: LaneMiss? = null
     private var sampler: FrameSampler? = null
@@ -198,6 +206,7 @@ class MeasureSession(
     /** Nền của dải giữa mỗi cột: `[làn][khối * 3 + kênh]`. */
     private var columnBase: List<FloatArray>? = null
     private val plan = ArrayDeque<Pair<List<Int>, Long>>()
+    private var plannedProbes = 0
     private var nextProbeId = 1
     private var nextProbeAt = 0L
     private var pending: PendingProbe? = null
@@ -219,7 +228,7 @@ class MeasureSession(
     fun onFrame(frame: RgbaFrame): List<MeasureAction> {
         if (stopped != null) return emptyList()
         val out = ArrayList<MeasureAction>()
-        val now = nowNanos()
+        var now = nowNanos()
         if (phase == MeasurePhase.FINDING_LANES) {
             when (val search = findLanes(frame)) {
                 is LaneSearch.NotFound -> {
@@ -228,6 +237,8 @@ class MeasureSession(
                     return out
                 }
                 is LaneSearch.Found -> {
+                    // Tìm làn trên khung đầu tốn thời gian (khoảng 140 ms trên máy chủ): mốc chạm thử tính từ lúc tìm xong.
+                    now = nowNanos()
                     layout = search.layout
                     sampler = FrameSampler(LaneGeometry(search.layout, frame.width, frame.height))
                     lanesFoundAt = now
@@ -318,8 +329,14 @@ class MeasureSession(
         val columnsChanged = upperColumnsDifferFromBase(sample, lanes)
         val noTimeForNext = pending == null &&
             lanesFoundAt + config.probeMaxMs * NS_PER_MS - now < config.probeTimeoutMs * NS_PER_MS
-        if (columnsChanged || probeTimeUp(now) || noTimeForNext || (plan.isEmpty() && pending == null)) {
-            endProbing(now, if (columnsChanged) ProbeSkipReason.COLUMNS_CHANGED else ProbeSkipReason.NO_TIME_LEFT, out)
+        val allSent = plan.isEmpty() && pending == null
+        if (columnsChanged || probeTimeUp(now) || noTimeForNext || allSent) {
+            val reason = when {
+                columnsChanged -> ProbeSkipReason.COLUMNS_CHANGED
+                allSent -> null
+                else -> ProbeSkipReason.NO_TIME_LEFT
+            }
+            endProbing(now, reason, out)
             return
         }
         if (pending == null && now >= nextProbeAt) {
@@ -365,17 +382,24 @@ class MeasureSession(
     }
 
     /**
-     * Kết thúc chạm thử và chuyển sang ghi. Lần chạm đang chờ (chưa sáng đủ, chưa hết giờ chờ) bị cắt ngang, ghi
-     * [reason] vào [ProbeResult.abortedBy]. Chưa chạm lần nào thì báo [MeasureAction.ProbesSkipped] với [reason].
+     * Kết thúc chạm thử vì [reason] (`null` khi đã gửi hết lịch) và chuyển sang ghi. Lần chạm đang chờ (chưa sáng đủ, chưa
+     * hết giờ chờ) bị cắt ngang, ghi [reason] vào [ProbeResult.abortedBy]. Chưa chạm lần nào thì báo
+     * [MeasureAction.ProbesSkipped] với [reason].
      */
-    private fun endProbing(now: Long, reason: ProbeSkipReason, out: MutableList<MeasureAction>) {
+    private fun endProbing(now: Long, reason: ProbeSkipReason?, out: MutableList<MeasureAction>) {
         resolvePending(out, abortedBy = reason)
         plan.clear()
-        if (nextProbeId == 1) {
+        if (nextProbeId == 1 && reason != null) {
             probesSkipped = reason
             out += MeasureAction.ProbesSkipped(reason)
         }
+        probingEnded(ProbingEnd(reason, sent = nextProbeId - 1, planned = plannedProbes), out)
         beginRecording(now, out)
+    }
+
+    private fun probingEnded(end: ProbingEnd, out: MutableList<MeasureAction>) {
+        probingEnd = end
+        out += MeasureAction.ProbingEnded(end)
     }
 
     private fun resolvePending(out: MutableList<MeasureAction>, abortedBy: ProbeSkipReason? = null) {
@@ -400,6 +424,7 @@ class MeasureSession(
         for (round in pairs.indices) {
             config.probeHoldsMs.forEachIndexed { i, hold -> plan.addLast(pairs[(i + round) % pairs.size] to hold) }
         }
+        plannedProbes = plan.size
     }
 
     private fun probeTimeUp(now: Long) = now - lanesFoundAt > config.probeMaxMs * NS_PER_MS
@@ -480,6 +505,9 @@ class MeasureSession(
 
     private fun finish(reason: MeasureStopReason, out: MutableList<MeasureAction>) {
         resolvePending(out)
+        if (phase == MeasurePhase.PROBING) {
+            probingEnded(ProbingEnd(reason = null, sent = nextProbeId - 1, planned = plannedProbes, stoppedBy = reason), out)
+        }
         val miss = if (reason == MeasureStopReason.NO_LANES) lastMiss ?: LaneMiss.NOT_ENOUGH_DOTS else null
         val s = MeasureAction.Stopped(reason, miss)
         stopped = s

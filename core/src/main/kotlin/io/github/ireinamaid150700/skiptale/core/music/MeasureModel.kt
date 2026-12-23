@@ -78,6 +78,23 @@ data class ProbeResult(
     val abortedBy: ProbeSkipReason? = null,
 )
 
+/**
+ * Chạm thử kết thúc thế nào; báo một lần cho mỗi lần đo đã thấy làn và đã lên lịch chạm thử.
+ *
+ * @property reason lý do kết thúc sớm; `null` khi đã gửi hết lịch, hoặc khi lần đo dừng giữa chạm thử ([stoppedBy]).
+ * @property sent số lần chạm đã gửi, trên [planned] lần trong lịch.
+ * @property stoppedBy lần đo dừng (chủ chạm nút nổi, hết làn...) khi chạm thử chưa kết thúc.
+ */
+data class ProbingEnd(
+    val reason: ProbeSkipReason?,
+    val sent: Int,
+    val planned: Int,
+    val stoppedBy: MeasureStopReason? = null,
+) {
+    /** Tên ghi vào log: tên của [reason], `STOPPED_<lý do dừng>`, hoặc `ALL_DONE` khi đã gửi hết lịch. */
+    val label: String get() = reason?.name ?: stoppedBy?.let { "STOPPED_${it.name}" } ?: "ALL_DONE"
+}
+
 /** Vì sao một lần đo dừng. */
 enum class MeasureStopReason {
     /** Chủ chạm nút nổi lần nữa. */
@@ -112,6 +129,7 @@ enum class MeasureStopReason {
  * @property temperatureC nhiệt độ máy (pin) ở đầu và cuối lần đo, độ C.
  * @property fallSpeedPxPerMs tốc độ rơi ước được, pixel mỗi ms; `null` khi không ước được.
  * @property touchPattern kiểu chạm của bài; `null` khi chưa có luật nhận nốt đủ tin cậy.
+ * @property probingEnd chạm thử kết thúc thế nào; `null` khi chưa thấy làn hoặc không có chạm thử.
  */
 data class MeasureSummary(
     val startedAtMillis: Long,
@@ -123,4 +141,5 @@ data class MeasureSummary(
     val fallSpeedPxPerMs: Double?,
     val probes: List<ProbeResult>,
     val touchPattern: TouchPattern?,
+    val probingEnd: ProbingEnd? = null,
 )

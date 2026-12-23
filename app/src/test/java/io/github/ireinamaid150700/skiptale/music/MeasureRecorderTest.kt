@@ -6,6 +6,7 @@ import io.github.ireinamaid150700.skiptale.core.music.MeasureStopReason
 import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
 import io.github.ireinamaid150700.skiptale.core.music.ProbeResult
 import io.github.ireinamaid150700.skiptale.core.music.ProbeSkipReason
+import io.github.ireinamaid150700.skiptale.core.music.ProbingEnd
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -17,10 +18,12 @@ class MeasureRecorderTest {
 
     private val plan = ColumnPlan(windowsMs = listOf(15_000L, 15_000L), burstFrames = 60, sparseMinGapMs = 125)
 
-    private fun finish(recorder: MeasureRecorder) = recorder.finish(
-        MeasureSummary(0L, MeasureStopReason.USER, null, null, emptyList(), emptyList(), null, emptyList(), null),
+    private fun finish(recorder: MeasureRecorder, probingEnd: ProbingEnd? = null) = recorder.finish(
+        MeasureSummary(0L, MeasureStopReason.USER, null, null, emptyList(), emptyList(), null, emptyList(), null, probingEnd),
         emptyMap(),
     )
+
+    private fun summaryOf(dir: File) = Properties().apply { File(dir, "summary.properties").inputStream().use { load(it) } }
 
     @Test fun `probes csv marks a probe cut short with its reason and leaves finished probes blank`() {
         val dir = tmp.newFolder("measure")
@@ -41,10 +44,23 @@ class MeasureRecorderTest {
         assertThat(lines.map { it.split(',').size }.toSet()).containsExactly(8)
     }
 
-    @Test fun `the summary says whether every window got the minimum of sparse frames`() {
+    @Test fun `the summary says whether every window that ran got the minimum of sparse frames, and how many windows ran`() {
         val dir = tmp.newFolder("measure")
         finish(MeasureRecorder(dir, 1188, 540, plan))
-        val summary = Properties().apply { File(dir, "summary.properties").inputStream().use { load(it) } }
+        val summary = summaryOf(dir)
         assertThat(summary.getProperty("columns.sparse.min_met")).isEqualTo("false")
+        assertThat(summary.getProperty("columns.windows.run")).isEqualTo("0")
+    }
+
+    @Test fun `the summary says how probing ended and how many probes were sent`() {
+        val ranOut = tmp.newFolder("ran-out")
+        finish(MeasureRecorder(ranOut, 1188, 540, plan), ProbingEnd(ProbeSkipReason.NO_TIME_LEFT, sent = 5, planned = 9))
+        assertThat(summaryOf(ranOut).getProperty("probes.end.reason")).isEqualTo("NO_TIME_LEFT")
+        assertThat(summaryOf(ranOut).getProperty("probes.sent")).isEqualTo("5/9")
+
+        val noLanes = tmp.newFolder("no-lanes")
+        finish(MeasureRecorder(noLanes, 1188, 540, plan))
+        assertThat(summaryOf(noLanes).getProperty("probes.end.reason")).isEmpty()
+        assertThat(summaryOf(noLanes).getProperty("probes.sent")).isEmpty()
     }
 }

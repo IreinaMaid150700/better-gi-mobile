@@ -43,8 +43,10 @@ import java.util.zip.GZIPOutputStream
  * - `probes.csv`: lần chạm thử gửi đi, kết quả cử chỉ, và từng làn đã sáng sau bao lâu. Cột `aborted` ghi lý do
  *   ([io.github.ireinamaid150700.skiptale.core.music.ProbeSkipReason]) khi lần chạm bị cắt ngang vì chạm thử kết thúc
  *   sớm, để trống khi lần chạm chạy hết.
- * - `readings.csv`, `events.csv`, `summary.properties` (`columns.sparse.min_met`: cửa sổ nào cũng đủ
- *   [ImageBudget.SPARSE_MIN_PER_WINDOW] khung thưa).
+ * - `readings.csv`, `events.csv`, `summary.properties` (`columns.sparse.min_met`: cửa sổ nào đã chạy cũng đủ
+ *   [ImageBudget.SPARSE_MIN_PER_WINDOW] khung thưa, `columns.windows.run`: số cửa sổ bài đã chạy tới;
+ *   `columns.over_budget` chỉ đếm khung tới lượt lưu mà hết chỗ; `probes.end.reason` và `probes.sent`: chạm thử kết
+ *   thúc thế nào, xem [io.github.ireinamaid150700.skiptale.core.music.ProbingEnd]).
  *
  * Luồng khung chỉ chép dữ liệu cần ghi rồi giao việc: một luồng ghi tuần tự cho CSV, hồ sơ cột và khung đầy đủ, hai luồng
  * nén cột thô với hàng chờ có giới hạn. Hàng chờ đầy thì bỏ khung cột đó và đếm vào `columns.dropped`, để bộ nhớ không
@@ -312,6 +314,8 @@ class MeasureRecorder(
             val lit = summary.probes.filter { it.holdMs == hold }
             put("probes.hold$hold.lit", "${lit.count { it.roundTripMs != null }}/${lit.size}")
         }
+        put("probes.end.reason", summary.probingEnd?.label)
+        put("probes.sent", summary.probingEnd?.let { "${it.sent}/${it.planned}" })
         put("touch.pattern", summary.touchPattern ?: "chưa tính: cần luật nhận nốt")
         put("columns.saved", columnsSaved.get())
         put("columns.dropped", columnsDropped.get())
@@ -322,6 +326,7 @@ class MeasureRecorder(
         put("columns.burst.by_window", budget.burstSavedByWindow().joinToString(","))
         put("columns.sparse.by_window", budget.sparseSavedByWindow().joinToString(","))
         put("columns.sparse.min_met", budget.sparseMinMet())
+        put("columns.windows.run", budget.windowsRun())
         put("full.over_budget", fullOverBudget.get())
         put("frames.rows_over_budget", rowsOverBudget.get())
         put("images.bytes", budget.writtenBytes())

@@ -16,8 +16,16 @@ class ImageBudgetTest {
     /** Khung đã lưu: thời điểm trong cửa sổ và có thuộc đợt không. */
     private data class Saved(val offsetMs: Long, val burst: Boolean)
 
-    /** Đưa mọi khung của cửa sổ [window] cho [budget]; khung được nhận thì ghi xong ngay với cỡ [size]. */
-    private fun runWindow(budget: ImageBudget, window: Int, size: (offsetMs: Long) -> Long): List<Saved> {
+    /**
+     * Đưa mọi khung của cửa sổ [window] cho [budget]; khung được nhận thì ghi xong ngay với cỡ [size]. Khung bị từ chối
+     * vì hết chỗ được thêm vào [overBudget].
+     */
+    private fun runWindow(
+        budget: ImageBudget,
+        window: Int,
+        overBudget: MutableList<Saved> = ArrayList(),
+        size: (offsetMs: Long) -> Long,
+    ): List<Saved> {
         val saved = ArrayList<Saved>()
         var burstLeft = 60
         var frame = 0
@@ -31,6 +39,7 @@ class ImageBudgetTest {
                 budget.settle(offer.reservation, size(offset))
                 saved += Saved(offset, burst)
             }
+            if (offer is ImageBudget.ColumnOffer.OverBudget) overBudget += Saved(offset, burst)
         }
     }
 
@@ -94,7 +103,7 @@ class ImageBudgetTest {
         assertThat(budget.columnsWrittenByWindow()[1]).isEqualTo(0L)
     }
 
-    @Test fun `the sparse minimum is met only when every window has at least 30 sparse frames`() {
+    @Test fun `the sparse minimum is met only when every window that ran has at least 30 sparse frames`() {
         val enough = budget(columnsLimit = 400)
         runWindow(enough, 0) { 1 }
         runWindow(enough, 1) { 1 }
@@ -107,11 +116,38 @@ class ImageBudgetTest {
         runWindow(short, 1) { 1 }
         assertThat(short.sparseSavedByWindow().max()).isLessThan(30)
         assertThat(short.sparseMinMet()).isFalse()
+    }
 
-        // Cửa sổ chưa chạy tới thì chưa đủ.
-        val unfinished = budget(columnsLimit = 400)
-        runWindow(unfinished, 0) { 1 }
-        assertThat(unfinished.sparseMinMet()).isFalse()
+    @Test fun `a window the song never reached does not fail the sparse minimum, and the windows that ran are counted`() {
+        val shortSong = budget(columnsLimit = 400)
+        assertThat(shortSong.windowsRun()).isEqualTo(0)
+        assertThat(shortSong.sparseMinMet()).isFalse()
+
+        runWindow(shortSong, 0) { 1 }
+        assertThat(shortSong.windowsRun()).isEqualTo(1)
+        assertThat(shortSong.sparseMinMet()).isTrue()
+    }
+
+    @Test fun `sparse frames after the plan used its last slot are not counted as over budget`() {
+        for (limit in listOf(160L, 200L, 600L)) {
+            val over = ArrayList<Saved>()
+            runWindow(budget(columnsLimit = limit), 0, over) { 1 }
+            assertThat(over).isEmpty()
+        }
+    }
+
+    @Test fun `sparse frames due after the budget ran out early are counted once for each frame the plan would have saved`() {
+        // Từ giây 10 ảnh lớn gấp 10 mà ước lượng (trung bình các ảnh đã ghi) tăng chậm: hết chỗ trước khi hết cửa sổ.
+        val over = ArrayList<Saved>()
+        val saved = runWindow(budget(columnsLimit = 200), 0, over) { if (it < 10_000) 1 else 10 }
+        val lastSaved = saved.sparse().last()
+        assertThat(lastSaved).isLessThan(14_000L)
+        assertThat(over).isNotEmpty()
+        assertThat(over.none { it.burst }).isTrue()
+        assertThat(over.first().offsetMs).isGreaterThan(lastSaved)
+        // Cách nhau theo nhịp lấy khung thưa lúc hết chỗ, không phải mọi khung sau đó.
+        assertThat(over.map { it.offsetMs }.zipWithNext { a, b -> b - a }.min()).isAtLeast(125L)
+        assertThat(over.size).isLessThan(((15_000 - lastSaved) / 125).toInt())
     }
 
     @Test fun `full frames keep their own budget when the columns are full`() {

@@ -57,10 +57,13 @@ class ImageBudget(
         /** Lưu khung này, với chỗ đã giữ. */
         class Take(val reservation: Reservation) : ColumnOffer
 
-        /** Khung thưa chưa tới lượt: không lưu, không phải vì thiếu ngân sách. */
+        /** Khung thưa chưa tới lượt, hoặc kế hoạch của cửa sổ đã dùng hết chỗ: không lưu, không phải vì thiếu ngân sách. */
         data object NotDue : ColumnOffer
 
-        /** Cửa sổ đã hết chỗ cho khung này. */
+        /**
+         * Khung tới lượt lưu theo kế hoạch mà cửa sổ đã hết chỗ: khung của đợt, hoặc khung thưa tới lượt theo nhịp lúc lưu
+         * khung thưa gần nhất (chỗ hết sớm vì ảnh lớn hơn ước lượng).
+         */
         data object OverBudget : ColumnOffer
     }
 
@@ -79,6 +82,19 @@ class ImageBudget(
 
     /** Thời điểm (tính từ đầu cửa sổ) của khung thưa gần nhất được lưu, theo cửa sổ; `null` khi chưa có. */
     private val lastSparseMs = arrayOfNulls<Long>(windows)
+
+    /**
+     * Khi cửa sổ hết chỗ: thời điểm khung thưa kế tiếp tới lượt theo kế hoạch lúc lưu khung thưa gần nhất (hoặc lúc đếm
+     * khung bỏ gần nhất), theo cửa sổ. `null` khi chưa lưu khung thưa nào (khung đầu luôn tới lượt), [Long.MAX_VALUE] khi
+     * kế hoạch đã dùng hết chỗ.
+     */
+    private val nextSparseDueMs = arrayOfNulls<Long>(windows)
+
+    /** Khoảng giữa hai khung thưa theo kế hoạch lúc lưu khung thưa gần nhất, theo cửa sổ. */
+    private val sparseCadenceMs = LongArray(windows) { plan.sparseMinGapMs }
+
+    /** Cửa sổ đã có khung đưa tới, tức bài đã chạy tới cửa sổ đó. */
+    private val entered = BooleanArray(windows)
 
     /** Số ảnh cột đã ghi xong, theo cửa sổ. */
     private val savedBurst = IntArray(windows)
@@ -106,6 +122,7 @@ class ImageBudget(
         val bucket = 1 + window
         val share = columnsLimitBytes / windows
         val estimate = estimate(kind = 1, firstGuess).coerceAtLeast(1)
+        entered[window] = true
         if (burst) {
             burstOffered[window]++
             if (used[bucket] + estimate > share) return ColumnOffer.OverBudget
@@ -113,14 +130,25 @@ class ImageBudget(
         }
         val heldForBurst = (plan.burstFrames - burstOffered[window]).coerceAtLeast(0) * estimate
         val slots = (share - used[bucket] - heldForBurst) / estimate
-        if (slots < 1) return ColumnOffer.OverBudget
-        val last = lastSparseMs[window]
-        if (last != null) {
-            val left = (plan.windowsMs[window] - offsetMs).coerceAtLeast(0)
-            if (offsetMs - last < maxOf(plan.sparseMinGapMs, left / slots)) return ColumnOffer.NotDue
+        if (slots < 1) {
+            val due = nextSparseDueMs[window] ?: 0L
+            if (offsetMs < due) return ColumnOffer.NotDue
+            nextSparseDueMs[window] = offsetMs + sparseCadenceMs[window]
+            return ColumnOffer.OverBudget
         }
+        val last = lastSparseMs[window]
+        val left = (plan.windowsMs[window] - offsetMs).coerceAtLeast(0)
+        if (last != null && offsetMs - last < maxOf(plan.sparseMinGapMs, left / slots)) return ColumnOffer.NotDue
         lastSparseMs[window] = offsetMs
-        return ColumnOffer.Take(hold(bucket, estimate, sampled = true, burst = false))
+        val reservation = hold(bucket, estimate, sampled = true, burst = false)
+        val slotsAfter = (share - used[bucket] - heldForBurst) / estimate
+        if (slotsAfter < 1) {
+            nextSparseDueMs[window] = Long.MAX_VALUE
+        } else {
+            sparseCadenceMs[window] = maxOf(plan.sparseMinGapMs, left / slotsAfter)
+            nextSparseDueMs[window] = offsetMs + sparseCadenceMs[window]
+        }
+        return ColumnOffer.Take(reservation)
     }
 
     /** Ảnh của [reservation] đã ghi xong với [actualBytes] (0 khi không ghi được): thay chỗ ước lượng bằng số thật. */
@@ -160,9 +188,17 @@ class ImageBudget(
     @Synchronized
     fun sparseSavedByWindow(): List<Int> = savedSparse.toList()
 
-    /** Cửa sổ nào cũng đã ghi xong ít nhất [SPARSE_MIN_PER_WINDOW] khung thưa (cửa sổ chưa chạy tới thì chưa đủ). */
+    /** Số cửa sổ bài đã chạy tới (đã có khung đưa tới). */
     @Synchronized
-    fun sparseMinMet(): Boolean = savedSparse.all { it >= SPARSE_MIN_PER_WINDOW }
+    fun windowsRun(): Int = entered.count { it }
+
+    /**
+     * Có cửa sổ đã chạy, và cửa sổ nào đã chạy cũng đã ghi xong ít nhất [SPARSE_MIN_PER_WINDOW] khung thưa. Cửa sổ bài
+     * chưa chạy tới không tính.
+     */
+    @Synchronized
+    fun sparseMinMet(): Boolean =
+        entered.any { it } && entered.indices.all { !entered[it] || savedSparse[it] >= SPARSE_MIN_PER_WINDOW }
 
     private fun estimate(kind: Int, firstGuess: Long): Long =
         if (sampleCount[kind] > 0) sampleBytes[kind] / sampleCount[kind] else firstGuess
