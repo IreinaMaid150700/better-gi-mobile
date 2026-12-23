@@ -325,7 +325,8 @@ private fun ResultPanel(finished: TouchTestState.Finished) {
         val unavoidable = report.dodge?.unavoidableCancels.orEmpty()
         if (reference.isNotEmpty() || unavoidable.isNotEmpty()) {
             Text(
-                stringResource(R.string.touch_test_reference_header),
+                // Lần chạy không hợp lệ đã có tiêu đề "không tính" ở nhóm trên, nhóm này không nhắc lại.
+                stringResource(if (scored) R.string.touch_test_reference_header else R.string.touch_test_reference_header_unscored),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Spacing.sm),

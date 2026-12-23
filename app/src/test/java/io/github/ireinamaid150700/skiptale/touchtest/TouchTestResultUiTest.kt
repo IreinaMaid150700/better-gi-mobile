@@ -301,4 +301,17 @@ class TouchTestResultUiTest : UiTestBase() {
         assertThat(button.height).isAtLeast(48 * density)
         assertThat(button.width).isAtLeast(48 * density)
     }
+
+    @Test fun `an invalid run names its reference group as reference figures without repeating not scored`() {
+        val invalid = TouchTestReports.gameReport(interruptAtMs = 500)
+        assertThat(invalid.verdict).isEqualTo(Verdict.INVALID)
+        showResult(invalid)
+        assertThat(count(app.getString(R.string.touch_test_unscored_header))).isEqualTo(1)
+        assertThat(count("Số liệu tham khảo")).isEqualTo(1)
+        assertThat(count(app.getString(R.string.touch_test_reference_header))).isEqualTo(0)
+        // Một lần chạy hợp lệ giữ tiêu đề cũ.
+        showResult(TouchTestReports.gameReport())
+        assertThat(count(app.getString(R.string.touch_test_reference_header))).isEqualTo(1)
+        assertThat(count("Số liệu tham khảo")).isEqualTo(0)
+    }
 }
