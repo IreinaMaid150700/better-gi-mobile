@@ -66,6 +66,33 @@ class TouchTestResultShotsTest : UiTestBase() {
         forEachVariant { variant -> shoot(showResult(report, mode), name, variant) }
     }
 
+    private fun showIdle(block: StartBlock?, mode: TouchTestMode = TouchTestMode.GAME): ActivityScenario<ComponentActivity> {
+        val state = MutableStateFlow<TouchTestState>(TouchTestState.Idle)
+        val lit = mutableStateListOf(false, false, false, false, false, false)
+        return show { SkipTaleTheme { TouchTestScreen(state, lit, block, mode, {}, {}, {}, {}, {}, {}, {}) } }
+    }
+
+    @Test fun `waiting screens are shot for the designer`() {
+        forEachVariant { variant ->
+            shoot(showIdle(StartBlock.ACCESSIBILITY), "wait-a11y-off", variant)
+            shoot(showIdle(StartBlock.ACCESSIBILITY, TouchTestMode.TAPS_AND_RANDOM), "wait-a11y-off-bai12", variant)
+            shoot(showIdle(null), "wait-bai3", variant)
+        }
+    }
+
+    @Test fun `part one and two result screens are shot`() {
+        shootAll("result-bai12-pass", TouchTestReports.tapsRandomReport(), TouchTestMode.TAPS_AND_RANDOM)
+        val invalid = TouchTestReports.tapsRandomReport(invalid = true)
+        shootAll("result-bai12-invalid", invalid, TouchTestMode.TAPS_AND_RANDOM)
+        assertThat(TouchTestReports.tapsRandomReport().verdict).isEqualTo(Verdict.PASSED_ON_TEST_SCREEN)
+        assertThat(invalid.verdict).isEqualTo(Verdict.INVALID)
+    }
+
+    @Test @Config(qualifiers = "w792dp-h1400dp-port-480dpi") fun `part one and two full result lists are shot`() {
+        shootAll("result-bai12-pass-full", TouchTestReports.tapsRandomReport(), TouchTestMode.TAPS_AND_RANDOM)
+        shootAll("result-bai12-invalid-full", TouchTestReports.tapsRandomReport(invalid = true), TouchTestMode.TAPS_AND_RANDOM)
+    }
+
     @Test fun `result screens are shot for the designer`() {
         shootAll("result-pass", TouchTestReports.gameReport())
         shootAll("result-pass-explained-cancel", TouchTestReports.gameReport(cancelAtMs = 610, unavoidableAtMs = 600))
@@ -82,6 +109,7 @@ class TouchTestResultShotsTest : UiTestBase() {
     @Test @Config(qualifiers = "w792dp-h1400dp-port-480dpi") fun `full result lists are shot on a tall screen`() {
         shootAll("result-pass-explained-cancel-full", TouchTestReports.gameReport(cancelAtMs = 610, unavoidableAtMs = 600))
         shootAll("result-game-fail-full", TouchTestReports.gameReport(cancelAtMs = 660, unavoidableAtMs = 600))
+        shootAll("result-invalid-full", TouchTestReports.gameReport(cancelAtMs = 660, unavoidableAtMs = 600, interruptAtMs = 1000))
         assertThat(File("build/touchtest-shots/result-game-fail-full-light.png").exists()).isTrue()
     }
 
