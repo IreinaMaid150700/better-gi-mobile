@@ -2,10 +2,6 @@ package io.github.ireinamaid150700.skiptale.touchtest
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ActivityScenario
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
@@ -33,13 +29,6 @@ import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.util.zip.GZIPInputStream
-
-/** Màu chữ của node, đọc từ kết quả bố cục chữ (node phải có chữ). */
-internal fun SemanticsNode.textColor(): Color {
-    val layouts = mutableListOf<TextLayoutResult>()
-    config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
-    return layouts.first().layoutInput.style.color
-}
 
 /** Màn chờ (Idle) của màn Thử chạm có [block] và [mode], dùng chung cho các test màn chờ. */
 internal fun UiTestBase.showIdle(block: StartBlock?, mode: TouchTestMode = TouchTestMode.GAME): ActivityScenario<ComponentActivity> {
