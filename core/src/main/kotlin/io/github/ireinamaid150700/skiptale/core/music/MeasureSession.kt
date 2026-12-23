@@ -41,7 +41,6 @@ data class MeasureConfig(
     val probeTimeoutMs: Long = 400,
     val probeGapMs: Long = 150,
     val probeMaxMs: Long = 3_500,
-    val litDelta: Int = 35,
     val noteDelta: Float = 60f,
     val visibleDotMin: Int = 180,
     val visibleLanesMin: Int = 4,
@@ -138,18 +137,18 @@ sealed interface MeasureAction {
  *    thấy thì dừng với [MeasureStopReason.NO_LANES].
  * 2. [MeasurePhase.PROBING]: khi bài đã chạy thì không được chạm gì, nên:
  *    - Thấy nốt rơi ở nửa trên cột ([NoteFallDetector]) thì bỏ hẳn chạm thử, kể cả khi đang chạm dở.
- *    - Nền của vành quanh chấm và của cột chỉ được nhận khi nửa trên cột yên liên tục [MeasureConfig.baselineStillMs].
+ *    - Nền của cột chỉ được nhận khi nửa trên cột yên liên tục [MeasureConfig.baselineStillMs].
  *      Thay đổi tại chỗ (lửa nhấp nháy, số đếm ngược) chỉ làm lấy lại nền từ khung đó. Mỗi lần bỏ hay nhận nền đều báo
  *      độ chuyển động ([MeasureAction.BaselineChecked]).
  *    - Hết [MeasureConfig.probeMaxMs] (tính từ lúc tìm làn xong) mà nền chưa yên thì bỏ chạm thử và ghi luôn.
- *    Có nền rồi thì chạm thử từng cặp làn với từng mức giữ. Một lần chạm có kết quả khi mọi làn của nó sáng xanh (độ
- *    xanh của vành tăng ít nhất [MeasureConfig.litDelta] so với nền) hoặc quá [MeasureConfig.probeTimeoutMs]. Thời gian
- *    một vòng là từ lúc gửi tới mốc của khung đầu tiên thấy sáng. Không bắt đầu lần chạm mới khi còn chưa tới
- *    [MeasureConfig.probeTimeoutMs] trước hạn [MeasureConfig.probeMaxMs], để lần chạm nào cũng chờ đủ. Giai đoạn này kết
- *    thúc khi chạm xong, khi tới hạn đó, khi thấy nốt rơi, hoặc khi nửa trên của cột lệch khỏi nền (bài sắp bắt đầu).
- *    Kết thúc mà chưa chạm lần nào thì báo [MeasureAction.ProbesSkipped] kèm lý do. Kết thúc vì bất kỳ lý do gì, kể cả
- *    khi lần đo dừng giữa chạm thử, đều báo [MeasureAction.ProbingEnded]. Không có mức giữ nào để thử thì ghi ngay từ
- *    khung thấy làn.
+ *    Có nền rồi thì chạm thử từng cặp làn với từng mức giữ. Một lần chạm có kết quả khi mọi làn của nó sáng (theo
+ *    [LaneLight]: vành trong sáng thêm ít nhất [LaneLight.RISE] so với trung vị 100 ms trước lúc gửi, trong 150 ms
+ *    sau lúc gửi) hoặc quá [MeasureConfig.probeTimeoutMs]. Thời gian một vòng là từ lúc gửi tới mốc của khung đầu tiên
+ *    thấy sáng. Không bắt đầu lần chạm mới khi còn chưa tới [MeasureConfig.probeTimeoutMs] trước hạn
+ *    [MeasureConfig.probeMaxMs], để lần chạm nào cũng chờ đủ. Giai đoạn này kết thúc khi chạm xong, khi tới hạn đó,
+ *    khi thấy nốt rơi, hoặc khi nửa trên của cột lệch khỏi nền (bài sắp bắt đầu). Kết thúc mà chưa chạm lần nào thì
+ *    báo [MeasureAction.ProbesSkipped] kèm lý do. Kết thúc vì bất kỳ lý do gì, kể cả khi lần đo dừng giữa chạm thử,
+ *    đều báo [MeasureAction.ProbingEnded]. Không có mức giữ nào để thử thì ghi ngay từ khung thấy làn.
  * 3. [MeasurePhase.RECORDING]: chỉ ghi. Mọi khung trong [MeasureConfig.columnWindowsMs] được đưa cho ngân sách cột,
  *    khung đầy đủ mỗi [MeasureConfig.fullFrameEveryMs].
  *
@@ -198,13 +197,15 @@ class MeasureSession(
     private val recent = ArrayDeque<FrameSample>()
 
     /** Lượt nền đang lấy: các khung từ lúc nửa trên cột yên ([stillSince]). */
-    private val baselineBlue = ArrayList<IntArray>()
     private val baselineSamples = ArrayList<FrameSample>()
     private var stillSince = 0L
     private var stillMaxDelta = 0f
-    private var ringBase: IntArray? = null
-    /** Nền của dải giữa mỗi cột: `[làn][khối * 3 + kênh]`. */
+
+    /** Nền của dải giữa mỗi cột: `[làn][khối * 3 + kênh]`; `null` khi chưa nhận nền. */
     private var columnBase: List<FloatArray>? = null
+
+    /** Vành trong của các khung gần đây trong lúc chạm thử, để lấy nền của từng lần chạm ([LaneLight.reference]). */
+    private val recentRings = ArrayDeque<RingFrame>()
     private val plan = ArrayDeque<Pair<List<Int>, Long>>()
     private var plannedProbes = 0
     private var nextProbeId = 1
@@ -216,7 +217,14 @@ class MeasureSession(
     private var nextFullFrameAt = 0L
     private val burstFrames = IntArray(config.columnWindowsMs.size)
 
-    private class PendingProbe(val id: Int, val lanes: List<Int>, val holdMs: Long, val sentAt: Long) {
+    /** Lần chạm thử đang chờ; [references] là nền của từng làn trong [lanes] (`null` khi không có khung để lấy nền). */
+    private class PendingProbe(
+        val id: Int,
+        val lanes: List<Int>,
+        val holdMs: Long,
+        val sentAt: Long,
+        val references: Map<Int, Float?>,
+    ) {
         val litAt = HashMap<Int, Long>()
         var accepted: Boolean? = null
     }
@@ -294,17 +302,16 @@ class MeasureSession(
         return (0 until lanes).count { sample.dotMin(it) >= config.visibleDotMin } >= config.visibleLanesMin
     }
 
-    private fun blueness(sample: FrameSample, lanes: Int) = IntArray(lanes) {
-        max(sample.blueness(it, outer = false), sample.blueness(it, outer = true))
-    }
-
     private fun probe(sample: FrameSample, now: Long, out: MutableList<MeasureAction>) {
         val lanes = requireNotNull(layout).xs.size
         if (requireNotNull(falls).offer(sample)) {
             endProbing(now, ProbeSkipReason.NOTES_FALLING, out)
             return
         }
-        if (ringBase == null) {
+        val ring = RingFrame(sample.timestampNanos, sample.ringInner)
+        recentRings.addLast(ring)
+        while (sample.timestampNanos - recentRings.first().timestampNanos > RING_HISTORY_MS * NS_PER_MS) recentRings.removeFirst()
+        if (columnBase == null) {
             if (probeTimeUp(now)) {
                 endProbing(now, ProbeSkipReason.NEVER_STILL, out)
                 return
@@ -313,12 +320,9 @@ class MeasureSession(
             nextProbeAt = now
         }
         pending?.let { p ->
-            val blue = blueness(sample, lanes)
-            val base = requireNotNull(ringBase)
             for (lane in p.lanes) {
-                if (lane !in p.litAt && sample.timestampNanos > p.sentAt && blue[lane] - base[lane] >= config.litDelta) {
-                    p.litAt[lane] = sample.timestampNanos
-                }
+                val reference = p.references[lane] ?: continue
+                if (lane !in p.litAt && LaneLight.isLit(ring, lane, reference, p.sentAt)) p.litAt[lane] = sample.timestampNanos
             }
             val allLit = p.litAt.size == p.lanes.size
             if (allLit || now - p.sentAt > config.probeTimeoutMs * NS_PER_MS) {
@@ -342,7 +346,9 @@ class MeasureSession(
         if (pending == null && now >= nextProbeAt) {
             val (pair, hold) = plan.removeFirst()
             val usable = pair.filter { it < lanes }
-            val p = PendingProbe(nextProbeId++, usable, hold, nowNanos())
+            val sentAt = nowNanos()
+            val references = usable.associateWith { LaneLight.reference(recentRings, it, sentAt) }
+            val p = PendingProbe(nextProbeId++, usable, hold, sentAt, references)
             pending = p
             out += MeasureAction.Tap(p.id, usable, hold)
         }
@@ -351,7 +357,7 @@ class MeasureSession(
     /**
      * Thêm [sample] vào lượt nền. Nửa trên cột đổi hơn [MeasureConfig.noteDelta] trong 3 khung gần nhất thì bỏ lượt
      * đang lấy và bắt đầu lại từ khung này. Trả `true` khi lượt nền đã yên đủ [MeasureConfig.baselineStillMs]: khi đó
-     * nền của vành và của cột là trung bình các khung trong lượt.
+     * nền của cột là trung bình các khung trong lượt.
      */
     private fun takeBaseline(sample: FrameSample, now: Long, lanes: Int, out: MutableList<MeasureAction>): Boolean {
         recent.addLast(sample)
@@ -359,7 +365,6 @@ class MeasureSession(
         val movement = upperColumnMovement(recent, lanes)
         if (movement > config.noteDelta) {
             out += MeasureAction.BaselineChecked(movement, moving = true)
-            baselineBlue.clear()
             baselineSamples.clear()
         }
         if (baselineSamples.isEmpty()) {
@@ -368,11 +373,9 @@ class MeasureSession(
         } else {
             stillMaxDelta = max(stillMaxDelta, movement)
         }
-        baselineBlue += blueness(sample, lanes)
         baselineSamples += sample
         if (now - stillSince < config.baselineStillMs * NS_PER_MS) return false
         out += MeasureAction.BaselineChecked(stillMaxDelta, moving = false)
-        ringBase = IntArray(lanes) { lane -> baselineBlue.sumOf { it[lane] } / baselineBlue.size }
         columnBase = List(lanes) { lane ->
             FloatArray(LaneGeometry.PROFILE_BLOCKS * 3) { i ->
                 baselineSamples.map { it.core(lane, i / 3, i % 3) }.average().toFloat()
@@ -519,5 +522,8 @@ class MeasureSession(
 
         /** Số khung gần nhất dùng để đo độ chuyển động khi lấy nền. */
         const val MOVEMENT_FRAMES = 3
+
+        /** Giữ vành trong của chừng này ms gần nhất: đủ cho cửa sổ lấy nền [LaneLight.REFERENCE_MS] trước lúc gửi. */
+        const val RING_HISTORY_MS = 2 * LaneLight.REFERENCE_MS
     }
 }

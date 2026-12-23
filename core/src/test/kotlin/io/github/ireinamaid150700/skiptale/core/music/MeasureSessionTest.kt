@@ -40,10 +40,13 @@ class MeasureSessionTest {
     private val countdown = countdownFrame(xs, List(6) { y }, width = 1188, height = 540, radius = 10)
     private val empty = SyntheticFrame(1188, 540).fill(207, 132, 103)
 
-    /** Khung đếm ngược mà các làn [lanes] có ánh xanh quanh chấm (vòng từ 14 đến 34 px), tâm chấm vẫn trắng. */
+    /**
+     * Khung đếm ngược mà các làn [lanes] có quầng sáng xanh trắng quanh chấm (tới 34 px), tâm chấm vẫn trắng. Vành trong
+     * sáng thêm khoảng +75, gần mức +80 tới +87 của Lần A.
+     */
     private fun lit(lanes: List<Int>): SyntheticFrame {
         val f = countdownFrame(xs, List(6) { y }, width = 1188, height = 540, radius = 10)
-        lanes.forEach { f.disc(xs[it], y, 34, 70, 170, 255).disc(xs[it], y, 10) }
+        lanes.forEach { f.disc(xs[it], y, 34, 200, 235, 255).disc(xs[it], y, 10) }
         return f
     }
 
@@ -129,6 +132,32 @@ class MeasureSessionTest {
             assertThat(it.accepted).isTrue()
             assertThat(it.roundTripMs).isWithin(0.001).of(expectedMs)
         }
+    }
+
+    @Test
+    fun `a ring that lights up more than 150 ms after sending does not count as lit`() {
+        val rig = Rig()
+        rig.frames(BASELINE_FRAMES)
+        val sentAt = rig.now
+        while (rig.now - sentAt <= 150 * MS) rig.frame()
+        rig.frame(lit(listOf(0, 3)))
+        rig.frames(30)
+        val done = rig.actions.filterIsInstance<MeasureAction.ProbeDone>().first().results
+        assertThat(done.map { it.roundTripMs }).containsExactly(null, null)
+    }
+
+    @Test
+    fun `a ring that brightens by less than 30 over the 100 ms before sending does not count as lit`() {
+        val rig = Rig()
+        rig.frames(BASELINE_FRAMES)
+        // Quầng mờ: vành trong chỉ sáng thêm khoảng 25.
+        val faint = countdownFrame(xs, List(6) { y }, width = 1188, height = 540, radius = 10)
+        listOf(0, 3).forEach { faint.disc(xs[it], y, 34, 180, 175, 185).disc(xs[it], y, 10) }
+        rig.frames(3)
+        rig.frame(faint)
+        rig.frames(30)
+        val done = rig.actions.filterIsInstance<MeasureAction.ProbeDone>().first().results
+        assertThat(done.map { it.roundTripMs }).containsExactly(null, null)
     }
 
     @Test
