@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,8 +45,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ireinamaid150700.skiptale.R
@@ -154,7 +153,7 @@ internal fun TouchTestScreen(
                                     selected = mode == m,
                                     onClick = { onMode(m) },
                                     label = { Text(stringResource(modeLabel(m))) },
-                                    modifier = Modifier.semantics { role = Role.RadioButton },
+                                    modifier = Modifier.selectable(selected = mode == m, role = Role.RadioButton, onClick = { onMode(m) }),
                                     leadingIcon = if (mode == m) ({ Text("✓") }) else null,
                                 )
                             }
@@ -221,7 +220,7 @@ private fun laneCenters(w: Float, h: Float): List<Offset> {
 }
 
 @StringRes
-private fun modeLabel(mode: TouchTestMode): Int = when (mode) {
+internal fun modeLabel(mode: TouchTestMode): Int = when (mode) {
     TouchTestMode.TAPS_AND_RANDOM -> R.string.touch_test_mode_taps_random
     TouchTestMode.GAME -> R.string.touch_test_mode_game
 }

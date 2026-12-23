@@ -5,6 +5,13 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import com.google.common.truth.Truth.assertThat
@@ -125,5 +132,31 @@ class TouchTestResultUiTest : UiTestBase() {
         assertThat(dodgeCancelsIsError(invalid)).isFalse()
         showResult(invalid)
         assertThat(colorOf(app.getString(R.string.touch_test_dodge_cancels_unexplained, 1, 1))).isNotEqualTo(errorColor)
+    }
+
+    private fun hasRole(role: Role) = SemanticsMatcher("role is $role") { it.config.getOrNull(SemanticsProperties.Role) == role }
+
+    @Test fun `each mode chip is one radio button with the right selected state inside a selectable group`() {
+        showResult(TouchTestReports.gameReport(), TouchTestMode.GAME)
+        val radios = compose.onAllNodes(hasRole(Role.RadioButton)).fetchSemanticsNodes()
+        assertThat(radios).hasSize(2)
+        val byLabel = TouchTestMode.entries.associateWith { mode ->
+            compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(modeLabel(mode))))
+        }
+        byLabel.getValue(TouchTestMode.GAME).assertIsSelected()
+        byLabel.getValue(TouchTestMode.TAPS_AND_RANDOM).assertIsNotSelected()
+        compose.onAllNodes(hasRole(Role.Checkbox)).assertCountEquals(0)
+        // Không còn nút RadioButton con: ở cây chưa gộp cũng chỉ có đúng hai node mang vai trò này.
+        assertThat(compose.onAllNodes(hasRole(Role.RadioButton), useUnmergedTree = true).fetchSemanticsNodes()).hasSize(2)
+        val group = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)).fetchSemanticsNodes()
+        assertThat(group).hasSize(1)
+        // Cả hai chip nằm trong nhóm chọn một đó.
+        radios.forEach { assertThat(generateSequence(it.parent) { n -> n.parent }.any { p -> p.id == group.single().id }).isTrue() }
+    }
+
+    @Test fun `the selected chip changes with the mode`() {
+        showResult(TouchTestReports.tapsRandomReport(), TouchTestMode.TAPS_AND_RANDOM)
+        compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(R.string.touch_test_mode_taps_random))).assertIsSelected()
+        compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(R.string.touch_test_mode_game))).assertIsNotSelected()
     }
 }
