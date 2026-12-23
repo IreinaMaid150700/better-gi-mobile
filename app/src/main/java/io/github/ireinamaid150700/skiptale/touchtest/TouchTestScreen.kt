@@ -3,7 +3,6 @@ package io.github.ireinamaid150700.skiptale.touchtest
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +69,7 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.Verdict
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
 import io.github.ireinamaid150700.skiptale.ui.components.ButtonKind
 import io.github.ireinamaid150700.skiptale.ui.components.InlineMessage
+import io.github.ireinamaid150700.skiptale.ui.components.cardBorder
 import io.github.ireinamaid150700.skiptale.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -411,7 +411,7 @@ private fun ModeChip(@StringRes label: Int, selected: Boolean, onClick: () -> Un
     Surface(
         shape = FilterChipDefaults.shape,
         color = if (selected) colors.secondaryContainer else Color.Transparent,
-        border = if (selected) null else BorderStroke(1.dp, colors.outlineVariant),
+        border = if (selected) null else cardBorder(),
         modifier = Modifier.minimumInteractiveComponentSize(),
     ) {
         Row(
