@@ -6,27 +6,61 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.time.LocalDateTime
+import java.util.Properties
 
 class MeasureFilesTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private fun at(hour: Int, minute: Int, second: Int) = LocalDateTime.of(2026, 12, 23, hour, minute, second)
 
-    /** Lần đo đã thấy làn: có ảnh cột, khung đầy đủ, hồ sơ cột và các file chữ. */
-    private fun dataRun(dir: File, imageBytes: Int = 10, framesBytes: Int = 10): File {
+    /**
+     * `frames.csv` như bộ ghi viết: dòng tiêu đề, các dòng PROBING trong [probingMs] rồi các dòng RECORDING trong
+     * [recordedMs], mỗi [stepMs] một dòng, mốc khung theo đồng hồ đơn điệu như log thật.
+     */
+    private fun framesCsv(probingMs: Long, recordedMs: Long, stepMs: Long = 100): String = buildString {
+        appendLine("frame,t_ns,received_ns,processing_ns,phase,dot0_r,dot0_g,dot0_b")
+        var frame = 0
+        var t = 471_837_812_155_058L
+        fun row(phase: String) {
+            appendLine("$frame,$t,${t + 5_000_000},3000000,$phase,249,241,237")
+            frame++
+            t += stepMs * 1_000_000
+        }
+        repeat((probingMs / stepMs).toInt()) { row("PROBING") }
+        repeat((recordedMs / stepMs).toInt() + 1) { row("RECORDING") }
+    }
+
+    /** Lần đo cả bài: thấy làn, ghi [recordedMs], có ảnh cột, khung đầy đủ, hồ sơ cột và các file chữ. */
+    private fun dataRun(dir: File, imageBytes: Int = 10, recordedMs: Long = 60_000, summary: Boolean = true): File {
         dir.mkdirs()
-        File(dir, "summary.properties").writeText("frames=5044\nlanes.xs=262,395,528,660,793,926\nlanes.y=871\n")
+        if (summary) File(dir, "summary.properties").writeText("frames=5044\nlanes.xs=262,395,528,660,793,926\nlanes.y=871\n")
         File(dir, "lanes.properties").writeText("xs=262,395,528,660,793,926\n")
         File(dir, "events.csv").writeText("1,start\n")
         File(dir, "probes.csv").writeText("kind,probe_id\n")
         File(dir, "readings.csv").writeText("1,90.0,28.1\n")
         File(dir, "profile.txt").writeText("profile\n")
-        File(dir, "frames.csv").writeBytes(ByteArray(framesBytes))
+        File(dir, "frames.csv").writeText(framesCsv(probingMs = 2_500, recordedMs = recordedMs))
         File(dir, "profile.bin.gz").writeBytes(ByteArray(imageBytes))
         File(dir, "columns").mkdirs()
         File(dir, "columns/c001550-471855950.png").writeBytes(ByteArray(imageBytes))
         File(dir, "full").mkdirs()
         File(dir, "full/lanes.png").writeBytes(ByteArray(imageBytes))
+        return dir
+    }
+
+    /**
+     * Lần đo ngắn có thấy làn (kịch bản của QA): chạm bắt đầu ở màn bài, làn được tìm trong 140 ms, dừng sau 1,5 s khi
+     * còn đang chạm thử. Có `lanes.properties`, `lanes.xs`, ảnh lúc tìm làn, nhưng chưa ghi khung nào ở RECORDING.
+     */
+    private fun shortRunWithLanes(dir: File): File {
+        dir.mkdirs()
+        File(dir, "summary.properties").writeText("frames=90\nlanes.xs=262,395,528,660,793,926\nlanes.y=871\nstop.reason=USER\n")
+        File(dir, "lanes.properties").writeText("xs=262,395,528,660,793,926\n")
+        File(dir, "events.csv").writeText("1,start\n2,phase PROBING\n3,probes ended STOPPED_USER sent 1/9\n")
+        File(dir, "frames.csv").writeText(framesCsv(probingMs = 1_400, recordedMs = 0).lines().filter { "RECORDING" !in it }.joinToString("\n"))
+        File(dir, "probes.csv").writeText("kind,probe_id\n")
+        File(dir, "full").mkdirs()
+        File(dir, "full/lanes.png").writeBytes(ByteArray(10))
         return dir
     }
 
@@ -45,8 +79,22 @@ class MeasureFilesTest {
     private fun filesOf(run: File, root: File): List<String> = run.walkTopDown().filter { it.isFile }
         .map { "music-measure/${it.relativeTo(root).invariantSeparatorsPath}" }.toList()
 
-    private fun exported(root: File, limitBytes: Long = MeasureFiles.EXPORT_LIMIT_BYTES) =
-        MeasureFiles.exportEntries(root, limitBytes).map { it.second }
+    private fun bytesOf(run: File, names: List<String>? = null): Long =
+        if (names == null) run.walkTopDown().filter { it.isFile }.sumOf { it.length() } else names.sumOf { File(run, it).length() }
+
+    private val small = listOf("summary.properties", "lanes.properties", "events.csv", "probes.csv", "readings.csv", "profile.txt")
+
+    private val exportTmp by lazy { tmp.newFolder("export-tmp") }
+
+    private fun entries(root: File, limitBytes: Long = MeasureFiles.EXPORT_LIMIT_BYTES) =
+        MeasureFiles.exportEntries(root, exportTmp, limitBytes)
+
+    private fun exported(root: File, limitBytes: Long = MeasureFiles.EXPORT_LIMIT_BYTES) = entries(root, limitBytes).map { it.second }
+
+    private fun index(root: File, limitBytes: Long = MeasureFiles.EXPORT_LIMIT_BYTES): Properties {
+        val file = entries(root, limitBytes).single { it.second == "music-measure/index.properties" }.first
+        return Properties().apply { file.inputStream().use { load(it) } }
+    }
 
     @Test fun `starting a new run keeps the previous run and Export log carries it`() {
         val root = tmp.newFolder("music-measure")
@@ -57,7 +105,7 @@ class MeasureFilesTest {
 
         assertThat(next.name).isEqualTo("20261223-181618")
         assertThat(previous.isDirectory).isTrue()
-        assertThat(exported(root)).containsExactlyElementsIn(filesOf(previous, root) + filesOf(next, root))
+        assertThat(exported(root)).containsAtLeastElementsIn(filesOf(previous, root) + filesOf(next, root))
     }
 
     @Test fun `a run without data does not push the previous run out of Export log`() {
@@ -72,18 +120,68 @@ class MeasureFilesTest {
         assertThat(entries).containsAtLeast("music-measure/$lastTap/summary.properties", "music-measure/$lastTap/events.csv")
     }
 
+    @Test fun `a short run that found the lanes cannot push a full run out, however many runs follow`() {
+        val root = tmp.newFolder("music-measure")
+        val song = dataRun(File(root, "20261223-181000"), imageBytes = 5_000)
+        shortRunWithLanes(MeasureFiles.newRunDir(root, at(18, 16, 18)))
+        emptyRun(MeasureFiles.newRunDir(root, at(18, 16, 21)))
+        emptyRun(MeasureFiles.newRunDir(root, at(18, 16, 24)))
+
+        assertThat(song.isDirectory).isTrue()
+        assertThat(exported(root, limitBytes = 4_000)).containsAtLeastElementsIn(filesOf(song, root))
+    }
+
+    @Test fun `a run cut off before its summary was written, mid row, still counts by the frames it recorded`() {
+        val root = tmp.newFolder("music-measure")
+        val song = dataRun(File(root, "20261223-181000"), summary = false)
+        File(song, "frames.csv").appendText("626,4718384") // dòng cuối ghi dở khi app bị tắt
+        shortRunWithLanes(MeasureFiles.newRunDir(root, at(18, 16, 18)))
+        emptyRun(MeasureFiles.newRunDir(root, at(18, 16, 21)))
+
+        assertThat(song.isDirectory).isTrue()
+    }
+
+    @Test fun `Export log has an index giving the role and recorded time of every run`() {
+        val root = tmp.newFolder("music-measure")
+        val song = dataRun(File(root, "20261223-181000"), imageBytes = 5_000)
+        val shortTap = shortRunWithLanes(MeasureFiles.newRunDir(root, at(18, 16, 18)))
+        val emptyTap = emptyRun(MeasureFiles.newRunDir(root, at(18, 16, 21)))
+
+        val roomy = index(root)
+        assertThat(roomy.getProperty("${song.name}.role")).isEqualTo("main")
+        assertThat(roomy.getProperty("${song.name}.recorded_ms")).isEqualTo("60000")
+        assertThat(roomy.getProperty("${shortTap.name}.role")).isEqualTo("previous")
+        assertThat(roomy.getProperty("${shortTap.name}.recorded_ms")).isEqualTo("0")
+        assertThat(roomy.getProperty("${emptyTap.name}.role")).isEqualTo("previous")
+
+        val tight = index(root, limitBytes = 4_000)
+        assertThat(tight.getProperty("${song.name}.role")).isEqualTo("main")
+        assertThat(tight.getProperty("${shortTap.name}.role")).isEqualTo("text-only")
+        assertThat(tight.getProperty("${emptyTap.name}.role")).isEqualTo("text-only")
+    }
+
+    @Test fun `with no run long enough to count, the newest run is the main one`() {
+        val root = tmp.newFolder("music-measure")
+        val shortTap = shortRunWithLanes(File(root, "20261223-181618"))
+        val emptyTap = emptyRun(File(root, "20261223-181621"))
+
+        val index = index(root)
+        assertThat(index.getProperty("${emptyTap.name}.role")).isEqualTo("main")
+        assertThat(index.getProperty("${shortTap.name}.role")).isEqualTo("previous")
+    }
+
     @Test fun `a new run keeps only the newest run and the newest run with data`() {
         val root = tmp.newFolder("music-measure")
         val oldSong = dataRun(File(root, "20261223-170000"))
         val song = dataRun(File(root, "20261223-181000"))
-        val firstTap = emptyRun(File(root, "20261223-181618"))
+        val shortTap = shortRunWithLanes(File(root, "20261223-181618"))
         val secondTap = emptyRun(File(root, "20261223-181621"))
 
         val next = MeasureFiles.newRunDir(root, at(18, 30, 0))
 
         assertThat(root.list()!!.toList()).containsExactly(song.name, secondTap.name)
         assertThat(oldSong.exists()).isFalse()
-        assertThat(firstTap.exists()).isFalse()
+        assertThat(shortTap.exists()).isFalse()
         assertThat(next.exists()).isFalse()
     }
 
@@ -99,20 +197,23 @@ class MeasureFilesTest {
 
     @Test fun `when the newest run has data the older run sends its csv and summary but no images`() {
         val root = tmp.newFolder("music-measure")
-        val older = dataRun(File(root, "20261223-181000"), imageBytes = 1_000, framesBytes = 100)
+        val older = dataRun(File(root, "20261223-181000"), imageBytes = 1_000)
         val newest = dataRun(MeasureFiles.newRunDir(root, at(18, 20, 9)), imageBytes = 1_000)
+        val olderText = small + "frames.csv"
 
-        val small = listOf("summary.properties", "lanes.properties", "events.csv", "probes.csv", "readings.csv", "profile.txt")
-        val olderText = (small + "frames.csv").map { "music-measure/${older.name}/$it" }
-        assertThat(exported(root, limitBytes = 4_000)).containsExactlyElementsIn(filesOf(newest, root) + olderText)
+        val entries = exported(root, limitBytes = bytesOf(newest) + bytesOf(older, olderText))
+
+        assertThat(entries).containsAtLeastElementsIn(filesOf(newest, root) + olderText.map { "music-measure/${older.name}/$it" })
+        assertThat(entries.filter { it.startsWith("music-measure/${older.name}/") }).hasSize(olderText.size)
     }
 
     @Test fun `the older run drops its frames csv when it would push Export log over the limit`() {
         val root = tmp.newFolder("music-measure")
-        val older = dataRun(File(root, "20261223-181000"), imageBytes = 1_000, framesBytes = 2_000)
-        dataRun(MeasureFiles.newRunDir(root, at(18, 20, 9)), imageBytes = 1_000)
+        val older = dataRun(File(root, "20261223-181000"), imageBytes = 1_000)
+        val newest = dataRun(MeasureFiles.newRunDir(root, at(18, 20, 9)), imageBytes = 1_000)
 
-        val entries = exported(root, limitBytes = 4_000)
+        val limit = bytesOf(newest) + bytesOf(older, small + "frames.csv") - 1
+        val entries = exported(root, limitBytes = limit)
         assertThat(entries).contains("music-measure/${older.name}/summary.properties")
         assertThat(entries).doesNotContain("music-measure/${older.name}/frames.csv")
     }

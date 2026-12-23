@@ -23,7 +23,7 @@ import java.util.Properties
 
 /**
  * Đóng log, ảnh mẫu, log của lần Thử chạm gần nhất, file của các lần Đo 千音雅集 còn giữ (`music-measure/`, chọn theo
- * [MeasureFiles.exportEntries]), khung hình (đã che UID) và thông tin máy thành
+ * [MeasureFiles.exportPlan], kèm mục lục `music-measure/index.properties`), khung hình (đã che UID) và thông tin máy thành
  * `cacheDir/export/skiptale-<yyyyMMdd-HHmmss>.zip`, rồi chia sẻ qua FileProvider.
  */
 object LogExporter {
@@ -48,7 +48,7 @@ object LogExporter {
                 .filter { it.name.endsWith(".png") || it.name.endsWith(".meta.properties") }
                 .forEach { entries += it to "samples/${it.name}" }
             TouchTestLog.files(context).forEach { entries += it to "touch-test/${it.name}" }
-            entries += MeasureFiles.exportEntries(context)
+            entries += MeasureFiles.exportEntries(context, tmpDir)
             frames.forEachIndexed { i, frame ->
                 val png = File(tmpDir, "frame-$i.png")
                 writeMasked(frame, png)

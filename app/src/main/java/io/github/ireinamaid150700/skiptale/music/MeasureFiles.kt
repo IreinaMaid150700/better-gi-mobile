@@ -2,17 +2,18 @@ package io.github.ireinamaid150700.skiptale.music
 
 import android.content.Context
 import java.io.File
+import java.io.RandomAccessFile
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.Properties
 
 /**
  * Thư mục log của công cụ Đo 千音雅集: `files/music-measure/<yyyyMMdd-HHmmss>/`, mỗi lần đo một thư mục.
  *
- * Một lần đo **có dữ liệu** khi đã thấy làn: chỉ từ lúc đó mới có dòng khung, hồ sơ cột, ảnh và chạm thử; lần đo không
- * thấy làn chỉ có vài KB chữ. Một lần chạm thừa vào nút nổi bắt đầu một lần đo không có dữ liệu, nên lần đo có dữ liệu
- * gần nhất luôn được giữ trên máy ([newRunDir]) và luôn được gửi đầy đủ trong Xuất log ([exportEntries]).
+ * Một lần đo **có dữ liệu** khi đã ghi ít nhất [MIN_RECORDED_MS] ở giai đoạn RECORDING ([recordedMs], đọc từ
+ * `frames.csv`). Lần chạm thừa vào nút nổi tạo lần đo không có dữ liệu: không thấy làn, hoặc thấy làn rồi dừng khi còn
+ * chạm thử. Vì vậy lần đo có dữ liệu gần nhất luôn được giữ trên máy ([newRunDir]) và luôn được gửi đầy đủ trong Xuất
+ * log ([exportPlan]).
  */
 object MeasureFiles {
 
@@ -22,12 +23,36 @@ object MeasureFiles {
      */
     const val EXPORT_LIMIT_BYTES = 140L * 1024 * 1024
 
+    /**
+     * Thời lượng ghi ở giai đoạn RECORDING (ms) để lần đo tính là có dữ liệu. Lần đo ngắn có thấy làn (dừng trong lúc
+     * chạm thử, hay vài giây sau khi bắt đầu ghi) không đủ, nên không đẩy được lần đo cả bài ra khỏi máy.
+     */
+    const val MIN_RECORDED_MS = 10_000L
+
+    /** Vai trò của một lần đo trong gói Xuất log, ghi trong `music-measure/index.properties`. */
+    enum class ExportRole(val key: String) {
+        /** Lần có dữ liệu gần nhất (không có thì lần gần nhất), gửi đủ file. */
+        MAIN("main"),
+
+        /** Lần khác, gửi đủ file vì còn vừa trần. */
+        PREVIOUS("previous"),
+
+        /** Lần khác, chỉ gửi file chữ nhỏ, cộng `frames.csv` nếu còn vừa. */
+        TEXT_ONLY("text-only"),
+    }
+
+    /** Một lần đo trong gói Xuất log: [files] là các file được gửi, [recordedMs] như [recordedMs]. */
+    data class RunExport(val run: File, val role: ExportRole, val recordedMs: Long, val files: List<File>)
+
     private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT)
 
     /** File chữ nhỏ (vài KB) của một lần đo; luôn được gửi, kể cả khi lần đo đó chỉ được gửi một phần. */
     private val SMALL_FILES =
         listOf("summary.properties", "lanes.properties", "events.csv", "probes.csv", "readings.csv", "profile.txt")
     private const val FRAMES_CSV = "frames.csv"
+    private const val INDEX_NAME = "index.properties"
+    private const val TAIL_BYTES = 8 * 1024
+    private const val NS_PER_MS = 1_000_000L
 
     fun root(context: Context): File = File(context.filesDir, "music-measure")
 
@@ -47,52 +72,97 @@ object MeasureFiles {
         return dir
     }
 
-    fun exportEntries(context: Context): List<Pair<File, String>> = exportEntries(root(context))
+    /** Như [exportEntries] với thư mục đo của app. */
+    fun exportEntries(context: Context, tmpDir: File): List<Pair<File, String>> = exportEntries(root(context), tmpDir)
 
     /**
-     * File của các lần đo còn trên máy, kèm đường dẫn trong file zip (`music-measure/<lần đo>/...`), để Xuất log gói vào.
-     * Chưa đo lần nào thì trả danh sách rỗng.
-     *
-     * Lần chính là lần có dữ liệu gần nhất (không có thì là lần gần nhất), luôn được gửi đầy đủ. Mỗi lần khác, từ mới tới
-     * cũ, được gửi đầy đủ nếu tổng vẫn trong [limitBytes]; không thì chỉ gửi [SMALL_FILES], cộng `frames.csv` nếu còn vừa.
+     * File của các lần đo theo [exportPlan], kèm đường dẫn trong file zip (`music-measure/<lần đo>/...`), để Xuất log gói
+     * vào. Thêm `music-measure/index.properties` (ghi vào [tmpDir]) nói vai trò và thời lượng ghi của từng lần. Chưa đo
+     * lần nào thì trả danh sách rỗng.
      */
-    fun exportEntries(root: File, limitBytes: Long = EXPORT_LIMIT_BYTES): List<Pair<File, String>> {
-        val runs = runs(root)
-        val main = runs.firstOrNull(::hasData) ?: runs.firstOrNull() ?: return emptyList()
-        val picked = filesOf(main).toMutableList()
-        var used = picked.sumOf { it.length() }
-        for (run in runs) {
-            if (run == main) continue
-            val all = filesOf(run)
-            val allBytes = all.sumOf { it.length() }
-            if (used + allBytes <= limitBytes) {
-                picked += all
-                used += allBytes
-                continue
-            }
-            val small = SMALL_FILES.map { File(run, it) }.filter { it.isFile }
-            picked += small
-            used += small.sumOf { it.length() }
-            val frames = File(run, FRAMES_CSV)
-            if (frames.isFile && used + frames.length() <= limitBytes) {
-                picked += frames
-                used += frames.length()
+    fun exportEntries(root: File, tmpDir: File, limitBytes: Long = EXPORT_LIMIT_BYTES): List<Pair<File, String>> {
+        val plan = exportPlan(root, limitBytes)
+        if (plan.isEmpty()) return emptyList()
+        val index = File(tmpDir, "music-measure-$INDEX_NAME")
+        index.bufferedWriter().use { out ->
+            out.appendLine("# Runs in this export, main run first.")
+            out.appendLine("# role: main = newest run with data, all files; previous = another run, all files;")
+            out.appendLine("#       text-only = another run, small text files and frames.csv if it fitted.")
+            out.appendLine("# recorded_ms: time recorded in the RECORDING phase; a run has data from $MIN_RECORDED_MS ms.")
+            for (export in plan) {
+                out.appendLine("${export.run.name}.role=${export.role.key}")
+                out.appendLine("${export.run.name}.recorded_ms=${export.recordedMs}")
             }
         }
-        return picked.map { it to "music-measure/${it.relativeTo(root).invariantSeparatorsPath}" }
+        val entries = plan.flatMap { export ->
+            export.files.map { it to "music-measure/${it.relativeTo(root).invariantSeparatorsPath}" }
+        }
+        return entries + (index to "music-measure/$INDEX_NAME")
     }
 
     /**
-     * Lần đo đã thấy làn: có `lanes.properties` (ghi ngay lúc thấy làn, nên đúng cả khi app bị tắt giữa chừng), hoặc
-     * `lanes.xs` trong `summary.properties` không rỗng.
+     * Chọn file của các lần đo còn trên máy cho Xuất log. Lần chính là lần có dữ liệu gần nhất (không có thì là lần gần
+     * nhất), luôn được gửi đầy đủ. Mỗi lần khác, từ mới tới cũ, được gửi đầy đủ nếu tổng vẫn trong [limitBytes]; không thì
+     * chỉ gửi [SMALL_FILES], cộng `frames.csv` nếu còn vừa.
      */
-    private fun hasData(run: File): Boolean {
-        if (File(run, "lanes.properties").isFile) return true
-        val summary = File(run, "summary.properties")
-        if (!summary.isFile) return false
-        val props = Properties()
-        summary.inputStream().use { props.load(it) }
-        return !props.getProperty("lanes.xs").isNullOrBlank()
+    fun exportPlan(root: File, limitBytes: Long = EXPORT_LIMIT_BYTES): List<RunExport> {
+        val runs = runs(root).map { it to recordedMs(it) }
+        val (mainRun, mainRecorded) = runs.firstOrNull { it.second >= MIN_RECORDED_MS } ?: runs.firstOrNull() ?: return emptyList()
+        val plan = mutableListOf(RunExport(mainRun, ExportRole.MAIN, mainRecorded, filesOf(mainRun)))
+        var used = plan.single().files.sumOf { it.length() }
+        for ((run, recorded) in runs) {
+            if (run == mainRun) continue
+            val all = filesOf(run)
+            val allBytes = all.sumOf { it.length() }
+            if (used + allBytes <= limitBytes) {
+                plan += RunExport(run, ExportRole.PREVIOUS, recorded, all)
+                used += allBytes
+                continue
+            }
+            val text = SMALL_FILES.map { File(run, it) }.filter { it.isFile }.toMutableList()
+            used += text.sumOf { it.length() }
+            val frames = File(run, FRAMES_CSV)
+            if (frames.isFile && used + frames.length() <= limitBytes) {
+                text += frames
+                used += frames.length()
+            }
+            plan += RunExport(run, ExportRole.TEXT_ONLY, recorded, text)
+        }
+        return plan
+    }
+
+    /**
+     * Thời lượng (ms) lần đo [run] đã ghi ở giai đoạn RECORDING: từ mốc của dòng RECORDING đầu tiên tới mốc của dòng cuối
+     * trong `frames.csv`. Không có dòng RECORDING nào thì 0. Chỉ đọc phần đầu file (tới hết chạm thử, vài trăm dòng) và vài
+     * KB cuối, nên đúng cả khi app bị tắt trước khi ghi `summary.properties`.
+     */
+    internal fun recordedMs(run: File): Long {
+        val frames = File(run, FRAMES_CSV)
+        if (!frames.isFile) return 0
+        val first = frames.bufferedReader().useLines { lines ->
+            lines.drop(1).firstNotNullOfOrNull { row -> frameTimestamp(row).takeIf { phaseOf(row) == "RECORDING" } }
+        } ?: return 0
+        val last = lastTimestamp(frames) ?: return 0
+        return ((last - first) / NS_PER_MS).coerceAtLeast(0)
+    }
+
+    private fun hasData(run: File): Boolean = recordedMs(run) >= MIN_RECORDED_MS
+
+    /** Cột `phase` (thứ 5) của một dòng `frames.csv`. */
+    private fun phaseOf(row: String): String? = row.split(',', limit = 6).getOrNull(4)
+
+    /** Cột `t_ns` (thứ 2) của một dòng `frames.csv`. */
+    private fun frameTimestamp(row: String): Long? = row.split(',', limit = 3).getOrNull(1)?.toLongOrNull()
+
+    /** Mốc của dòng cuối đọc được trong vài KB cuối file; dòng cuối ghi dở (app bị tắt giữa chừng) thì lấy dòng trước. */
+    private fun lastTimestamp(file: File): Long? = RandomAccessFile(file, "r").use { raf ->
+        val from = (raf.length() - TAIL_BYTES).coerceAtLeast(0)
+        val bytes = ByteArray((raf.length() - from).toInt())
+        raf.seek(from)
+        raf.readFully(bytes)
+        String(bytes, Charsets.US_ASCII).lines().asReversed().drop(1).firstNotNullOfOrNull { row ->
+            frameTimestamp(row).takeIf { phaseOf(row) != null }
+        }
     }
 
     /** Các lần đo trong [root], mới nhất trước (tên thư mục là mốc giờ bắt đầu). */
