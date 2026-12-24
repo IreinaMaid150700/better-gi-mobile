@@ -104,7 +104,7 @@
     <string name="touch_test_unscored_header">Số liệu (không tính vì lần chạy không hợp lệ)</string>
     <string name="touch_test_dodge_cancels_none">Hủy do hệ thống: không có</string>
     <string name="touch_test_dodge_cancels_explained">Hủy do hệ thống: %1$d lần, đều ngay sau lần không né được</string>
-    <string name="touch_test_dodge_cancels_unexplained">Hủy do hệ thống: %1$d lần, trong đó %2$d lần ở chỗ app tưởng là né được</string>
+    <string name="touch_test_dodge_cancels_unexplained">Hủy do hệ thống: %1$d lần (%2$d lần ở chỗ app tưởng là né được)</string>
     <string name="touch_test_unavoidable_cancels_three">Bài 3 · hủy sau lần không né được, 3 ngón</string>
     <string name="touch_test_unavoidable_cancels_four_plus">Bài 3 · hủy sau lần không né được, từ 4 ngón</string>
     <string name="touch_test_rate">%1$d/%2$d (%3$d%%)</string>

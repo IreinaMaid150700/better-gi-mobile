@@ -113,8 +113,8 @@ class TouchTestResultUiTest : UiTestBase() {
         val report = withNotRunRow(original)
         showResult(report, mode)
         assertThat(count("✗")).isEqualTo(0)
-        // Dấu ✓ duy nhất là của chip đang chọn.
-        assertThat(count("✓")).isEqualTo(1)
+        // Không hàng nào đạt, và dấu ✓ của chip đang chọn đã giấu khỏi cây trợ năng: không còn chữ ✓ nào.
+        assertThat(count("✓")).isEqualTo(0)
         assertThat(count(app.getString(R.string.touch_test_unscored_header))).isEqualTo(1)
         assertThat(count("·")).isGreaterThan(0)
         // Hàng chưa chạy: đúng dấu · màu thường, không phải dấu – (kiểm thẳng hàng NOT_RUN, không đếm chung).
@@ -197,6 +197,13 @@ class TouchTestResultUiTest : UiTestBase() {
         }
         byLabel.getValue(TouchTestMode.GAME).assertIsSelected()
         byLabel.getValue(TouchTestMode.TAPS_AND_RANDOM).assertIsNotSelected()
+        // TalkBack đọc chữ gộp của chip: chỉ tên bài, không có dấu ✓ (trạng thái chọn đã có ở Selected).
+        fun mergedText(mode: TouchTestMode) = byLabel.getValue(mode).fetchSemanticsNode().config.let { config ->
+            assertThat(config.getOrNull(SemanticsProperties.ContentDescription)).isNull()
+            config[SemanticsProperties.Text].map { it.text }
+        }
+        assertThat(mergedText(TouchTestMode.GAME)).containsExactly("Bài 3 kiểu game")
+        assertThat(mergedText(TouchTestMode.TAPS_AND_RANDOM)).containsExactly("Bài 1 và 2")
         compose.onAllNodes(hasRole(Role.Checkbox)).assertCountEquals(0)
         // Không còn nút RadioButton con: ở cây chưa gộp cũng chỉ có đúng hai node mang vai trò này.
         assertThat(compose.onAllNodes(hasRole(Role.RadioButton), useUnmergedTree = true).fetchSemanticsNodes()).hasSize(2)
@@ -542,9 +549,13 @@ class TouchTestResultUiTest : UiTestBase() {
                 assertThat(child.config.contains(SemanticsProperties.Role)).isFalse()
                 assertThat(child.config.contains(SemanticsProperties.Selected)).isFalse()
             }
-            val texts = children.mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
+            val texts = children.flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+            assertThat(texts).doesNotContain("✓")
+            // Dấu ✓ vẫn vẽ trên chip đang chọn, để trạng thái chọn không chỉ dựa vào màu, nhưng không có chữ trong cây trợ năng.
+            val checks = children.filter { it.config.getOrNull(SemanticsProperties.TestTag) == MODE_CHIP_CHECK_TAG }
             val selected = chip.config[SemanticsProperties.Selected]
-            assertThat(texts.contains("✓")).isEqualTo(selected)
+            assertThat(checks).hasSize(if (selected) 1 else 0)
+            checks.forEach { assertThat(it.size.width).isGreaterThan(0) }
         }
         assertThat(chips.count { it.config[SemanticsProperties.Selected] }).isEqualTo(1)
     }

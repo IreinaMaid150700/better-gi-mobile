@@ -55,6 +55,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ireinamaid150700.skiptale.R
@@ -86,6 +88,9 @@ import kotlin.math.roundToInt
 
 /** Thẻ nhận diện khung kết quả cho test. */
 internal const val RESULT_PANEL_TAG = "touch_test_result_panel"
+
+/** Thẻ test của dấu ✓ trên chip bài đang chọn: dấu này giấu khỏi cây trợ năng nên test tìm nó bằng thẻ. */
+internal const val MODE_CHIP_CHECK_TAG = "touch_test_mode_chip_check"
 
 /** Làn nằm trong khoảng này của chiều rộng, tránh mép màn hình (ColorOS nhận cử chỉ vuốt quay lại ở mép). */
 internal const val LANES_LEFT = 0.14f
@@ -440,6 +445,8 @@ private fun UnavoidableCancelsRow(u: UnavoidableCancels) {
  * Chip chọn bài. Tự dựng thay `FilterChip` để chỉ có một đích chạm: `FilterChip` có `onClick` riêng,
  * thêm `selectable` lên nó sẽ thành hai đích (hai điểm focus, gợn sóng không theo hình chip).
  * Ở đây chỉ có một `selectable` vai trò RadioButton nằm trong `Surface` có hình chip nên gợn sóng bị cắt theo hình.
+ * Dấu ✓ chỉ để nhìn (trạng thái chọn không dựa riêng vào màu): giấu khỏi cây trợ năng vì Selected đã làm TalkBack đọc
+ * "đã chọn", để chữ gộp của chip chỉ còn tên bài.
  */
 @Composable
 private fun ModeChip(@StringRes label: Int, selected: Boolean, onClick: () -> Unit) {
@@ -459,7 +466,14 @@ private fun ModeChip(@StringRes label: Int, selected: Boolean, onClick: () -> Un
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selected) Text("✓", style = MaterialTheme.typography.labelLarge, color = colors.onSecondaryContainer)
+            if (selected) {
+                Text(
+                    "✓",
+                    Modifier.clearAndSetSemantics { testTag = MODE_CHIP_CHECK_TAG },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSecondaryContainer,
+                )
+            }
             Text(
                 stringResource(label),
                 style = MaterialTheme.typography.labelLarge,
