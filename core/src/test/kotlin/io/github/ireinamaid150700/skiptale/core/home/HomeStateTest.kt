@@ -32,6 +32,12 @@ class HomeStateTest {
         assertThat(connected(CaptureState.RUNNING, autoSkip = false)).isEqualTo(HomeState.AUTO_SKIP_OFF)
     }
 
+    @Test fun `running flag decides S6 or S7 for either mode`() {
+        // Cờ đã tính theo chế độ: AutoSkip bật hoặc 千音雅集 đang chơi là true, tạm dừng là false.
+        assertThat(connected(CaptureState.RUNNING, autoSkip = true)).isEqualTo(HomeState.AUTO_SKIP_ON)
+        assertThat(connected(CaptureState.IDLE, autoSkip = true)).isEqualTo(HomeState.READY)
+    }
+
     @Test fun `last capture outcome is shown`() {
         assertThat(connected(CaptureState.IDLE)).isEqualTo(HomeState.READY)
         assertThat(connected(CaptureState.REFUSED)).isEqualTo(HomeState.CAPTURE_REFUSED)
