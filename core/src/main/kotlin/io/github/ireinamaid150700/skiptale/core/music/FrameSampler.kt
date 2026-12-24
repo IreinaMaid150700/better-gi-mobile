@@ -36,6 +36,13 @@ class LaneGeometry(val layout: LaneLayout, val frameWidth: Int, val frameHeight:
     companion object {
         const val PROFILE_BLOCKS = 58
         const val RING_POINTS = 16
+
+        /**
+         * Số khối đầu cột nằm trong vùng đọc của luật nhận nốt (#16): từ đỉnh cột (400 px trên vạch) tới 119 px trên vạch,
+         * tức y 509–790 ở khung 1080. Khối thứ 35 kết thúc ở 280 px trong cột 464 px, còn trên mép 281 px; khối kế tiếp đã
+         * chạm vùng ánh sáng quanh chấm (bắt đầu khoảng y 797).
+         */
+        const val READ_ZONE_BLOCKS = 35
     }
 }
 

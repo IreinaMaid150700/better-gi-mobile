@@ -13,83 +13,134 @@ import kotlin.math.min
 
 class FallSpeedEstimatorTest {
     private val blockPx = 8
-    private val blocks = 50 // cột cao 400 px
+    private val blocks = LaneGeometry.PROFILE_BLOCKS // cột cao 464 px như Lần A
     private val frameNs = 1_000_000_000L / 60
 
-    /** Độ sáng nền khác nhau theo từng khối, để thử việc trừ nền. */
+    /** Độ sáng nền khác nhau theo từng khối, để thử nền không phẳng. */
     private fun background(lane: Int, b: Int) = 30f + ((b * 7 + lane * 3) % 11)
 
-    /** Khối `b` sáng 200 theo phần diện tích bị nốt `[top, top+30)` phủ, cộng nhiễu ±1,5. */
-    private fun frame(i: Int, notesTop: List<List<Double>>, rnd: Random, noteLanes: Set<Int>, flicker: Float): ProfileFrame {
-        val tMs = i * frameNs / 1e6
-        val lanes = notesTop.mapIndexed { lane, tops ->
+    /**
+     * Khối `b` sáng thêm 170 theo phần diện tích bị hoa `[top, top + FLOWER_PX)` phủ, cộng nhiễu ±1,5. Mép trên của hoa
+     * lúc [tMs] do [topAt] cho.
+     */
+    private fun frame(
+        tNs: Long, laneTops: List<(Double) -> List<Double>>, rnd: Random, flicker: Float,
+    ): ProfileFrame {
+        val tMs = tNs / 1e6
+        val lanes = laneTops.mapIndexed { lane, topsAt ->
             // Nền nhấp nháy: cả cột lệch cùng một lượng, ngẫu nhiên theo từng khung và từng làn.
             val shift = if (flicker > 0f) (rnd.nextFloat() * 2 - 1) * flicker else 0f
+            val tops = topsAt(tMs)
             FloatArray(blocks) { b ->
                 var v = background(lane, b) + shift
-                if (lane in noteLanes) {
-                    for (t in tops) {
-                        val top = t + SPEED * tMs
-                        val cover = max(0.0, min((b + 1) * blockPx.toDouble(), top + 30) - max(b * blockPx.toDouble(), top))
-                        v += (170 * cover / blockPx).toFloat()
-                    }
+                for (top in tops) {
+                    val cover = max(0.0, min((b + 1) * blockPx.toDouble(), top + FLOWER_PX) - max(b * blockPx.toDouble(), top))
+                    v += (170 * cover / blockPx).toFloat()
                 }
                 v + (rnd.nextFloat() - 0.5f) * 3f
             }
         }
-        return ProfileFrame(i * frameNs, lanes)
+        return ProfileFrame(tNs, lanes)
     }
 
+    /** Mép trên lúc đầu của các hoa một làn: chuỗi hoa cách nhau không đều, hoa đầu ở trên đỉnh cột. */
+    private fun startTops(lane: Int, rnd: Random, count: Int = 14): List<Double> {
+        var y = -FLOWER_PX - lane * 40
+        return List(count) { y -= FLOWER_PX + 20 + rnd.nextInt(140); y }
+    }
+
+    /**
+     * [count] khung cách nhau [intervalNs]; mỗi làn của [noteLanes] có chuỗi hoa rơi đều với tốc độ [speeds] (theo làn,
+     * px/ms), các làn khác chỉ có nền.
+     */
     private fun frames(
         count: Int,
         laneCount: Int = 2,
         noteLanes: Set<Int> = (0 until laneCount).toSet(),
         flicker: Float = 0f,
+        speeds: List<Double> = List(laneCount) { SPEED },
+        intervalNs: Long = frameNs,
     ): List<ProfileFrame> {
         val rnd = Random(7)
-        // Mỗi làn có chuỗi nốt cách nhau không đều, nốt đầu ở trên đỉnh cột.
-        val notes = List(laneCount) { lane ->
-            var y = -30.0 - lane * 40
-            List(14) { y -= 60 + rnd.nextInt(140); y }
+        val starts = List(laneCount) { startTops(it, rnd) }
+        val laneTops = List(laneCount) { lane ->
+            { tMs: Double -> if (lane in noteLanes) starts[lane].map { it + speeds[lane] * tMs } else emptyList() }
         }
-        return List(count) { frame(it, notes, rnd, noteLanes, flicker) }
+        return List(count) { frame(it * intervalNs, laneTops, rnd, flicker) }
     }
 
     @Test
-    fun `30 px note falling at 0_8 px per ms at 60 fps is estimated within 5 percent`() {
-        // 120 khung × 2 làn; khối 8 px, mỗi cặp dời 0,8 × 16,67 ≈ 13,3 px ≈ 1,67 khối.
-        val est = estimateFallSpeed(frames(120), blockPx)!!
-        assertThat(abs(est - SPEED) / SPEED).isLessThan(0.05)
+    fun `96 px flowers falling at 0_8 px per ms at 60 fps are estimated within 3 percent`() {
+        val est = estimateFallSpeed(frames(240), blockPx)!!
+        assertThat(abs(est - SPEED) / SPEED).isLessThan(0.03)
     }
 
     @Test
     fun `static background without notes gives null`() {
-        assertThat(estimateFallSpeed(frames(120, noteLanes = emptySet()), blockPx)).isNull()
+        assertThat(estimateFallSpeed(frames(240, noteLanes = emptySet()), blockPx)).isNull()
     }
 
     @Test
     fun `flickering background without notes gives null`() {
-        // Cả cột sáng tối ±8 theo từng khung, không có nốt: phần dư phẳng, không có đỉnh tương quan thật.
-        assertThat(estimateFallSpeed(frames(120, laneCount = 6, noteLanes = emptySet(), flicker = 8f), blockPx)).isNull()
+        assertThat(estimateFallSpeed(frames(240, laneCount = 6, noteLanes = emptySet(), flicker = 8f), blockPx)).isNull()
     }
 
     @Test
-    fun `flicker of 15 with a note on one of six lanes is estimated within 10 percent`() {
-        val est = estimateFallSpeed(frames(120, laneCount = 6, noteLanes = setOf(2), flicker = 15f), blockPx)!!
-        assertThat(abs(est - SPEED) / SPEED).isLessThan(0.10)
+    fun `flicker of 15 with notes on one of six lanes is estimated within 3 percent`() {
+        val est = estimateFallSpeed(frames(240, laneCount = 6, noteLanes = setOf(2), flicker = 15f), blockPx)!!
+        assertThat(abs(est - SPEED) / SPEED).isLessThan(0.03)
     }
 
     @Test
-    fun `fewer pairs than the minimum gives null`() {
-        assertThat(estimateFallSpeed(frames(120).take(6), blockPx)).isNull()
-        assertThat(estimateFallSpeed(frames(120), blockPx, minPairs = 100_000)).isNull()
+    fun `fewer notes than the minimum gives null`() {
+        assertThat(estimateFallSpeed(frames(240).take(6), blockPx)).isNull()
+        assertThat(estimateFallSpeed(frames(240), blockPx, minNotes = 100_000)).isNull()
     }
 
     @Test
-    fun `Lan A captures give a fall speed between 0_61 and 0_67 px per ms`() {
-        // Tech lead theo bông hoa vàng ở làn 1 qua ảnh cột c002158 tới c002171: 0,61 tới 0,67 px/ms.
+    fun `a flower is not measured once it reaches the bottom of the read zone`() {
+        // Hoa rơi 0,8 px/ms trong vùng đọc, nhưng từ lúc mép dưới qua y 790 (cột 280 px) thì như bị ghim: chỉ còn
+        // 0,2 px/ms. Bộ ước chỉ được dùng những lần nhìn hoa nằm trọn vùng đọc.
+        val zoneBottomPx = LaneGeometry.READ_ZONE_BLOCKS * blockPx.toDouble()
+        val rnd = Random(7)
+        val starts = List(2) { startTops(it, rnd) }
+        val laneTops = List(2) { lane ->
+            { tMs: Double ->
+                starts[lane].map { start ->
+                    val free = start + SPEED * tMs
+                    val pinFrom = zoneBottomPx - FLOWER_PX
+                    if (free <= pinFrom) free else pinFrom + (free - pinFrom) / 4
+                }
+            }
+        }
+        val pinned = List(240) { frame(it * frameNs, laneTops, rnd, 0f) }
+        val est = estimateFallSpeed(pinned, blockPx)!!
+        assertThat(abs(est - SPEED) / SPEED).isLessThan(0.03)
+    }
+
+    @Test
+    fun `a note seen fewer than 8 times is not used`() {
+        // 1,6 px/ms ở 30 khung mỗi giây: mỗi khung dời 53 px, hoa chỉ nằm trọn vùng đọc 3 tới 4 lần.
+        assertThat(estimateFallSpeed(frames(120, speeds = listOf(1.6, 1.6), intervalNs = 1_000_000_000L / 30), blockPx, minNotes = 1))
+            .isNull()
+    }
+
+    @Test
+    fun `the speed is the median of the slopes of the notes`() {
+        val rnd = Random(7)
+        val speeds = listOf(0.60, 0.64, 0.90)
+        // Mỗi làn một hoa, bắt đầu ngay trên đỉnh cột.
+        val laneTops = List(3) { lane -> { tMs: Double -> listOf(-FLOWER_PX + speeds[lane] * tMs) } }
+        val one = List(60) { frame(it * frameNs, laneTops, rnd, 0f) }
+        val est = estimateFallSpeed(one, blockPx, minNotes = 3)!!
+        assertThat(est).isWithin(0.64 * 0.02).of(0.64)
+    }
+
+    @Test
+    fun `Lan A captures give a fall speed between 0_63 and 0_655 px per ms`() {
+        // Tech lead đo 0,642 ở khối 8 px sau khi bỏ hoa bị cắt; worker của QA đo 0,638 tới 0,644 ở độ phân giải 1 px.
         val est = estimateFallSpeed(lanA().captures, LAN_A_BLOCK_PX)!!
-        assertThat(est).isIn(Range.closed(0.61, 0.67))
+        assertThat(est).isIn(Range.closed(0.63, 0.655))
     }
 
     @Test
@@ -99,7 +150,7 @@ class FallSpeedEstimatorTest {
         assertThat(estimateFallSpeed(lanA.captures, LAN_A_BLOCK_PX)).isEqualTo(estimateFallSpeed(lanA.distinct, LAN_A_BLOCK_PX))
 
         // Mỗi khung game được chụp hai lần, lần sau cách nửa khung và giống hệt từng byte.
-        val game = frames(120)
+        val game = frames(240)
         val doubled = game.flatMap { listOf(it, ProfileFrame(it.timestampNanos + frameNs / 2, it.lanes.map(FloatArray::copyOf))) }
         assertThat(estimateFallSpeed(doubled, blockPx)).isEqualTo(estimateFallSpeed(game, blockPx))
     }
@@ -125,6 +176,9 @@ class FallSpeedEstimatorTest {
         val timing = distinctFrameTiming(notes + quiet)!!
         assertThat(timing.intervalP99Ms).isWithin(0.001).of(frameNs / 1e6)
         assertThat(timing.fps).isWithin(0.01).of(60.0)
+        // 9 khoảng bắt đầu ở khung yên lặng bị loại; mọi khoảng đều được tính hoặc bị loại.
+        assertThat(timing.excludedIntervals).isAtLeast(9)
+        assertThat(timing.intervals + timing.excludedIntervals).isEqualTo(69)
     }
 
     @Test
@@ -141,6 +195,7 @@ class FallSpeedEstimatorTest {
         assertThat(timing.fps).isIn(Range.closed(44.0, 46.0))
         assertThat(timing.intervalP50Ms).isIn(Range.closed(21.0, 23.0))
         assertThat(timing.intervalP99Ms).isAtLeast(timing.intervalP50Ms)
+        assertThat(timing.intervals + timing.excludedIntervals).isEqualTo(lanA.distinct.size - 1)
         assertThat(distinctFrameTiming(lanA.distinct)).isEqualTo(timing)
     }
 
@@ -179,6 +234,9 @@ class FallSpeedEstimatorTest {
 
     private companion object {
         const val SPEED = 0.8
+
+        /** Hoa thật dài 11–12 khối, khoảng 100 px. */
+        const val FLOWER_PX = 96.0
         const val LAN_A_LANES = 6
 
         /** Cột Lần A cao 973 − 509 = 464 px, chia 58 khối. */

@@ -71,9 +71,10 @@ class MeasureRecorderTest {
 
     @Test fun `the summary has the distinct game frame rate and intervals, blank when not computed`() {
         val timed = tmp.newFolder("timed")
-        finish(MeasureRecorder(timed, 1188, 540, plan), distinctTiming = DistinctFrameTiming(450, 45.0336, 22.118229, 35.910469))
+        finish(MeasureRecorder(timed, 1188, 540, plan), distinctTiming = DistinctFrameTiming(450, 45.0336, 22.118229, 35.910469, excludedIntervals = 12))
         val summary = summaryOf(timed)
         assertThat(summary.getProperty("distinct.intervals")).isEqualTo("450")
+        assertThat(summary.getProperty("distinct.intervals.excluded")).isEqualTo("12")
         assertThat(summary.getProperty("distinct.fps")).isEqualTo("45.034")
         assertThat(summary.getProperty("distinct.interval.p50.ms")).isEqualTo("22.118")
         assertThat(summary.getProperty("distinct.interval.p99.ms")).isEqualTo("35.910")
@@ -81,6 +82,7 @@ class MeasureRecorderTest {
         val untimed = tmp.newFolder("untimed")
         finish(MeasureRecorder(untimed, 1188, 540, plan))
         assertThat(summaryOf(untimed).getProperty("distinct.fps")).isEmpty()
+        assertThat(summaryOf(untimed).getProperty("distinct.intervals.excluded")).isEmpty()
         assertThat(summaryOf(untimed).getProperty("distinct.interval.p99.ms")).isEmpty()
     }
 }

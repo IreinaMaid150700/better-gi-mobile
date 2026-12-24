@@ -309,6 +309,7 @@ class MeasureRecorder(
         put("fall.speed.px_per_ms", summary.fallSpeedPxPerMs?.let(::fmt))
         summary.distinctTiming.let { d ->
             put("distinct.intervals", d?.intervals)
+            put("distinct.intervals.excluded", d?.excludedIntervals)
             put("distinct.fps", d?.fps?.let(::fmt))
             put("distinct.interval.p50.ms", d?.intervalP50Ms?.let(::fmt))
             put("distinct.interval.p99.ms", d?.intervalP99Ms?.let(::fmt))
