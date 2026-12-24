@@ -2,6 +2,9 @@ package io.github.ireinamaid150700.skiptale.touchtest
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
@@ -27,6 +30,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onAllNodesWithText
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -407,5 +411,52 @@ class TouchTestResultUiTest : UiTestBase() {
         // Lề trái vẫn 24 dp tính từ mép vùng an toàn; đệm trên 8 dp cộng thêm vào lề trên.
         assertThat(after.left).isEqualTo(cutoutLeft + 24 * density)
         assertThat(after.top).isGreaterThan(before.top + cutoutTop - 1f)
+    }
+
+    private fun descendants(n: SemanticsNode): List<SemanticsNode> = n.children.flatMap { listOf(it) + descendants(it) }
+
+    @Test fun `a mode chip has no child with its own click or role and shows the check mark only when selected`() {
+        showResult(TouchTestReports.gameReport(), TouchTestMode.GAME)
+        val chips = compose.onAllNodes(hasRole(Role.RadioButton), useUnmergedTree = true).fetchSemanticsNodes()
+        assertThat(chips).hasSize(2)
+        for (chip in chips) {
+            val children = descendants(chip)
+            assertThat(children).isNotEmpty()
+            for (child in children) {
+                assertThat(child.config.contains(SemanticsActions.OnClick)).isFalse()
+                assertThat(child.config.contains(SemanticsProperties.Role)).isFalse()
+                assertThat(child.config.contains(SemanticsProperties.Selected)).isFalse()
+            }
+            val texts = children.mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
+            val selected = chip.config[SemanticsProperties.Selected]
+            assertThat(texts.contains("✓")).isEqualTo(selected)
+        }
+        assertThat(chips.count { it.config[SemanticsProperties.Selected] }).isEqualTo(1)
+    }
+
+    @Test fun `tapping the selected chip again changes nothing`() {
+        val reportState = MutableStateFlow<TouchTestState>(TouchTestState.Finished(TouchTestReports.gameReport(), File("log.csv")))
+        val lit = mutableStateListOf(false, false, false, false, false, false)
+        var mode by mutableStateOf(TouchTestMode.GAME)
+        val calls = mutableListOf<TouchTestMode>()
+        show {
+            SkipTaleTheme {
+                TouchTestScreen(reportState, lit, null, mode, { calls += it; mode = it }, {}, {}, {}, {}, {}, {})
+            }
+        }
+        fun chip(m: TouchTestMode) = compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(modeLabel(m))))
+        chip(TouchTestMode.GAME).assertIsSelected()
+        chip(TouchTestMode.GAME).performClick()
+        compose.waitForIdle()
+        assertThat(mode).isEqualTo(TouchTestMode.GAME)
+        assertThat(calls.all { it == TouchTestMode.GAME }).isTrue()
+        chip(TouchTestMode.GAME).assertIsSelected()
+        chip(TouchTestMode.TAPS_AND_RANDOM).assertIsNotSelected()
+        // Bấm chip kia thì mới đổi.
+        chip(TouchTestMode.TAPS_AND_RANDOM).performClick()
+        compose.waitForIdle()
+        assertThat(mode).isEqualTo(TouchTestMode.TAPS_AND_RANDOM)
+        chip(TouchTestMode.TAPS_AND_RANDOM).assertIsSelected()
+        chip(TouchTestMode.GAME).assertIsNotSelected()
     }
 }
