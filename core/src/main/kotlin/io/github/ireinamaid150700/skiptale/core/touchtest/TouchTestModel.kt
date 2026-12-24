@@ -40,7 +40,7 @@ data class Scenario(val part: TouchTestPart, val seed: Long, val changes: List<L
  * @property newPressesInRun số lần nhấn mới của lượt chạm hiện tại tính cả cử chỉ này
  *   (xem [ControllerEvent.Sent.newPressesInRun]).
  * @property dueNanos lúc định gửi cử chỉ, cùng đồng hồ với [sentNanos] (xem [ControllerEvent.Sent.dueNanos]);
- *   `sentNanos − dueNanos` là độ trễ hẹn giờ. `null` với cử chỉ không hẹn giờ (nhả mọi làn lúc dừng).
+ *   `sentNanos − dueNanos` là độ trễ hẹn giờ, gồm cả lúc đợi nốt ngắn. `null` với cử chỉ không hẹn giờ (nhả mọi làn lúc dừng).
  */
 data class GestureRecord(
     val part: TouchTestPart,

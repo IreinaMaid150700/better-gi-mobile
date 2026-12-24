@@ -2,10 +2,14 @@ package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.ireinamaid150700.skiptale.core.touch.ControllerEvent
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
+import io.github.ireinamaid150700.skiptale.core.touch.MAX_NEW_PRESSES_PER_RUN
+import io.github.ireinamaid150700.skiptale.core.touch.MultiLaneTouchController
 import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
 import io.github.ireinamaid150700.skiptale.core.touch.PressKind
+import io.github.ireinamaid150700.skiptale.core.touch.batchChanges
 import org.junit.Test
 
 /**
@@ -665,6 +669,107 @@ class GameScoringTest {
             assertWithMessage("late $lateMs ms").that(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
             assertThat(r.cancelShadows.single().endNanos).isEqualTo(g0 + 600 * NS_PER_MS)
         }
+    }
+
+    /**
+     * Bài 3 chạm trần khi nốt ngắn còn chưa giữ đủ: làn 0 giữ từ 0 ms; nốt ngắn các làn 1, 2, 3, 4, 5, 1, 2, 3, 4 mỗi
+     * 100 ms (nốt trước nhả cùng lô) đưa lượt đủ [MAX_NEW_PRESSES_PER_RUN] lần nhấn ở 900 ms. Lô nhấn làn 5 lúc 910 ms
+     * vượt trần khi nốt làn 4 mới giữ 10 ms nên phải đợi rồi ngắt lượt. Mọi ngón nhả lúc 1200 ms; làn 2 nhấn lại lúc 1500.
+     */
+    private val CAP_WAIT_GAME = Scenario(
+        TouchTestPart.GAME, 1,
+        buildList {
+            add(LaneChange(0, 0, true, PressKind.HOLD))
+            val cycle = listOf(1, 2, 3, 4, 5, 1, 2, 3, 4)
+            cycle.forEachIndexed { i, lane ->
+                val atMs = 100L * (i + 1)
+                if (i > 0) add(LaneChange(atMs, cycle[i - 1], false))
+                add(LaneChange(atMs, lane, true, PressKind.SHORT))
+            }
+            add(LaneChange(910, 5, true, PressKind.SHORT))
+            add(LaneChange(940, 4, false))
+            add(LaneChange(960, 5, false))
+            add(LaneChange(1200, 0, false))
+            add(LaneChange(1500, 2, true, PressKind.SHORT))
+            add(LaneChange(1550, 2, false))
+        },
+    )
+
+    /**
+     * Chạy [scenario] qua bộ điều khiển thật như màn thử: mỗi lô áp trễ [lateMs] ms so với giờ hẹn và mang giờ hẹn theo
+     * kịch bản (như TouchTestRun). Cử chỉ ngắt lượt bị hủy 3 ms sau khi gửi; cử chỉ khác hoàn tất sau 1 ms. Trả các cử
+     * chỉ ghi như TouchTestRun ghi, và mọi sự kiện của bộ điều khiển.
+     */
+    private fun runLate(scenario: Scenario, lateMs: Long): Pair<List<GestureRecord>, List<ControllerEvent>> {
+        var now = g0
+        // Việc chờ chạy theo giờ: hẹn giờ của bộ điều khiển và kết quả cử chỉ báo về.
+        val queue = mutableListOf<Pair<Long, () -> Unit>>()
+        val events = mutableListOf<ControllerEvent>()
+        lateinit var controller: MultiLaneTouchController
+        controller = MultiLaneTouchController(
+            LANE_POINTS,
+            { id, plan ->
+                val outcome = if (plan.breaksRun) GestureOutcome.CANCELLED else GestureOutcome.COMPLETED
+                queue += (now + (if (plan.breaksRun) 3 else 1) * NS_PER_MS) to { controller.onGestureResult(id, outcome) }
+                true
+            },
+            { now },
+            { delayNanos, action -> queue += (now + delayNanos) to action },
+            listener = { events += it },
+        )
+        fun advanceTo(t: Long) {
+            while (true) {
+                val next = queue.filter { it.first <= t }.minByOrNull { it.first } ?: break
+                queue.remove(next)
+                now = next.first
+                next.second()
+            }
+            now = t
+        }
+        for (b in batchChanges(scenario.changes)) {
+            advanceTo(g0 + (b.atMs + lateMs) * NS_PER_MS)
+            controller.apply(b, dueNanos = g0 + b.atMs * NS_PER_MS)
+        }
+        advanceTo(now + 100 * NS_PER_MS)
+        val gestures = LinkedHashMap<Long, GestureRecord>()
+        for (e in events) when (e) {
+            is ControllerEvent.Sent -> gestures[e.id] = GestureRecord(
+                TouchTestPart.GAME, e.id, e.atNanos, e.heldBefore.size,
+                if (e.accepted) e.plan.heldAfter.size else e.heldBefore.size, e.plan.strokes.size, e.plan.changes(),
+                outcome = null, resultNanos = null, runBreak = e.plan.breaksRun, newPressesInRun = e.newPressesInRun,
+                dueNanos = e.dueNanos,
+            )
+            is ControllerEvent.Result -> gestures[e.id] = gestures.getValue(e.id).copy(outcome = e.outcome, resultNanos = e.atNanos)
+            else -> Unit
+        }
+        return gestures.values.toList() to events
+    }
+
+    @Test fun `a cancelled run break that was late and waited for a short note still covers its lost press with the cancel shadow`() {
+        val lateMs = 40L
+        val (gestures, events) = runLate(CAP_WAIT_GAME, lateMs)
+        // Đúng ca cần ghim: lô nhấn làn 5 (hẹn 910 ms) áp trễ 40 ms, phải đợi nốt làn 4 thêm 20 ms rồi mới gửi cử chỉ ngắt lượt.
+        assertThat(events.filterIsInstance<ControllerEvent.Delayed>().map { it.delayMs }).containsExactly(20L)
+        val runBreak = gestures.single { it.runBreak }
+        assertThat(runBreak.sentNanos).isEqualTo(g0 + 970 * NS_PER_MS)
+        assertThat(runBreak.outcome).isEqualTo(GestureOutcome.CANCELLED)
+        // Giờ hẹn là giờ theo kịch bản, không phải lúc hết đợi.
+        assertThat(runBreak.dueNanos).isEqualTo(g0 + 910 * NS_PER_MS)
+
+        // Màn thử nhận mọi thứ trễ 40 ms; sau sự kiện hủy không nhận gì tới khi mọi ngón nhả lúc 1200 ms (như trên máy).
+        val log = FakeLog(CAP_WAIT_GAME, g0)
+        log.gestures.clear()
+        log.gestures += gestures
+        log.touches.replaceAll { it.shifted(lateMs) }
+        val k = CAP_WAIT_GAME.changes.indexOf(LaneChange(910, 5, true, PressKind.SHORT))
+        for (i in k + 3 downTo k) log.touches.removeAt(i)
+        val cancelAt = runBreak.sentNanos + 2 * NS_PER_MS
+        val cancel = log.touches[1].copy(action = TouchAction.CANCEL, flags = 0x820, eventNanos = cancelAt, handledNanos = cancelAt + 3 * NS_PER_MS)
+        log.touches.add(k, cancel)
+        val r = score(log, listOf(unavoidableAt((runBreak.sentNanos - g0) / NS_PER_MS)), CAP_WAIT_GAME)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
+        assertThat(r.cancelShadows.single().endNanos).isEqualTo(g0 + 1200 * NS_PER_MS)
     }
 
     @Test fun `an unavoidable record 49 or 50 ms before the cancelled gesture explains it and 51 ms does not`() {

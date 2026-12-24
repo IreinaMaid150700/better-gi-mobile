@@ -296,15 +296,16 @@ class MultiLaneTouchControllerTest {
         assertThat(sentEvents().last().dueNanos).isEqualTo(7_000_000)
     }
 
-    @Test fun `a delayed batch is due when its wait ends`() {
+    @Test fun `a late batch that waits for a short note keeps the due time it was applied with`() {
         fillRun()
         advanceMs(10)
-        val waitFrom = now
-        controller.apply(ChangeBatch(0, setOf(2), emptySet(), short = setOf(2)), dueNanos = waitFrom)
+        // Lô tới trễ 40 ms so với giờ hẹn, rồi còn phải đợi nốt ngắn thêm 20 ms.
+        val due = now - 40 * MS
+        controller.apply(ChangeBatch(0, setOf(2), emptySet(), short = setOf(2)), dueNanos = due)
         assertThat(eventsOf<ControllerEvent.Delayed>().single().delayMs).isEqualTo(20)
         advanceMs(20)
         assertThat(sentEvents().last().plan.breaksRun).isTrue()
-        assertThat(sentEvents().last().dueNanos).isEqualTo(waitFrom + 20 * MS)
+        assertThat(sentEvents().last().dueNanos).isEqualTo(due)
     }
 
     @Test fun `gestures not applied from a batch with a due time have none`() {

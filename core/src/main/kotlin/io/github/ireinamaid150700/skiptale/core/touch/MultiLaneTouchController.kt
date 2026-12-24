@@ -221,7 +221,7 @@ class MultiLaneTouchController(
     /**
      * Lô [batch] nhấn [pressed] làm lượt vượt trần, sau lô còn [kept] trong đó [holds] (tối đa 1) là nốt giữ: một cử chỉ
      * nhả mọi nốt ngắn của [kept], ngắt lượt nốt giữ (nếu có) và nhấn [pressed]. Nốt ngắn chưa giữ đủ thì đợi và trả
-     * `false`; giờ định gửi của lô thành lúc hết lần đợi.
+     * `false`; giờ định gửi của lô vẫn là giờ theo kịch bản (lúc hết đợi suy ra được từ [ControllerEvent.Delayed]).
      */
     private fun breakAtCap(batch: Batch, kept: Set<Int>, holds: Set<Int>, pressed: Set<Int>, now: Long): Boolean {
         val short = batch.short
@@ -232,7 +232,6 @@ class MultiLaneTouchController(
             val wait = lacking.values.max()
             listener(ControllerEvent.Delayed(now, ceilMs(wait), lacking.mapValues { ceilMs(it.value) }))
             waiting = true
-            batch.dueNanos = now + wait
             val generation = ++waitGeneration
             timer.schedule(wait) {
                 if (generation == waitGeneration) {
@@ -314,8 +313,8 @@ class MultiLaneTouchController(
         }
     }
 
-    /** Một lô chờ gửi. [dueNanos] là lúc định gửi; đổi thành lúc hết lần đợi khi lô phải đợi nốt ngắn. */
-    private class Batch(val pressed: Set<Int>, val released: Set<Int>, val short: Set<Int>, var dueNanos: Long?)
+    /** Một lô chờ gửi. [dueNanos] là lúc định gửi theo kịch bản, giữ nguyên cả khi lô phải đợi nốt ngắn. */
+    private class Batch(val pressed: Set<Int>, val released: Set<Int>, val short: Set<Int>, val dueNanos: Long?)
 
     private companion object {
         const val NANOS_PER_MS = 1_000_000L
