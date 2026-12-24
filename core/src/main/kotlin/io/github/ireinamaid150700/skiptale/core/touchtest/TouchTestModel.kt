@@ -39,6 +39,8 @@ data class Scenario(val part: TouchTestPart, val seed: Long, val changes: List<L
  *   cùng mốc trong [changes]; bộ chấm chấp nhận cặp đó.
  * @property newPressesInRun số lần nhấn mới của lượt chạm hiện tại tính cả cử chỉ này
  *   (xem [ControllerEvent.Sent.newPressesInRun]).
+ * @property dueNanos lúc định gửi cử chỉ, cùng đồng hồ với [sentNanos] (xem [ControllerEvent.Sent.dueNanos]);
+ *   `sentNanos − dueNanos` là độ trễ hẹn giờ. `null` với cử chỉ không hẹn giờ (nhả mọi làn lúc dừng).
  */
 data class GestureRecord(
     val part: TouchTestPart,
@@ -52,6 +54,7 @@ data class GestureRecord(
     val resultNanos: Long?,
     val runBreak: Boolean = false,
     val newPressesInRun: Int = 0,
+    val dueNanos: Long? = null,
 )
 
 /** Loại sự kiện chạm, đã gộp `POINTER_DOWN` vào [DOWN] và `POINTER_UP` vào [UP]. */

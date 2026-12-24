@@ -103,23 +103,24 @@ class MultiLaneTouchController(
         queue.clear()
         waiting = false
         waitGeneration++
-        if (sent.isNotEmpty()) sendReleases(emptySet())
+        if (sent.isNotEmpty()) sendReleases(emptySet(), dueNanos = null)
     }
 
-    /** Áp lô [batch] (xem [apply]). */
-    fun apply(batch: ChangeBatch) = apply(batch.pressed, batch.released, batch.short)
+    /** Áp lô [batch], định gửi lúc [dueNanos] (xem [apply]). */
+    fun apply(batch: ChangeBatch, dueNanos: Long? = null) = apply(batch.pressed, batch.released, batch.short, dueNanos)
 
     /**
      * Áp một lô: nhấn các làn [pressed], nhả các làn [released], gửi đúng một cử chỉ (hoặc không gửi gì nếu
      * không có gì đổi). Nhấn làn đang giữ hay nhả làn không giữ thì bỏ qua. Một làn không được vừa nhấn vừa nhả
      * trong cùng một lô; cặp nhả rồi nhấn lại phải đi hai lô (xem [batchChanges]). [short] là các làn của [pressed]
-     * là nốt ngắn; còn lại là nốt giữ.
+     * là nốt ngắn; còn lại là nốt giữ. [dueNanos] là lúc định gửi lô theo kịch bản, chỉ để ghi vào
+     * [ControllerEvent.Sent.dueNanos]; không ảnh hưởng lúc gửi.
      */
-    fun apply(pressed: Set<Int>, released: Set<Int>, short: Set<Int> = emptySet()) {
+    fun apply(pressed: Set<Int>, released: Set<Int>, short: Set<Int> = emptySet(), dueNanos: Long? = null) {
         (pressed + released).forEach { require(it in lanes.indices) { "lane $it not in ${lanes.indices}" } }
         require(pressed.intersect(released).isEmpty()) { "lanes ${pressed.intersect(released)} pressed and released in one batch" }
         require(pressed.containsAll(short)) { "short lanes ${short - pressed} not pressed" }
-        queue.addLast(Batch(pressed.toSet(), released.toSet(), short.toSet()))
+        queue.addLast(Batch(pressed.toSet(), released.toSet(), short.toSet(), dueNanos))
         pump()
     }
 
@@ -178,20 +179,20 @@ class MultiLaneTouchController(
         var target = (sent - batch.released) + batch.pressed
         var pressed = target - sent
         if (pressed.isEmpty()) {
-            sendReleases(target)
+            sendReleases(target, batch.dueNanos)
             return true
         }
         val kept = sent.intersect(target)
         if (kept.isNotEmpty() && pressesInRun + pressed.size > MAX_NEW_PRESSES_PER_RUN) {
             val holds = kept.filterTo(sortedSetOf()) { kinds[it] == PressKind.HOLD }
-            if (holds.size < 2) return breakAtCap(kept, holds, pressed, batch.short, now)
+            if (holds.size < 2) return breakAtCap(batch, kept, holds, pressed, now)
             val allowed = pressed.sorted().take(MAX_NEW_PRESSES_PER_RUN - pressesInRun).toSet()
             listener(ControllerEvent.Dropped(now, pressed - allowed, holds))
             pressed = allowed
             target = kept + pressed
             if (target == sent) return true
             if (pressed.isEmpty()) {
-                sendReleases(target)
+                sendReleases(target, batch.dueNanos)
                 return true
             }
         }
@@ -199,25 +200,31 @@ class MultiLaneTouchController(
         // Không còn ngón nào giữ qua cử chỉ này: Android xóa bảng mã ngón khi ngón cuối nhả, trước các lần nhấn mới
         // cùng mốc, nên chỉ các lần nhấn mới của cử chỉ này được tính.
         val presses = if (sent.intersect(target).isEmpty()) pressed.size else pressesInRun + pressed.size
-        send(planGesture(lanes, sent, target), presses, fresh = pressed, short = batch.short)
+        send(planGesture(lanes, sent, target), presses, fresh = pressed, short = batch.short, dueNanos = batch.dueNanos)
         return true
     }
 
-    /** Lô chỉ nhả, đưa các làn sang [target]: ngắt lượt chủ động khi chỉ còn một nốt giữ, nếu không thì cử chỉ thường. */
-    private fun sendReleases(target: Set<Int>) {
+    /**
+     * Lô chỉ nhả, đưa các làn sang [target]: ngắt lượt chủ động khi chỉ còn một nốt giữ, nếu không thì cử chỉ thường.
+     * [dueNanos] như ở [ControllerEvent.Sent.dueNanos].
+     */
+    private fun sendReleases(target: Set<Int>, dueNanos: Long?) {
         val last = target.singleOrNull()
         if (last != null && kinds[last] == PressKind.HOLD && pressesInRun >= rules.proactiveBreakPresses) {
-            send(planRunBreak(lanes, sent, target), target.size, fresh = target, short = emptySet())
+            send(planRunBreak(lanes, sent, target), target.size, fresh = target, short = emptySet(), dueNanos = dueNanos)
         } else {
-            send(planGesture(lanes, sent, target), if (target.isEmpty()) 0 else pressesInRun, fresh = emptySet(), short = emptySet())
+            val presses = if (target.isEmpty()) 0 else pressesInRun
+            send(planGesture(lanes, sent, target), presses, fresh = emptySet(), short = emptySet(), dueNanos = dueNanos)
         }
     }
 
     /**
-     * Lô nhấn [pressed] làm lượt vượt trần, sau lô còn [kept] trong đó [holds] (tối đa 1) là nốt giữ: một cử chỉ nhả mọi
-     * nốt ngắn của [kept], ngắt lượt nốt giữ (nếu có) và nhấn [pressed]. Nốt ngắn chưa giữ đủ thì đợi và trả `false`.
+     * Lô [batch] nhấn [pressed] làm lượt vượt trần, sau lô còn [kept] trong đó [holds] (tối đa 1) là nốt giữ: một cử chỉ
+     * nhả mọi nốt ngắn của [kept], ngắt lượt nốt giữ (nếu có) và nhấn [pressed]. Nốt ngắn chưa giữ đủ thì đợi và trả
+     * `false`; giờ định gửi của lô thành lúc hết lần đợi.
      */
-    private fun breakAtCap(kept: Set<Int>, holds: Set<Int>, pressed: Set<Int>, short: Set<Int>, now: Long): Boolean {
+    private fun breakAtCap(batch: Batch, kept: Set<Int>, holds: Set<Int>, pressed: Set<Int>, now: Long): Boolean {
+        val short = batch.short
         val shorts = kept - holds
         val minNanos = rules.minShortHoldMs * NANOS_PER_MS
         val lacking = shorts.associateWith { minNanos - (now - downAt[it]) }.filterValues { it > 0 }
@@ -225,6 +232,7 @@ class MultiLaneTouchController(
             val wait = lacking.values.max()
             listener(ControllerEvent.Delayed(now, ceilMs(wait), lacking.mapValues { ceilMs(it.value) }))
             waiting = true
+            batch.dueNanos = now + wait
             val generation = ++waitGeneration
             timer.schedule(wait) {
                 if (generation == waitGeneration) {
@@ -238,10 +246,10 @@ class MultiLaneTouchController(
         val target = holds + pressed
         if (holds.isEmpty()) {
             avoidThirdFinger(target, fresh = pressed, now)
-            send(planGesture(lanes, sent, target), pressed.size, fresh = pressed, short = short)
+            send(planGesture(lanes, sent, target), pressed.size, fresh = pressed, short = short, dueNanos = batch.dueNanos)
         } else {
             avoidThirdFinger(target, fresh = target, now)
-            send(planRunBreak(lanes, sent, target), target.size, fresh = target, short = short)
+            send(planRunBreak(lanes, sent, target), target.size, fresh = target, short = short, dueNanos = batch.dueNanos)
         }
         return true
     }
@@ -275,9 +283,9 @@ class MultiLaneTouchController(
 
     /**
      * Gửi [plan]. [fresh] là các làn đặt xuống ở cử chỉ này (kể cả làn nhấn lại khi ngắt lượt); làn nào trong đó chưa giữ
-     * trước cử chỉ thì là nốt ngắn khi thuộc [short], còn lại là nốt giữ.
+     * trước cử chỉ thì là nốt ngắn khi thuộc [short], còn lại là nốt giữ. [dueNanos] như ở [ControllerEvent.Sent.dueNanos].
      */
-    private fun send(plan: GesturePlan, pressesAfter: Int, fresh: Set<Int>, short: Set<Int>) {
+    private fun send(plan: GesturePlan, pressesAfter: Int, fresh: Set<Int>, short: Set<Int>, dueNanos: Long?) {
         val id = nextId++
         val before = sent
         val at = clockNanos()
@@ -287,7 +295,7 @@ class MultiLaneTouchController(
         } finally {
             dispatching = false
         }
-        listener(ControllerEvent.Sent(at, id, plan, before, accepted, pressesAfter))
+        listener(ControllerEvent.Sent(at, id, plan, before, accepted, pressesAfter, dueNanos))
         if (accepted) {
             for (lane in fresh) {
                 if (lane !in before) kinds[lane] = if (lane in short) PressKind.SHORT else PressKind.HOLD
@@ -306,7 +314,8 @@ class MultiLaneTouchController(
         }
     }
 
-    private class Batch(val pressed: Set<Int>, val released: Set<Int>, val short: Set<Int>)
+    /** Một lô chờ gửi. [dueNanos] là lúc định gửi; đổi thành lúc hết lần đợi khi lô phải đợi nốt ngắn. */
+    private class Batch(val pressed: Set<Int>, val released: Set<Int>, val short: Set<Int>, var dueNanos: Long?)
 
     private companion object {
         const val NANOS_PER_MS = 1_000_000L

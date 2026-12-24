@@ -278,6 +278,42 @@ class MultiLaneTouchControllerTest {
 
     private fun sentEvents() = events.filterIsInstance<ControllerEvent.Sent>()
 
+    @Test fun `a batch applied with its due time reports that time on the sent event`() {
+        now = 5_000_000
+        controller.apply(ChangeBatch(0, setOf(0), emptySet()), dueNanos = 4_000_000)
+        assertThat(sentEvents().single().dueNanos).isEqualTo(4_000_000)
+    }
+
+    @Test fun `a batch held back behind the last release keeps its own due time`() {
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.apply(ChangeBatch(0, setOf(2), emptySet()), dueNanos = 7_000_000)
+        now = 12_000_000
+        complete(releaseId)
+        assertThat(sentEvents().last().atNanos).isEqualTo(12_000_000)
+        assertThat(sentEvents().last().dueNanos).isEqualTo(7_000_000)
+    }
+
+    @Test fun `a delayed batch is due when its wait ends`() {
+        fillRun()
+        advanceMs(10)
+        val waitFrom = now
+        controller.apply(ChangeBatch(0, setOf(2), emptySet(), short = setOf(2)), dueNanos = waitFrom)
+        assertThat(eventsOf<ControllerEvent.Delayed>().single().delayMs).isEqualTo(20)
+        advanceMs(20)
+        assertThat(sentEvents().last().plan.breaksRun).isTrue()
+        assertThat(sentEvents().last().dueNanos).isEqualTo(waitFrom + 20 * MS)
+    }
+
+    @Test fun `gestures not applied from a batch with a due time have none`() {
+        controller.press(0)
+        complete()
+        controller.stop()
+        assertThat(sentEvents().map { it.dueNanos }).containsExactly(null, null)
+    }
+
     @Test fun `the count starts again once the last finger lifts`() {
         controller.press(0)
         complete()

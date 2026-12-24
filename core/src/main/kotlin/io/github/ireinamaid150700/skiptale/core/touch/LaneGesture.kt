@@ -158,6 +158,9 @@ sealed interface ControllerEvent {
      * [accepted] là giá trị [GestureDispatcher.dispatch] trả về.
      * [newPressesInRun] là số lần nhấn mới của lượt chạm hiện tại tính cả cử chỉ này, tức số mã ngón Android đã cấp
      * kể từ lần xóa bảng gần nhất; luôn ≤ [MAX_NEW_PRESSES_PER_RUN]. Cử chỉ ngắt lượt có `plan.breaksRun` = true.
+     * [dueNanos] là lúc định gửi lô của cử chỉ này: giờ truyền vào [MultiLaneTouchController.apply], hoặc lúc hết lần đợi
+     * nốt ngắn khi lô đã phải đợi ([Delayed]); `null` khi lô không có giờ định gửi (ví dụ cử chỉ nhả lúc dừng). Lô xếp
+     * hàng chờ cử chỉ trước có kết quả vẫn giữ giờ định gửi của nó, nên `atNanos − dueNanos` gồm cả lúc chờ đó.
      */
     data class Sent(
         override val atNanos: Long,
@@ -166,6 +169,7 @@ sealed interface ControllerEvent {
         val heldBefore: Set<Int>,
         val accepted: Boolean,
         val newPressesInRun: Int,
+        val dueNanos: Long? = null,
     ) : ControllerEvent
 
     /** Kết quả của cử chỉ [id]. [REJECTED][GestureOutcome.REJECTED] được báo ngay sau [Sent] khi gửi không được. */

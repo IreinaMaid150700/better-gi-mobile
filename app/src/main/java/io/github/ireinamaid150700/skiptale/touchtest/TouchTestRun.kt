@@ -156,13 +156,17 @@ class TouchTestRun(
         playDue()
     }
 
-    /** Áp mọi lô đã tới giờ (theo thứ tự, mỗi lô một lần gọi), rồi hẹn lô kế tiếp. */
+    /**
+     * Áp mọi lô đã tới giờ (theo thứ tự, mỗi lô một lần gọi, kèm giờ định gửi theo kịch bản để đo độ trễ hẹn giờ), rồi
+     * hẹn lô kế tiếp.
+     */
     private fun playDue() {
         if (ending) return
         val now = SystemClock.uptimeMillis()
+        val startNanos = partStartNanos[scenarios[partIndex].part]
         while (batchIndex < batches.size && partStartUptimeMs + batches[batchIndex].atMs <= now) {
             val b = batches[batchIndex++]
-            controller.apply(b)
+            controller.apply(b, dueNanos = startNanos?.let { it + b.atMs * NANOS_PER_MS })
         }
         reportProgress(now)
         if (batchIndex < batches.size) {
@@ -208,6 +212,7 @@ class TouchTestRun(
                 resultNanos = null,
                 runBreak = event.plan.breaksRun,
                 newPressesInRun = event.newPressesInRun,
+                dueNanos = event.dueNanos,
             )
             is ControllerEvent.Result -> gestures[event.id]?.let {
                 gestures[event.id] = it.copy(outcome = event.outcome, resultNanos = event.atNanos)
