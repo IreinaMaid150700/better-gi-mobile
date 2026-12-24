@@ -149,7 +149,7 @@ class DiagnosticsTest : UiTestBase() {
         compose.waitForIdle()
         assertThat(AppState.exclusiveTool.value).isEqualTo(ExclusiveTool.MUSIC_MEASURE)
         assertThat(AppState.autoSkipEnabled.value).isFalse()
-        compose.onNodeWithText("Bật công cụ thì AutoSkip tự\u00A0tắt.").assertExists()
+        compose.onNodeWithText("Bật công cụ thì AutoSkip và công cụ Tự chơi thử tự\u00A0tắt.").assertExists()
         compose.onNodeWithText("Bật công cụ Đo 千音雅集").performClick()
         compose.waitForIdle()
         assertThat(AppState.exclusiveTool.value).isEqualTo(ExclusiveTool.NONE)
@@ -198,9 +198,9 @@ class DiagnosticsTest : UiTestBase() {
     @Test fun `play test switch reports the new value`() {
         val calls = mutableListOf<Boolean>()
         showSection(onPlayTestChange = { calls += it })
-        compose.onNodeWithText("Bật công cụ Tự chơi thử").performScrollTo().performClick()
+        compose.onNodeWithText("Bật công cụ Tự\u00A0chơi\u00A0thử").performScrollTo().performClick()
         showSection(playTestOn = true, onPlayTestChange = { calls += it })
-        compose.onNodeWithText("Bật công cụ Tự chơi thử").performScrollTo().performClick()
+        compose.onNodeWithText("Bật công cụ Tự\u00A0chơi\u00A0thử").performScrollTo().performClick()
         assertThat(calls).containsExactly(true, false).inOrder()
     }
 
@@ -222,12 +222,12 @@ class DiagnosticsTest : UiTestBase() {
     @Test fun `replay button shows only when last played differs from current`() {
         var replays = 0
         showSection(levels = OffsetLevels(current = 0, lastPlayed = -30), onReplayLevel = { replays++ })
-        compose.onNodeWithText("Chơi lại mức -30 ms").performScrollTo().performClick()
+        compose.onNodeWithText("Dùng lại mức -30 ms").performScrollTo().performClick()
         assertThat(replays).isEqualTo(1)
         showSection(levels = OffsetLevels(current = 0, lastPlayed = 0))
-        compose.onAllNodesWithText("Chơi lại mức", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Dùng lại mức", substring = true).assertCountEquals(0)
         showSection(levels = OffsetLevels(current = 0, lastPlayed = null))
-        compose.onAllNodesWithText("Chơi lại mức", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Dùng lại mức", substring = true).assertCountEquals(0)
     }
 
     @Test fun `break test switch reports the new value`() {
