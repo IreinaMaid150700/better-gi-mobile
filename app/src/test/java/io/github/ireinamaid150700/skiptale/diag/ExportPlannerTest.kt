@@ -154,6 +154,20 @@ class ExportPlannerTest {
         assertThat(report(plan).getProperty("play.bytes")).isEqualTo(playBytes.toString())
     }
 
+    @Test fun `a main run cut down to text files still sends its raw column profile`() {
+        playRun("20261224-153000-off+0", 10_000)
+        val song = run("20261223-181000", recordedMs = 60_000, imageBytes = 30_000)
+        File(song, "profile.bin.gz").writeBytes(ByteArray(3_000))
+        val limit = 10_000L + 5_000 + 3_000 + 1_000
+
+        val plan = ExportPlanner.plan(emptyList(), emptyList(), measureRoot, playRoot, exportTmp, limit)
+
+        val names = plan.entries.map { it.second }
+        assertThat(names).contains("music-measure/${song.name}/profile.bin.gz")
+        assertThat(names).contains("music-measure/${song.name}/summary.properties")
+        assertThat(names).doesNotContain("music-measure/${song.name}/columns/c000001.png")
+    }
+
     @Test fun `with room for both the main run still goes in whole next to the play runs`() {
         val play = playRun("20261224-153000-off+0", 1_000)
         val song = run("20261223-181000", recordedMs = 60_000, imageBytes = 5_000)

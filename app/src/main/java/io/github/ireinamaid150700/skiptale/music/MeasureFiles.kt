@@ -51,6 +51,9 @@ object MeasureFiles {
     private val SMALL_FILES =
         listOf("summary.properties", "lanes.properties", "events.csv", "probes.csv", "readings.csv", "profile.txt")
     private const val FRAMES_CSV = "frames.csv"
+
+    /** Hồ sơ cột thô của từng khung (khoảng 3 MB): bản ghi điểm ảnh duy nhất còn lại khi lần chính không vừa trần. */
+    private const val PROFILE_BIN = "profile.bin.gz"
     private const val INDEX_NAME = "index.properties"
     private const val TAIL_BYTES = 8 * 1024
     private const val NS_PER_MS = 1_000_000L
@@ -94,7 +97,8 @@ object MeasureFiles {
         val index = File(tmpDir, "music-measure-$INDEX_NAME")
         index.bufferedWriter().use { out ->
             out.appendLine("# Runs in this export, main run first.")
-            out.appendLine("# role: main = longest run with data (newest run if none has data), all files unless it did not fit;")
+            out.appendLine("# role: main = longest run with data (newest run if none has data), all files unless it did not fit,")
+            out.appendLine("#       then small text files, profile.bin.gz and frames.csv if it fitted;")
             out.appendLine("#       previous = another run, all files;")
             out.appendLine("#       text-only = another run, small text files and frames.csv if it fitted.")
             out.appendLine("# recorded_ms: time recorded in the RECORDING phase; a run has data from $MIN_RECORDED_MS ms.")
@@ -116,8 +120,9 @@ object MeasureFiles {
      * hơn; không lần nào có dữ liệu thì là lần gần nhất), được gửi đầy đủ kể cả khi vượt [limitBytes] (trừ khi vượt [mainBudgetBytes], xem dưới). Mỗi lần khác, từ mới tới cũ, được gửi đầy đủ nếu tổng vẫn trong [limitBytes]; không thì
      * chỉ gửi [SMALL_FILES], cộng `frames.csv` nếu còn vừa.
      *
-     * Khi [mainBudgetBytes] nhỏ hơn cỡ đủ của lần chính (phần log khác đã chiếm chỗ), lần chính cũng chỉ gửi [SMALL_FILES],
-     * cộng `frames.csv` nếu còn vừa [limitBytes]; vai trò của nó vẫn là [ExportRole.MAIN]. Mặc định không giới hạn.
+     * Khi [mainBudgetBytes] nhỏ hơn cỡ đủ của lần chính (phần log khác đã chiếm chỗ), lần chính gửi [SMALL_FILES] và
+     * `profile.bin.gz` (Tech lead, #16), cộng `frames.csv` nếu còn vừa [limitBytes]; `columns/` và `full/` bị bỏ. Vai trò của
+     * nó vẫn là [ExportRole.MAIN]. Mặc định không giới hạn.
      */
     fun exportPlan(root: File, limitBytes: Long = EXPORT_LIMIT_BYTES, mainBudgetBytes: Long = Long.MAX_VALUE): List<RunExport> {
         val runs = runs(root).map { it to recordedMs(it) }
@@ -130,7 +135,7 @@ object MeasureFiles {
             plan += RunExport(mainRun, ExportRole.MAIN, mainRecorded, mainFiles)
             used = mainFiles.sumOf { it.length() }
         } else {
-            val text = textFiles(mainRun)
+            val text = textFiles(mainRun) + listOf(File(mainRun, PROFILE_BIN)).filter { it.isFile }
             used = text.sumOf { it.length() }
             plan += RunExport(mainRun, ExportRole.MAIN, mainRecorded, withFramesIfFits(mainRun, text, used, limitBytes))
             used = plan.single().files.sumOf { it.length() }
