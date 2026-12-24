@@ -479,8 +479,7 @@ class MeasureSession(
         a.dot.contentEquals(b.dot) && a.ringInner.contentEquals(b.ringInner) &&
             a.ringOuter.contentEquals(b.ringOuter) && a.profile.contentEquals(b.profile)
 
-    private fun probeTimeUp(now: Long)
- = now - lanesFoundAt > config.probeMaxMs * NS_PER_MS
+    private fun probeTimeUp(now: Long) = now - lanesFoundAt > config.probeMaxMs * NS_PER_MS
 
     /**
      * Độ chuyển động của nửa trên cột qua các khung [samples]. Mỗi khối của dải giữa lấy kênh màu chênh nhiều nhất giữa
