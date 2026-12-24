@@ -4,7 +4,7 @@ package io.github.ireinamaid150700.skiptale.core.music.play
  * Tham số của engine tự chơi (#16, luật Tech lead chốt sau Lần A và thay đổi kế hoạch trên #13). Số đo pixel tính ở
  * khung cao 1080; engine tự đổi theo cỡ khung.
  *
- * @property defaultSpeed tốc độ rơi mặc định, px/ms. Dùng khi chưa ước được.
+ * @property defaultSpeed tốc độ rơi, px/ms ở khung 1080. Lúc tới vạch luôn tính bằng số này; tốc độ ước chỉ để cảnh báo.
  * @property minSpeed tốc độ nhỏ nhất được nhận từ bộ ước, px/ms; ước ra ngoài khoảng thì bỏ.
  * @property maxSpeed tốc độ lớn nhất được nhận từ bộ ước, px/ms.
  * @property speedWarnRatio lệch quá tỷ lệ này so với [defaultSpeed] thì ghi cảnh báo.

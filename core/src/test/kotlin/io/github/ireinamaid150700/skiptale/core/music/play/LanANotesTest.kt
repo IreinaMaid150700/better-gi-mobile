@@ -76,6 +76,17 @@ class LanANotesTest {
         val values = estimated.map { it.value }.sorted()
         assertThat(values[values.size / 2]).isIn(Range.closed(0.635, 0.648))
         assertThat(estimated.none { it.warn }).isTrue()
+        // Tech lead (#16): giá trị cuối bài nằm trong 0,63–0,655.
+        assertThat(estimated.last().value).isIn(Range.closed(0.63, 0.655))
+    }
+
+    @Test fun `arrival times use the fixed default speed and not the estimate`() {
+        // Bộ ước chỉ để cảnh báo và ghi log: tắt hẳn bộ ước (không bao giờ đủ nốt) không được đổi nốt nào hay giờ nào.
+        val noEstimate = NoteEngine(LAN_A_GEOMETRY, PlayConfig(speedMinNotes = 1_000, speedMaxNotes = 1_000))
+        val fixed = lanACaptures().map { noEstimate.onFrame(it, offsetMs = 0) }
+        assertThat(fixed.flatMap { it.notes }).isEqualTo(notes)
+        assertThat(fixed.flatMap { it.touches }).isEqualTo(frames.flatMap { it.touches })
+        assertThat(fixed.mapNotNull { it.speed }.map { it.source }.toSet()).containsExactly(SpeedSource.DEFAULT)
     }
 
     @Test fun `every note gets its touches and each lane alternates press and release`() {

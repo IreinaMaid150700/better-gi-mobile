@@ -70,7 +70,8 @@ sealed interface NoteAnomaly {
  * @property notes các nốt chốt ở khung này.
  * @property touches lệnh chạm mới.
  * @property cancel mã các lệnh chạm đã gửi trước đó phải hủy (hạn nhả của nốt giữ, khi thấy đuôi).
- * @property speed tốc độ rơi đã dùng cho khung này.
+ * @property speed tốc độ rơi ước được tới khung này, chỉ để cảnh báo và ghi log: lúc tới vạch luôn tính bằng
+ *   [PlayConfig.defaultSpeed].
  * @property notesInZone có hoa trong vùng đọc ở khung này.
  */
 data class NoteFrame(
@@ -89,7 +90,9 @@ data class NoteFrame(
  * nhấn, nhả có giờ theo mốc của khung.
  *
  * - Bỏ khung trùng: vùng đọc của mọi làn giống hệt khung trước ([NoteFrame.duplicate]).
- * - Nhận hoa ([classifyBlock], [findFlowers]), theo và chốt nốt ([NoteTracker]), ước tốc độ ([FallSpeedTracker]).
+ * - Nhận hoa ([classifyBlock], [findFlowers]), theo và chốt nốt ([NoteTracker]). Lúc tới vạch tính bằng tốc độ cố định
+ *   [PlayConfig.defaultSpeed]. Tốc độ ước trong lúc chơi ([FallSpeedTracker]) chỉ để cảnh báo và ghi log, vì trung vị của nó
+ *   dao động 0,619–0,651 trên Lần A, làm lúc tới vạch lệch từ +14 tới −7 ms (Tech lead, #16).
  * - Đặt lịch (#13 mục 2): nhấn = lúc tới vạch − [PlayConfig.touchLatencyMs] + độ lệch; nốt nhấn nhả sau
  *   [PlayConfig.shortHoldMs]; nhả nốt giữ = lúc đuôi tới vạch − [PlayConfig.touchLatencyMs] + độ lệch +
  *   [PlayConfig.tailReleaseExtraMs]. Độ lệch đọc ở mỗi lần đặt lịch, nên đổi giữa chừng có hiệu lực ngay cho nốt chốt sau.
@@ -151,7 +154,8 @@ class NoteEngine(
         val breaks = ArrayList<BreakDecision>(1)
         val flowers = List(lanes) { lane -> findFlowers(Array(zoneBlocks) { block -> zoneColor(zone, lane, block) }) }
         val v = speed.update(now)
-        val notes = tracker.onFrame(now, flowers, v.value)
+        // Lúc tới vạch luôn tính bằng tốc độ mặc định; giá trị ước chỉ để cảnh báo và ghi log (Tech lead, #16).
+        val notes = tracker.onFrame(now, flowers, config.defaultSpeed)
         for (note in notes) {
             speed.offer(note, now)
             schedule(note, offsetMs, now, touches, cancel, breaks, anomalies)

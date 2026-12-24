@@ -124,18 +124,19 @@ class NoteEngineTest {
         assertThat(kotlin.math.abs(presses[0].atNanos - presses[1].atNanos)).isAtMost(2_000_000L)
     }
 
-    @Test fun `the speed starts at the default and is then estimated from notes seen at least 8 times`() {
+    @Test fun `the speed is estimated from notes seen at least 8 times only to warn and never moves the presses`() {
         val notes = (0 until 14).map { SynthNote(it % 6, 2000.0 + it * 400) }
-        val r = run(SynthSong(notes, speed = 0.8).frames(1000.0, 8000.0))
+        val song = SynthSong(notes, speed = 0.8).frames(1000.0, 8000.0)
+        val r = run(song)
         val speeds = r.frames.mapNotNull { it.speed }
         assertThat(speeds.first()).isEqualTo(FallSpeed(0.64, SpeedSource.DEFAULT, warn = false))
         val last = speeds.last()
         assertThat(last.source).isEqualTo(SpeedSource.ESTIMATED)
         assertThat(last.value).isIn(Range.closed(0.78, 0.82))
         assertThat(last.warn).isTrue()
-        // Khi đã ước được, lúc nhấn lại đúng lúc tới vạch thật trừ 50 ms.
-        val lastPress = r.touches.last { it.action == TouchAction.PRESS_SHORT }
-        assertThat(r.ms(lastPress)).isIn(Range.closed(2000.0 + 13 * 400 - 55, 2000.0 + 13 * 400 - 45))
+        // Lúc nhấn vẫn tính bằng 0,64 (Tech lead, #16): giống hệt khi tắt hẳn bộ ước.
+        val noEstimate = run(song, config = PlayConfig(speedMinNotes = 1_000, speedMaxNotes = 1_000))
+        assertThat(r.touches).isEqualTo(noEstimate.touches)
     }
 
     @Test fun `an estimate outside 0 3 to 2 px per ms is never used`() {
