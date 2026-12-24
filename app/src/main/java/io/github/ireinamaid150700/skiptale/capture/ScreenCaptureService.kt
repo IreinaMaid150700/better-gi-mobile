@@ -37,6 +37,7 @@ import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.input.AccessibilityTouchInput
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.music.MusicMeasure
+import io.github.ireinamaid150700.skiptale.music.MusicPlay
 import io.github.ireinamaid150700.skiptale.runtime.AutoSkipRunner
 import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
@@ -325,8 +326,9 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
-        // Công cụ Đo đóng bộ nhận khung của nó trước, khi màn ảo còn đó và bộ của AutoSkip chưa đóng.
+        // Công cụ Đo và lần tự chơi đóng bộ nhận khung của chúng trước, khi màn ảo còn đó và bộ của AutoSkip chưa đóng.
         MusicMeasure.onCaptureStopping()
+        MusicPlay.onCaptureStopping()
         scope.cancel()
         // cancel() không dừng một tick đang chạy dở: chờ nó xong (tối đa RUNNER_STOP_TIMEOUT_MS) để không có
         // lần chạm, khung hay trạng thái nào được ghi sau khi service đã dọn trạng thái bên dưới.

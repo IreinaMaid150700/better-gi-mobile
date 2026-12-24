@@ -12,8 +12,8 @@ import java.util.Locale
  *
  * Một lần đo **có dữ liệu** khi đã ghi ít nhất [MIN_RECORDED_MS] ở giai đoạn RECORDING ([recordedMs], đọc từ
  * `frames.csv`). Lần chạm thừa vào nút nổi tạo lần đo không có dữ liệu: không thấy làn, hoặc thấy làn rồi dừng khi còn
- * chạm thử. Lần đo có dữ liệu ghi dài nhất (bằng nhau thì lần mới hơn) luôn được giữ trên máy ([newRunDir]) và luôn
- * được gửi đầy đủ trong Xuất log ([exportPlan]), nên một lần lỡ bắt đầu rồi chơi hơn 10 s không đẩy mất cả bài trước. Máy còn giữ
+ * chạm thử. Lần đo có dữ liệu ghi dài nhất (bằng nhau thì lần mới hơn) luôn được giữ trên máy ([newRunDir]) và được
+ * gửi đầy đủ trong Xuất log ([exportPlan]) khi còn chỗ sau log của các lần tự chơi, nên một lần lỡ bắt đầu rồi chơi hơn 10 s không đẩy mất cả bài trước. Máy còn giữ
  * thêm lần gần nhất và lần có dữ liệu mới nhất.
  */
 object MeasureFiles {
@@ -32,7 +32,7 @@ object MeasureFiles {
 
     /** Vai trò của một lần đo trong gói Xuất log, ghi trong `music-measure/index.properties`. */
     enum class ExportRole(val key: String) {
-        /** Lần có dữ liệu ghi dài nhất (không có thì lần gần nhất), gửi đủ file. */
+        /** Lần có dữ liệu ghi dài nhất (không có thì lần gần nhất), gửi đủ file khi còn chỗ (xem [exportPlan]). */
         MAIN("main"),
 
         /** Lần khác, gửi đủ file vì còn vừa trần. */
@@ -113,7 +113,7 @@ object MeasureFiles {
 
     /**
      * Chọn file của các lần đo còn trên máy cho Xuất log. Lần chính là lần có dữ liệu ghi dài nhất (bằng nhau thì lần mới
-     * hơn; không lần nào có dữ liệu thì là lần gần nhất), luôn được gửi đầy đủ, kể cả khi vượt [limitBytes]. Mỗi lần khác, từ mới tới cũ, được gửi đầy đủ nếu tổng vẫn trong [limitBytes]; không thì
+     * hơn; không lần nào có dữ liệu thì là lần gần nhất), được gửi đầy đủ kể cả khi vượt [limitBytes] (trừ khi vượt [mainBudgetBytes], xem dưới). Mỗi lần khác, từ mới tới cũ, được gửi đầy đủ nếu tổng vẫn trong [limitBytes]; không thì
      * chỉ gửi [SMALL_FILES], cộng `frames.csv` nếu còn vừa.
      *
      * Khi [mainBudgetBytes] nhỏ hơn cỡ đủ của lần chính (phần log khác đã chiếm chỗ), lần chính cũng chỉ gửi [SMALL_FILES],
