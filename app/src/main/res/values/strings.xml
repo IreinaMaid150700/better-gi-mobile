@@ -145,7 +145,7 @@
     <string name="crit_game_unexplained_cancels">Bài 3 · số lần hủy ở chỗ app tưởng là né được</string>
     <string name="crit_game_unexplained_cancelled">Bài 3 · số cử chỉ bị hủy không rõ lý do</string>
     <string name="crit_game_rejected">Bài 3 · số cử chỉ bị từ chối</string>
-    <string name="crit_game_max_app_pointer_id">Bài 3 · mã ngón lớn nhất của app, không tính chạm tay</string>
+    <string name="crit_game_max_app_pointer_id">Bài 3 · mã ngón lớn nhất do app tạo (không tính chạm tay)</string>
     <string name="crit_game_cancel_events">Bài 3 · số sự kiện hủy màn thử nhận</string>
     <string name="crit_game_order">Bài 3 · số chỗ sai thứ tự nhấn, nhả</string>
     <string name="crit_game_early_releases">Bài 3 · số lần nhả sớm nốt ngắn</string>
@@ -156,7 +156,7 @@
     <string name="crit_game_max_short_of_min">Bài 3 · số ms thiếu lớn nhất ở lần không né được</string>
     <string name="crit_game_run_breaks">Bài 3 · số lần ngắt lượt chạm</string>
     <string name="crit_game_cancel_events_per_minute">Bài 3 · số sự kiện hủy màn thử nhận mỗi phút</string>
-    <string name="crit_game_presses_lost_in_shadow">Bài 3 · số lần nhấn mất sau lần hủy, trước khi nhả hết ngón</string>
+    <string name="crit_game_presses_lost_in_shadow">Bài 3 · số lần nhấn bị mất sau lần hủy (chưa nhả hết ngón)</string>
     <string name="crit_off_lane">Số lần chạm lệch quá 20 px so với làn</string>
     <string name="crit_extra_pointers">Số lần có nhiều ngón hơn số làn đang giữ</string>
     <string name="crit_unexpected_down">Số lần làn bị chạm khi không có lệnh</string>

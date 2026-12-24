@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.toSize
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -435,6 +437,43 @@ class TouchTestResultUiTest : UiTestBase() {
             RuntimeEnvironment.setFontScale(1f)
         }
     }
+
+    @Test fun `at 130 percent a long criterion label wraps while its mark and value stay on its first line`() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            showResult(TouchTestReports.gameReport(cancelAtMs = 660, unavoidableAtMs = 600))
+            val labels = listOf(
+                R.string.crit_game_presses_lost_in_shadow, R.string.crit_game_max_app_pointer_id, R.string.crit_game_unexplained_cancelled,
+            ).map(app::getString)
+            val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
+            var wrapped = 0
+            for (label in labels) {
+                val node = compose.onNode(hasText(label), useUnmergedTree = true).fetchSemanticsNode()
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+                if (layouts.first().lineCount < 2) continue
+                wrapped++
+                val box = node.unclippedBounds()
+                val firstLineBottom = box.top + layouts.first().getLineBottom(0)
+                // Các chữ khác của hàng bắt đầu trong dòng đầu của nhãn: dấu bên trái, giá trị và ngưỡng bên phải.
+                val row = texts.filter { it.id != node.id && it.unclippedBounds().top >= box.top - 1 && it.unclippedBounds().top < firstLineBottom }
+                val mark = row.single { it.unclippedBounds().right <= box.left + 1 }
+                val value = row.single { it.unclippedBounds().left >= box.right - 1 }
+                assertWithMessage(label).that(mark.config[SemanticsProperties.Text].joinToString()).isIn(listOf("✓", "✗", "·", "–"))
+                assertWithMessage(label).that(mark.unclippedBounds().bottom).isAtMost(firstLineBottom + 1)
+                assertWithMessage(label).that(value.unclippedBounds().top).isWithin(1f).of(box.top)
+                val valueLayouts = mutableListOf<TextLayoutResult>()
+                value.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(valueLayouts)
+                assertWithMessage(label).that(valueLayouts.first().lineCount).isEqualTo(1)
+            }
+            assertThat(wrapped).isAtLeast(1)
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    /** Vị trí và cỡ của node trong gốc, kể cả phần nằm ngoài vùng cuộn đang hiện (boundsInRoot bị cắt về 0 ở đó). */
+    private fun SemanticsNode.unclippedBounds() = Rect(positionInRoot, size.toSize())
 
     /** Giả lập vết cắt màn hình với các lề (px) đã cho. */
     private fun applyCutout(scenario: ActivityScenario<ComponentActivity>, left: Int = 0, top: Int = 0, right: Int = 0) {
