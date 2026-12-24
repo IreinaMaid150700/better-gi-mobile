@@ -157,6 +157,7 @@ class TouchTestCsvTest {
         RuleRecord(TouchTestPart.GAME, 2_000L, RuleKind.UNAVOIDABLE, setOf(2), laneMs = mapOf(0 to 12L), fingersInWindow = 3),
         RuleRecord(TouchTestPart.GAME, 3_000L, RuleKind.DROPPED, setOf(3, 5), holds = setOf(0, 1)),
         RuleRecord(TouchTestPart.RANDOM, 4_000L, RuleKind.DELAYED, setOf(2), laneMs = mapOf(2 to 18L), delayMs = 18L),
+        RuleRecord(TouchTestPart.GAME, 5_000L, RuleKind.RISKY, setOf(4), laneMs = mapOf(1 to 7L), oldestAgeMs = 612L),
     )
 
     private fun writeWithRules(): List<String> {
@@ -174,12 +175,13 @@ class TouchTestCsvTest {
         return sb.toString().split('\n').filter { it.isNotEmpty() }
     }
 
-    @Test fun `rule rows are written for all four kinds with empty cells for missing values`() {
+    @Test fun `rule rows are written for all five kinds with empty cells for missing values`() {
         assertThat(writeWithRules().kind("rule")).containsExactly(
-            "rule,GAME,1000,EARLY_RELEASE,1;4,1:34;4:41,,,",
-            "rule,GAME,2000,UNAVOIDABLE,2,0:12,,3,",
-            "rule,GAME,3000,DROPPED,3;5,,0;1,,",
-            "rule,RANDOM,4000,DELAYED,2,2:18,,,18",
+            "rule,GAME,1000,EARLY_RELEASE,1;4,1:34;4:41,,,,",
+            "rule,GAME,2000,UNAVOIDABLE,2,0:12,,3,,",
+            "rule,GAME,3000,DROPPED,3;5,,0;1,,,",
+            "rule,RANDOM,4000,DELAYED,2,2:18,,,18,",
+            "rule,GAME,5000,RISKY,4,1:7,,,,612",
         ).inOrder()
     }
 
