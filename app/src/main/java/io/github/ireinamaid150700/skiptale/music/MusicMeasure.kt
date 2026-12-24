@@ -413,8 +413,8 @@ object MusicMeasure {
             val timing: FrameTiming? = runCatching {
                 frameTiming(timestamps.copyOf(frameIndex), processing.copyOf(frameIndex))
             }.onFailure { AppLog.e("music measure frame timing failed", it) }.getOrNull()
-            val blockPx = geometry?.let { it.columnHeight / LaneGeometry.PROFILE_BLOCKS } ?: 0
-            val fall = if (blockPx > 0) {
+            val blockPx = geometry?.let { it.columnHeight.toDouble() / LaneGeometry.PROFILE_BLOCKS } ?: 0.0
+            val fall = if (blockPx > 0.0) {
                 runCatching { estimateFallSpeed(profiles, blockPx) }
                     .onFailure { AppLog.e("music measure fall speed failed", it) }.getOrNull()
             } else {
