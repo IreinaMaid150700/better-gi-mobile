@@ -20,6 +20,7 @@ import io.github.ireinamaid150700.skiptale.core.music.play.PlaySession
 import io.github.ireinamaid150700.skiptale.core.music.play.PlayToast
 import io.github.ireinamaid150700.skiptale.core.music.play.SessionAction
 import io.github.ireinamaid150700.skiptale.core.music.play.SessionStopReason
+import io.github.ireinamaid150700.skiptale.core.music.play.levelText
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
@@ -199,7 +200,7 @@ object MusicPlay {
         AppState.musicLastRun.value = MusicLastRun(tappedNotes = 0)
         if (testTool) {
             val text = if (setup.breakTest) R.string.play_test_level_break_toast else R.string.play_test_level_toast
-            Toast.makeText(context, context.getString(text, setup.startOffsetMs), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(text, levelText(setup.startOffsetMs)), Toast.LENGTH_SHORT).show()
         }
     }
 

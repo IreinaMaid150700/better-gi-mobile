@@ -93,17 +93,17 @@
     <string name="play_test_step_stop">Hết bài, đợi màn kết quả hiện đủ số, chụp màn hình, rồi mới chạm nút nổi để dừng.</string>
     <string name="play_test_step_export">Chơi xong các lần cần chơi thì bấm Xuất log ở bên dưới. App giữ 10 lần chơi gần nhất.</string>
     <string name="play_test_needs_capture">Chia sẻ màn hình ở mục Thiết lập trước khi chơi.</string>
-    <string name="play_test_level">Mức của lần chơi tới: %1$+d ms</string>
-    <string name="play_test_level_chip">%1$+d</string>
-    <string name="play_test_replay">Dùng lại mức %1$+d ms</string>
+    <string name="play_test_level">Mức của lần chơi tới: %1$s ms</string>
+    <string name="play_test_level_chip">%1$s</string>
+    <string name="play_test_replay">Dùng lại mức %1$s ms</string>
     <string name="play_test_auto_next">Lần chơi tới hết bài thì app tự chuyển sang mức kế tiếp theo thứ tự 0, -30, +30, -60, +60. Dừng trước khi hết bài thì giữ mức. Mức +60 và các mức ±15, ±45 không tự chuyển.</string>
     <string name="play_test_break_switch">Ngắt thử ở lần chơi tới</string>
     <string name="play_test_break_note">Cứ hai nốt giữ dài từ khoảng 0,4\u00A0giây thì ngắt lượt một lần, ở chỗ gần giữa nốt nhất mà không cột nào khác đang giữ; nốt không có chỗ như vậy thì chuyển lần ngắt sang nốt giữ dài kế tiếp. Lần chơi ngắt thử không đổi mức, và công tắc tự tắt sau khi chơi tới hết bài.</string>
     <string name="play_test_state_ready">Sẵn sàng: chạm nút nổi trong màn chơi để bắt đầu.</string>
     <string name="play_test_state_playing">Đang tự chơi.</string>
     <string name="play_test_state_paused">Đã tạm dừng: game không còn ở phía trước. Quay lại game rồi chạm nút nổi để chơi tiếp.</string>
-    <string name="play_test_last_complete">Lần vừa chơi: mức %1$+d ms, tới hết bài, đã chạm %2$d nốt, app đếm %3$d Thất Bại.</string>
-    <string name="play_test_last_early">Lần vừa chơi: mức %1$+d ms, dừng trước khi hết bài, đã chạm %2$d nốt, app đếm %3$d Thất Bại.</string>
+    <string name="play_test_last_complete">Lần vừa chơi: mức %1$s ms, tới hết bài, đã chạm %2$d nốt, app đếm %3$d Thất Bại.</string>
+    <string name="play_test_last_early">Lần vừa chơi: mức %1$s ms, dừng trước khi hết bài, đã chạm %2$d nốt, app đếm %3$d Thất Bại.</string>
     <string name="play_test_last_break">Lần này có ngắt thử.</string>
     <string name="overlay_measure_ready">Đo 千音雅集: chạm để bắt đầu đo, giữ lâu để mở SkipTale</string>
     <string name="overlay_measure_running">Đang đo 千音雅集: chạm để dừng, giữ lâu để mở SkipTale</string>
@@ -265,11 +265,11 @@
     <string name="music_resume_no_lanes_toast">SkipTale: chưa thấy 6 cột nốt nên chưa chơi tiếp. Hãy tiếp tục hoặc vào lại bài trong game, rồi bấm nút tròn nổi.</string>
     <string name="music_resume_hint">Mở game rồi bấm nút tròn nổi để chơi tiếp.</string>
     <!-- Toast lúc công cụ Tự chơi thử bắt đầu một lần chơi: mức độ lệch của cả lần chơi (#16). -->
-    <string name="play_test_level_toast">SkipTale: tự chơi thử ở mức %1$+d ms.</string>
-    <string name="play_test_level_break_toast">SkipTale: tự chơi thử ở mức %1$+d ms, có ngắt thử.</string>
+    <string name="play_test_level_toast">SkipTale: tự chơi thử ở mức %1$s ms.</string>
+    <string name="play_test_level_break_toast">SkipTale: tự chơi thử ở mức %1$s ms, có ngắt thử.</string>
     <string name="music_offset_title">Độ lệch thời điểm chạm</string>
     <string name="music_offset_zero">0 ms</string>
-    <string name="music_offset_signed">%1$+d ms</string>
+    <string name="music_offset_signed">%1$s ms</string>
     <string name="music_offset_hint">Số dương: chạm muộn hơn. Số âm: chạm sớm hơn. Hay trượt vì chạm trễ thì kéo sang âm; hay trượt vì chạm sớm thì kéo sang dương.</string>
     <string name="music_offset_earlier_cd">Chạm sớm hơn 10 ms</string>
     <string name="music_offset_later_cd">Chạm muộn hơn 10 ms</string>

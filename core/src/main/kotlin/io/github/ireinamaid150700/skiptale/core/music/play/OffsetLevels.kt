@@ -9,6 +9,9 @@ val TEST_LEVEL_DEFAULT_ORDER: List<Int> = listOf(0, -30, 30, -60, 60)
 /** Mức có dấu, như `+0`, `-30`, `+45`: dùng trong tên thư mục lần chơi, summary và tên file khung kết quả. */
 fun levelLabel(levelMs: Int): String = if (levelMs < 0) "$levelMs" else "+$levelMs"
 
+/** Mức [levelMs] để hiện cho người dùng: `0`, `+30`, `-30` (mức 0 không có dấu). */
+fun levelText(levelMs: Int): String = if (levelMs == 0) "0" else "%+d".format(levelMs)
+
 /**
  * Danh sách mức độ lệch của công cụ Tự chơi thử. [current] là mức của lần chơi kế tiếp, [lastPlayed] là mức của lần
  * chơi vừa xong (`null` khi chưa chơi lần nào).

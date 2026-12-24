@@ -7,6 +7,13 @@ import org.junit.Test
 class OffsetLevelsTest {
 
     @Test
+    fun `level text shows zero without a sign and other levels with one`() {
+        assertThat(levelText(0)).isEqualTo("0")
+        assertThat(levelText(30)).isEqualTo("+30")
+        assertThat(levelText(-30)).isEqualTo("-30")
+    }
+
+    @Test
     fun `the list runs from minus 60 to plus 60 in steps of 15 and starts at 0`() {
         assertThat(TEST_LEVELS_MS).containsExactly(-60, -45, -30, -15, 0, 15, 30, 45, 60).inOrder()
         assertThat(OffsetLevels().current).isEqualTo(0)

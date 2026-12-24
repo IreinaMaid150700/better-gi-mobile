@@ -207,7 +207,7 @@ class DiagnosticsTest : UiTestBase() {
     @Test fun `play test shows nine level chips with the current one selected`() {
         val picked = mutableListOf<Int>()
         showSection(levels = OffsetLevels(current = 30), onPickLevel = { picked += it })
-        for (label in listOf("-60", "-45", "-30", "-15", "+0", "+15", "+30", "+45", "+60")) {
+        for (label in listOf("-60", "-45", "-30", "-15", "0", "+15", "+30", "+45", "+60")) {
             compose.onNodeWithText(label).performScrollTo().assertExists()
         }
         compose.onNodeWithText("+30").assertIsSelected()
@@ -228,6 +228,17 @@ class DiagnosticsTest : UiTestBase() {
         compose.onAllNodesWithText("Dùng lại mức", substring = true).assertCountEquals(0)
         showSection(levels = OffsetLevels(current = 0, lastPlayed = null))
         compose.onAllNodesWithText("Dùng lại mức", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun `level zero reads as 0 ms everywhere without a plus sign`() {
+        showSection(levels = OffsetLevels(current = 0, lastPlayed = 30), lastRun = run(offsetMs = 0))
+        compose.onNodeWithText("0").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("0").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("0 ms")))
+        compose.onNodeWithText("Mức của lần chơi tới: 0 ms").assertExists()
+        compose.onAllNodesWithText("+0", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Lần vừa chơi: mức 0 ms, tới hết bài, đã chạm 120 nốt, app đếm 3 Thất Bại.").performScrollTo().assertExists()
+        showSection(levels = OffsetLevels(current = 30, lastPlayed = 0))
+        compose.onNodeWithText("Dùng lại mức 0 ms").performScrollTo().assertExists()
     }
 
     @Test fun `break test switch reports the new value`() {
