@@ -30,6 +30,7 @@ import io.github.ireinamaid150700.skiptale.core.music.MusicShownState
 import io.github.ireinamaid150700.skiptale.core.music.play.OffsetLevels
 import io.github.ireinamaid150700.skiptale.core.music.play.PlayRunInfo
 import io.github.ireinamaid150700.skiptale.core.music.play.TEST_LEVELS_MS
+import io.github.ireinamaid150700.skiptale.core.music.play.levelText
 import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
 import io.github.ireinamaid150700.skiptale.ui.components.ButtonKind
@@ -118,7 +119,7 @@ fun DiagnosticsSection(
                 Text(stringResource(R.string.play_test_needs_capture), style = MaterialTheme.typography.bodyMedium)
                 AppButton(stringResource(R.string.open_setup), onOpenSetup, kind = ButtonKind.TEXT)
             }
-            Text(stringResource(R.string.play_test_level, levels.current), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.play_test_level, levelText(levels.current)), style = MaterialTheme.typography.bodyMedium)
             FlowRow(
                 Modifier.selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -130,7 +131,7 @@ fun DiagnosticsSection(
             }
             val last = levels.lastPlayed
             if (last != null && last != levels.current) {
-                AppButton(stringResource(R.string.play_test_replay, last), onReplayLevel, kind = ButtonKind.TEXT)
+                AppButton(stringResource(R.string.play_test_replay, levelText(last)), onReplayLevel, kind = ButtonKind.TEXT)
             }
             CardNote(stringResource(R.string.play_test_auto_next))
             SwitchRow(stringResource(R.string.play_test_break_switch), breakTest, onBreakTestChange)
@@ -146,7 +147,7 @@ fun DiagnosticsSection(
             }
             if (lastRun != null && lastRun.testTool) {
                 val text = if (lastRun.complete) R.string.play_test_last_complete else R.string.play_test_last_early
-                CardNote(stringResource(text, lastRun.offsetMs, lastRun.notes, lastRun.appMisses))
+                CardNote(stringResource(text, levelText(lastRun.offsetMs), lastRun.notes, lastRun.appMisses))
                 if (lastRun.breakTest) CardNote(stringResource(R.string.play_test_last_break))
             }
         }
@@ -221,12 +222,12 @@ private fun MeasureFinished(summary: MeasureSummary) {
 
 /**
  * Chip chọn mức: chọn một trong nhiều nên vai trò RadioButton (`FilterChip` báo là ô đánh dấu), một đích chạm duy nhất,
- * cùng kiểu `ModeChip` của màn Thử chạm. Chữ hiện là mức có dấu; nhãn đọc màn hình thêm đơn vị ms.
+ * cùng kiểu `ModeChip` của màn Thử chạm. Chữ hiện là mức có dấu (mức 0 không dấu); nhãn đọc màn hình thêm đơn vị ms.
  */
 @Composable
 private fun LevelChip(levelMs: Int, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val spoken = stringResource(R.string.music_offset_signed, levelMs)
+    val spoken = stringResource(R.string.music_offset_signed, levelText(levelMs))
     Surface(
         shape = FilterChipDefaults.shape,
         color = if (selected) colors.secondaryContainer else Color.Transparent,
@@ -242,7 +243,7 @@ private fun LevelChip(levelMs: Int, selected: Boolean, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                stringResource(R.string.play_test_level_chip, levelMs),
+                stringResource(R.string.play_test_level_chip, levelText(levelMs)),
                 style = MaterialTheme.typography.labelLarge,
                 color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
             )
