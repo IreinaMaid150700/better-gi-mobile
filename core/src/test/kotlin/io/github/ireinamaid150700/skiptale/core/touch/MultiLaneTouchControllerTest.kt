@@ -22,7 +22,10 @@ class MultiLaneTouchControllerTest {
     private val dispatcher = RecordingDispatcher()
     private val events = mutableListOf<ControllerEvent>()
     private var now = 0L
-    private val controller = MultiLaneTouchController(lanes, dispatcher, { now }, { events += it })
+    /** Hẹn giờ giả: chỉ ghi lại (lúc tới hạn, việc cần chạy); test tự chạy. */
+    private val timers = mutableListOf<Pair<Long, () -> Unit>>()
+    private val timer = ControllerTimer { delayNanos, action -> timers += (now + delayNanos) to action }
+    private val controller = MultiLaneTouchController(lanes, dispatcher, { now }, timer, listener = { events += it })
 
     private fun lastPlan() = dispatcher.sent.last().second
     private fun lastId() = dispatcher.sent.last().first
@@ -30,6 +33,20 @@ class MultiLaneTouchControllerTest {
 
     private fun stroke(lane: Int, start: Long, continues: Boolean, willContinue: Boolean) =
         StrokePlan(lane, lanes[lane], start, 1, continues, willContinue)
+
+    /** Cho đồng hồ chạy [ms] ms, rồi chạy các hẹn giờ đã tới hạn theo thứ tự. */
+    private fun advanceMs(ms: Long) {
+        now += ms * MS
+        while (true) {
+            val due = timers.filter { it.first <= now }.minByOrNull { it.first } ?: break
+            timers.remove(due)
+            due.second()
+        }
+    }
+
+    private fun short(lane: Int) = controller.press(lane, PressKind.SHORT)
+
+    private inline fun <reified T : ControllerEvent> eventsOf() = events.filterIsInstance<T>()
 
     @Test fun `first press is a plain gesture starting at 0 ms`() {
         controller.press(2)
@@ -261,6 +278,43 @@ class MultiLaneTouchControllerTest {
 
     private fun sentEvents() = events.filterIsInstance<ControllerEvent.Sent>()
 
+    @Test fun `a batch applied with its due time reports that time on the sent event`() {
+        now = 5_000_000
+        controller.apply(ChangeBatch(0, setOf(0), emptySet()), dueNanos = 4_000_000)
+        assertThat(sentEvents().single().dueNanos).isEqualTo(4_000_000)
+    }
+
+    @Test fun `a batch held back behind the last release keeps its own due time`() {
+        controller.press(0)
+        complete()
+        controller.release(0)
+        val releaseId = lastId()
+        controller.apply(ChangeBatch(0, setOf(2), emptySet()), dueNanos = 7_000_000)
+        now = 12_000_000
+        complete(releaseId)
+        assertThat(sentEvents().last().atNanos).isEqualTo(12_000_000)
+        assertThat(sentEvents().last().dueNanos).isEqualTo(7_000_000)
+    }
+
+    @Test fun `a late batch that waits for a short note keeps the due time it was applied with`() {
+        fillRun()
+        advanceMs(10)
+        // Lô tới trễ 40 ms so với giờ hẹn, rồi còn phải đợi nốt ngắn thêm 20 ms.
+        val due = now - 40 * MS
+        controller.apply(ChangeBatch(0, setOf(2), emptySet(), short = setOf(2)), dueNanos = due)
+        assertThat(eventsOf<ControllerEvent.Delayed>().single().delayMs).isEqualTo(20)
+        advanceMs(20)
+        assertThat(sentEvents().last().plan.breaksRun).isTrue()
+        assertThat(sentEvents().last().dueNanos).isEqualTo(due)
+    }
+
+    @Test fun `gestures not applied from a batch with a due time have none`() {
+        controller.press(0)
+        complete()
+        controller.stop()
+        assertThat(sentEvents().map { it.dueNanos }).containsExactly(null, null)
+    }
+
     @Test fun `the count starts again once the last finger lifts`() {
         controller.press(0)
         complete()
@@ -280,80 +334,427 @@ class MultiLaneTouchControllerTest {
     }
 
     /**
-     * Giữ các làn [held] suốt, nhấn rồi nhả lần lượt các làn [cycle] cho tới khi lượt có đủ
-     * [MAX_NEW_PRESSES_PER_RUN] lần nhấn mới.
+     * Nhấn các nốt giữ [held], rồi cứ mỗi [stepMs] ms nhấn một nốt ngắn ở làn kế tiếp của [cycle] và nhả nốt ngắn trước
+     * đó trong cùng lô, cho tới khi lượt có đủ [MAX_NEW_PRESSES_PER_RUN] lần nhấn mới. Lúc nào cũng còn hơn một ngón,
+     * nên không có ngắt chủ động. Trả về làn của nốt ngắn còn giữ, vừa nhấn ở lô cuối.
      */
-    private fun fillRun(held: Set<Int> = setOf(0), cycle: List<Int> = listOf(1, 2, 3, 4, 5)) {
+    private fun fillRun(held: Set<Int> = setOf(0), cycle: List<Int> = listOf(1, 2, 3, 4, 5), stepMs: Long = 100): Int {
         controller.apply(held, emptySet())
         complete()
         var i = 0
+        var previous: Int? = null
         while (sentEvents().last().newPressesInRun < MAX_NEW_PRESSES_PER_RUN) {
+            advanceMs(stepMs)
             val lane = cycle[i++ % cycle.size]
-            controller.press(lane)
-            controller.release(lane)
+            controller.apply(pressed = setOf(lane), released = setOfNotNull(previous), short = setOf(lane))
+            previous = lane
         }
+        return requireNotNull(previous)
     }
 
     @Test fun `after a cancel the run starts again from the next plain gesture`() {
         fillRun()
-        controller.press(3)
+        advanceMs(100)
+        controller.press(2)
         controller.onGestureResult(lastId(), GestureOutcome.CANCELLED)
         controller.apply(setOf(1, 2), emptySet())
         assertThat(lastPlan().breaksRun).isFalse()
         assertThat(sentEvents().last().newPressesInRun).isEqualTo(2)
     }
 
-    @Test fun `after a break the run counts on from the lanes pressed by the break`() {
-        fillRun()
-        controller.press(3)
-        val afterBreak = sentEvents().size
-        repeat(MAX_NEW_PRESSES_PER_RUN - 2) {
-            controller.press(1)
-            controller.release(1)
+    // ---- Ngắt lượt chủ động (luật a)
+
+    @Test fun `when the last short note lifts after six new presses, the one hold left is broken in that same gesture`() {
+        controller.press(0)
+        complete()
+        for (lane in 1..5) {
+            advanceMs(100)
+            short(lane)
+            advanceMs(50)
+            controller.release(lane)
         }
-        assertThat(sentEvents().drop(afterBreak).none { it.plan.breaksRun }).isTrue()
-        controller.press(1)
-        assertThat(lastPlan().breaksRun).isTrue()
-        assertThat(sentEvents().maxOf { it.newPressesInRun }).isEqualTo(MAX_NEW_PRESSES_PER_RUN)
-    }
-
-    @Test fun `at the cap, a press in the same gesture as the last finger lifting needs no break`() {
-        fillRun()
-        controller.apply(pressed = setOf(2), released = setOf(0))
-        assertThat(lastPlan().breaksRun).isFalse()
-        assertThat(sentEvents().last().newPressesInRun).isEqualTo(1)
-    }
-
-    @Test fun `a break also lifts the lanes released in that batch and presses back only the kept ones`() {
-        fillRun(held = setOf(0, 4), cycle = listOf(1, 2, 3))
-        controller.apply(pressed = setOf(2), released = setOf(4))
-        assertThat(lastPlan().breaksRun).isTrue()
-        assertThat(lastPlan().strokes).containsExactly(
-            stroke(0, 1, continues = false, willContinue = true),
-            stroke(2, 1, continues = false, willContinue = true),
-            stroke(0, 0, continues = true, willContinue = false),
-            stroke(4, 0, continues = true, willContinue = false),
-        ).inOrder()
-        assertThat(controller.held).containsExactly(0, 2)
-    }
-
-    @Test fun `the press after the cap breaks the run in one gesture with no gap on held lanes`() {
-        fillRun()
-        controller.press(3)
         val plan = lastPlan()
         assertThat(plan.breaksRun).isTrue()
         assertThat(plan.strokes).containsExactly(
             stroke(0, 1, continues = false, willContinue = true),
-            stroke(3, 1, continues = false, willContinue = true),
             stroke(0, 0, continues = true, willContinue = false),
+            stroke(5, 0, continues = true, willContinue = false),
         ).inOrder()
         assertThat(plan.changes()).containsExactly(
             PlannedChange(0, down = false, offsetMs = 1),
+            PlannedChange(5, down = false, offsetMs = 1),
             PlannedChange(0, down = true, offsetMs = 1),
-            PlannedChange(3, down = true, offsetMs = 1),
+        ).inOrder()
+        assertThat(sentEvents().count { it.plan.breaksRun }).isEqualTo(1)
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(1)
+        assertThat(controller.held).containsExactly(0)
+    }
+
+    @Test fun `there is no proactive break before six new presses`() {
+        controller.press(0)
+        complete()
+        for (lane in 1..4) {
+            advanceMs(100)
+            short(lane)
+            advanceMs(50)
+            controller.release(lane)
+        }
+        assertThat(sentEvents().none { it.plan.breaksRun }).isTrue()
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(5)
+    }
+
+    @Test fun `a short note left as the only finger is never broken`() {
+        controller.press(0)
+        complete()
+        for (lane in 1..4) {
+            advanceMs(100)
+            short(lane)
+            advanceMs(50)
+            controller.release(lane)
+        }
+        advanceMs(100)
+        short(5)
+        advanceMs(10)
+        controller.release(0)
+        assertThat(sentEvents().none { it.plan.breaksRun }).isTrue()
+        assertThat(controller.held).containsExactly(5)
+    }
+
+    // ---- Luật 300 ms (luật b)
+
+    @Test fun `a short note held long enough is released early so a third finger never lands within the window`() {
+        controller.press(0)
+        complete()
+        advanceMs(100)
+        short(1)
+        advanceMs(40)
+        short(2)
+        assertThat(lastPlan().changes()).containsExactly(
+            PlannedChange(1, down = false, offsetMs = 1),
+            PlannedChange(2, down = true, offsetMs = 1),
+        ).inOrder()
+        assertThat(controller.held).containsExactly(0, 2)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).containsExactly(ControllerEvent.EarlyRelease(now, mapOf(1 to 40L)))
+        assertThat(eventsOf<ControllerEvent.Unavoidable>()).isEmpty()
+        val sent = dispatcher.sent.size
+        advanceMs(10)
+        controller.release(1)
+        assertThat(dispatcher.sent).hasSize(sent)
+    }
+
+    @Test fun `only as many short notes as needed are released early, the oldest first`() {
+        controller.press(0)
+        complete()
+        advanceMs(400)
+        short(1)
+        advanceMs(40)
+        short(2)
+        assertThat(controller.held).containsExactly(0, 1, 2)
+        advanceMs(40)
+        short(3)
+        assertThat(controller.held).containsExactly(0, 2, 3)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).containsExactly(ControllerEvent.EarlyRelease(now, mapOf(1 to 80L)))
+    }
+
+    @Test fun `a third finger is fine once the third newest went down at least the window ago`() {
+        controller.apply(setOf(0, 1), emptySet())
+        complete()
+        advanceMs(350)
+        short(2)
+        assertThat(controller.held).containsExactly(0, 1, 2)
+        assertThat(eventsOf<ControllerEvent.Unavoidable>()).isEmpty()
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).isEmpty()
+    }
+
+    @Test fun `two holds and a new short note within the window cannot be avoided, so it is pressed and logged`() {
+        controller.apply(setOf(0, 1), emptySet())
+        complete()
+        advanceMs(200)
+        short(2)
+        assertThat(controller.held).containsExactly(0, 1, 2)
+        assertThat(eventsOf<ControllerEvent.Unavoidable>())
+            .containsExactly(ControllerEvent.Unavoidable(now, setOf(2), fingersInWindow = 3, shortOfMinMs = emptyMap()))
+    }
+
+    @Test fun `a short note held less than the minimum is not released early and the log says how much it lacked`() {
+        controller.press(0)
+        complete()
+        advanceMs(100)
+        short(1)
+        advanceMs(20)
+        short(2)
+        assertThat(controller.held).containsExactly(0, 1, 2)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).isEmpty()
+        assertThat(eventsOf<ControllerEvent.Unavoidable>())
+            .containsExactly(ControllerEvent.Unavoidable(now, setOf(2), fingersInWindow = 3, shortOfMinMs = mapOf(1 to 10L)))
+    }
+
+    @Test fun `when the third finger cannot be avoided, short notes held long enough are still released early`() {
+        short(2)
+        advanceMs(40)
+        controller.press(0)
+        advanceMs(10)
+
+        controller.apply(pressed = setOf(1, 3), released = emptySet())
+
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).containsExactly(ControllerEvent.EarlyRelease(now, mapOf(2 to 50L)))
+        assertThat(eventsOf<ControllerEvent.Unavoidable>())
+            .containsExactly(ControllerEvent.Unavoidable(now, setOf(1, 3), fingersInWindow = 3, shortOfMinMs = emptyMap()))
+        assertThat(lastPlan().heldAfter).containsExactly(0, 1, 3)
+        assertThat(lastPlan().changes()).contains(PlannedChange(2, down = false, offsetMs = 1))
+    }
+
+    @Test fun `a three lane chord is pressed in full and logged`() {
+        controller.apply(setOf(0, 2, 4), emptySet(), short = setOf(0, 2, 4))
+        assertThat(controller.held).containsExactly(0, 2, 4)
+        assertThat(eventsOf<ControllerEvent.Unavoidable>())
+            .containsExactly(ControllerEvent.Unavoidable(now, setOf(0, 2, 4), fingersInWindow = 3, shortOfMinMs = emptyMap()))
+    }
+
+    @Test fun `a finger pressed back by a break counts as just put down`() {
+        controller.press(0)
+        complete()
+        for (lane in 1..5) {
+            advanceMs(100)
+            short(lane)
+            advanceMs(50)
+            controller.release(lane)
+        }
+        assertThat(lastPlan().breaksRun).isTrue()
+        advanceMs(100)
+        short(1)
+        advanceMs(40)
+        short(2)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).containsExactly(ControllerEvent.EarlyRelease(now, mapOf(1 to 40L)))
+    }
+
+    // ---- Chạm trần
+
+    @Test fun `at the cap with one hold and a short note held long enough, one gesture lifts the short, breaks the hold and presses the new lane`() {
+        val held = fillRun()
+        advanceMs(100)
+        short(2)
+        val plan = lastPlan()
+        assertThat(plan.breaksRun).isTrue()
+        assertThat(plan.strokes).containsExactly(
+            stroke(0, 1, continues = false, willContinue = true),
+            stroke(2, 1, continues = false, willContinue = true),
+            stroke(0, 0, continues = true, willContinue = false),
+            stroke(held, 0, continues = true, willContinue = false),
+        ).inOrder()
+        assertThat(plan.changes()).containsExactly(
+            PlannedChange(0, down = false, offsetMs = 1),
+            PlannedChange(held, down = false, offsetMs = 1),
+            PlannedChange(0, down = true, offsetMs = 1),
+            PlannedChange(2, down = true, offsetMs = 1),
         ).inOrder()
         assertThat(sentEvents().last().newPressesInRun).isEqualTo(2)
-        assertThat(controller.held).containsExactly(0, 3)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>().last()).isEqualTo(ControllerEvent.EarlyRelease(now, mapOf(held to 100L)))
+        assertThat(controller.held).containsExactly(0, 2)
+    }
+
+    @Test fun `at the cap, a break also lifts the short note released in that batch`() {
+        val held = fillRun()
+        advanceMs(50)
+        controller.apply(pressed = setOf(2), released = setOf(held), short = setOf(2))
+        assertThat(lastPlan().breaksRun).isTrue()
+        assertThat(lastPlan().heldAfter).containsExactly(0, 2)
+        assertThat(eventsOf<ControllerEvent.Delayed>()).isEmpty()
+    }
+
+    @Test fun `at the cap with a short note held too briefly, the press waits until it reaches the minimum`() {
+        val held = fillRun()
+        advanceMs(10)
+        val sent = dispatcher.sent.size
+        short(2)
+        assertThat(dispatcher.sent).hasSize(sent)
+        assertThat(eventsOf<ControllerEvent.Delayed>())
+            .containsExactly(ControllerEvent.Delayed(now, delayMs = 20, shortOfMinMs = mapOf(held to 20L)))
+        advanceMs(19)
+        assertThat(dispatcher.sent).hasSize(sent)
+        advanceMs(1)
+        assertThat(lastPlan().breaksRun).isTrue()
+        assertThat(lastPlan().heldAfter).containsExactly(0, 2)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>().last()).isEqualTo(ControllerEvent.EarlyRelease(now, mapOf(held to 30L)))
+    }
+
+    @Test fun `stopping during a delay releases every lane and the delayed press never goes out`() {
+        val held = fillRun()
+        advanceMs(10)
+        short(2)
+        assertThat(eventsOf<ControllerEvent.Delayed>()).hasSize(1)
+        val sent = dispatcher.sent.size
+
+        // Như màn thử lúc kết thúc: hẹn giờ của lần đợi bị xóa trước khi gọi stop().
+        timers.clear()
+        controller.stop()
+
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        assertThat(lastPlan().strokes).containsExactly(
+            stroke(0, 0, continues = true, willContinue = false),
+            stroke(held, 0, continues = true, willContinue = false),
+        )
+        assertThat(controller.held).isEmpty()
+        advanceMs(1000)
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        assertThat(controller.held).isEmpty()
+    }
+
+    @Test fun `stopping drops batches that have not been sent`() {
+        controller.press(0)
+        complete()
+        controller.release(0)
+        controller.press(1)
+        val sent = dispatcher.sent.size
+
+        controller.stop()
+        dispatcher.sent.map { it.first }.forEach { complete(it) }
+
+        assertThat(dispatcher.sent).hasSize(sent)
+        assertThat(controller.held).isEmpty()
+    }
+
+    @Test fun `a wait ended by stop does not cut short the next wait`() {
+        fillRun()
+        advanceMs(10)
+        short(2)
+        controller.stop()
+        dispatcher.sent.map { it.first }.forEach { complete(it) }
+        fillRun(stepMs = 1)
+        advanceMs(1)
+        val sent = dispatcher.sent.size
+        short(2)
+        val delayMs = eventsOf<ControllerEvent.Delayed>().last().delayMs
+        assertThat(delayMs).isGreaterThan(15L)
+
+        advanceMs(delayMs - 1)
+        assertThat(dispatcher.sent).hasSize(sent)
+        assertThat(eventsOf<ControllerEvent.Delayed>()).hasSize(2)
+        advanceMs(1)
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        assertThat(lastPlan().breaksRun).isTrue()
+    }
+
+    @Test fun `batches that arrive during the wait follow it in order`() {
+        fillRun()
+        advanceMs(10)
+        short(2)
+        advanceMs(5)
+        controller.release(0)
+        val sent = dispatcher.sent.size
+        advanceMs(15)
+        assertThat(dispatcher.sent).hasSize(sent + 2)
+        assertThat(dispatcher.sent[sent].second.breaksRun).isTrue()
+        assertThat(lastPlan().heldAfter).containsExactly(2)
+    }
+
+    @Test fun `at the cap with two holds the new press is dropped and its release is ignored`() {
+        val held = fillRun(held = setOf(0, 4), cycle = listOf(1, 2, 3))
+        advanceMs(100)
+        val sent = dispatcher.sent.size
+        short(5)
+        assertThat(dispatcher.sent).hasSize(sent)
+        assertThat(eventsOf<ControllerEvent.Dropped>()).containsExactly(ControllerEvent.Dropped(now, setOf(5), holds = setOf(0, 4)))
+        advanceMs(50)
+        controller.release(5)
+        assertThat(dispatcher.sent).hasSize(sent)
+        assertThat(controller.held).containsExactly(0, 4, held)
+    }
+
+    @Test fun `at the cap with two holds, a chord keeps the presses that still fit and drops the rest`() {
+        // Hai nốt giữ rồi 7 nốt ngắn nối nhau: lượt có 9 lần nhấn, còn chỗ cho đúng một lần.
+        controller.apply(setOf(0, 4), emptySet())
+        complete()
+        var previous: Int? = null
+        for (lane in listOf(1, 2, 1, 2, 1, 2, 1)) {
+            advanceMs(100)
+            controller.apply(pressed = setOf(lane), released = setOfNotNull(previous), short = setOf(lane))
+            previous = lane
+        }
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(9)
+        advanceMs(100)
+        val sent = dispatcher.sent.size
+
+        controller.apply(pressed = setOf(2, 5), released = setOf(1), short = setOf(2, 5))
+
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        assertThat(eventsOf<ControllerEvent.Dropped>()).containsExactly(ControllerEvent.Dropped(now, setOf(5), holds = setOf(0, 4)))
+        assertThat(lastPlan().breaksRun).isFalse()
+        assertThat(lastPlan().heldAfter).containsExactly(0, 2, 4)
+        assertThat(lastPlan().changes()).containsExactly(
+            PlannedChange(1, down = false, offsetMs = 1),
+            PlannedChange(2, down = true, offsetMs = 1),
+        )
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(10)
+        advanceMs(50)
+        controller.release(5)
+        assertThat(dispatcher.sent).hasSize(sent + 1)
+        controller.release(2)
+        assertThat(lastPlan().heldAfter).containsExactly(0, 4)
+    }
+
+    @Test fun `at the cap with two holds, the releases of the same batch are still sent`() {
+        val held = fillRun(held = setOf(0, 4), cycle = listOf(1, 2, 3))
+        advanceMs(100)
+        controller.apply(pressed = setOf(5), released = setOf(held), short = setOf(5))
+        assertThat(eventsOf<ControllerEvent.Dropped>().single().lanes).containsExactly(5)
+        assertThat(lastPlan().breaksRun).isFalse()
+        assertThat(controller.held).containsExactly(0, 4)
+    }
+
+    @Test fun `at the cap with only short notes held, they are lifted and the press starts a new run`() {
+        // Hai nốt ngắn luôn chồng nhau: mỗi lô nhấn một làn và nhả làn nhấn hai lô trước, nên lượt không bao giờ ngắt.
+        short(0)
+        complete()
+        val order = mutableListOf(0)
+        while (sentEvents().last().newPressesInRun < MAX_NEW_PRESSES_PER_RUN) {
+            advanceMs(100)
+            val lane = (order.last() + 1) % 6
+            controller.apply(pressed = setOf(lane), released = setOfNotNull(order.getOrNull(order.size - 2)), short = setOf(lane))
+            order += lane
+        }
+        assertThat(controller.held).containsExactly(order[order.size - 2], order.last())
+        advanceMs(100)
+        val next = (order.last() + 1) % 6
+        short(next)
+        assertThat(lastPlan().breaksRun).isFalse()
+        assertThat(lastPlan().heldAfter).containsExactly(next)
+        // Một cử chỉ: nhả hai nốt ngắn rồi nhấn làn mới, cùng mốc 1 ms. Android tạo sự kiện nhả trước, nên khi ngón cuối
+        // nhả thì bảng mã ngón được xóa và làn mới nhận mã 0: lượt mới bắt đầu ngay trong cử chỉ này.
+        assertThat(lastPlan().changes()).containsExactly(
+            PlannedChange(order[order.size - 2], down = false, offsetMs = 1),
+            PlannedChange(order.last(), down = false, offsetMs = 1),
+            PlannedChange(next, down = true, offsetMs = 1),
+        ).inOrder()
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(1)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>().last())
+            .isEqualTo(ControllerEvent.EarlyRelease(now, mapOf(order[order.size - 2] to 200L, order.last() to 100L)))
+    }
+
+    @Test fun `after a cap break the run counts on from the two fingers it pressed`() {
+        var held = fillRun()
+        advanceMs(100)
+        short(2)
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(2)
+        held = 2
+        val afterBreak = sentEvents().size
+        var lane = 3
+        while (sentEvents().last().newPressesInRun < MAX_NEW_PRESSES_PER_RUN) {
+            advanceMs(100)
+            controller.apply(pressed = setOf(lane), released = setOf(held), short = setOf(lane))
+            held = lane
+            lane = if (lane == 5) 1 else lane + 1
+        }
+        assertThat(sentEvents().drop(afterBreak).none { it.plan.breaksRun }).isTrue()
+        assertThat(sentEvents().size - afterBreak).isEqualTo(MAX_NEW_PRESSES_PER_RUN - 2)
+    }
+
+    @Test fun `at the cap, a press in the same gesture as the last finger lifting needs no break`() {
+        val held = fillRun()
+        advanceMs(100)
+        controller.apply(pressed = setOf(2), released = setOf(0, held))
+        assertThat(lastPlan().breaksRun).isFalse()
+        assertThat(sentEvents().last().newPressesInRun).isEqualTo(1)
     }
 
     @Test fun `new presses are counted while some lane stays held, releases do not lower the count`() {
@@ -391,10 +792,10 @@ class MultiLaneTouchControllerTest {
         assertThrows(IllegalArgumentException::class.java) { controller.press(6) }
         assertThrows(IllegalArgumentException::class.java) { controller.release(-1) }
         assertThrows(IllegalArgumentException::class.java) {
-            MultiLaneTouchController((0..6).map { LanePoint(0f, 0f) }, dispatcher, { 0 })
+            MultiLaneTouchController((0..6).map { LanePoint(0f, 0f) }, dispatcher, { 0 }, timer)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            MultiLaneTouchController(emptyList(), dispatcher, { 0 })
+            MultiLaneTouchController(emptyList(), dispatcher, { 0 }, timer)
         }
     }
 
@@ -402,3 +803,5 @@ class MultiLaneTouchControllerTest {
         assertThrows(IllegalArgumentException::class.java) { controller.apply(setOf(1), setOf(1)) }
     }
 }
+
+private const val MS = 1_000_000L

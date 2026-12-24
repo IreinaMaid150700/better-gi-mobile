@@ -20,7 +20,7 @@ class TouchTestScorerTest {
         extraTouches: List<TouchRecord> = emptyList(),
         interruptions: List<Interruption> = emptyList(),
         supported: Boolean = true,
-    ) = TouchTestInput(
+    ) = legacyInput(
         LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM,
         (taps?.gestures.orEmpty() + random?.gestures.orEmpty()),
         (taps?.touches.orEmpty() + random?.touches.orEmpty() + extraTouches).sortedBy { it.eventNanos },
@@ -111,6 +111,47 @@ class TouchTestScorerTest {
 
     private fun laneEnd(log: FakeLog, i: Int): Long = log.scenario.changes[i + laneNext(log, i)].atMs - log.scenario.changes[i].atMs
 
+    // ---- Số sự kiện hủy mỗi phút
+
+    @Test fun `cancel events per minute count each event once and split by minute`() {
+        val e = randomLog().touches[3].copy(action = TouchAction.CANCEL)
+        fun cancelAt(sec: Long, pointer: Int) = e.copy(pointerId = pointer, eventNanos = r0 + sec * 1000 * NS_PER_MS)
+        val base = input(extraTouches = listOf(cancelAt(10, 0), cancelAt(10, 1), cancelAt(70, 0), cancelAt(140, 0)))
+        val r = TouchTestScorer.score(base.copy(partEndNanos = mapOf(TouchTestPart.RANDOM to r0 + 150_000 * NS_PER_MS)))
+        assertThat(r.cancelEventsByMinute.map { it.count }).containsExactly(1, 1, 1).inOrder()
+        assertThat(r.cancelEventsByMinute.map { it.minute }).containsExactly(1, 2, 3).inOrder()
+        assertThat(r.cancelEventsPerMinute).isWithin(1e-9).of(3 / 2.5)
+        assertThat(r.measured(CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE)).isWithin(1e-9).of(3 / 2.5)
+        assertThat(r.criteria.single { it.code == CriterionCode.RANDOM_CANCEL_EVENTS_PER_MINUTE }.status).isEqualTo(CriterionStatus.INFO)
+    }
+
+    @Test fun `cancel events per minute are empty when part two did not run`() {
+        val r = TouchTestScorer.score(input(random = null))
+        assertThat(r.cancelEventsPerMinute).isNull()
+        assertThat(r.cancelEventsByMinute).isEmpty()
+    }
+
+    // ---- Hệ thống giành chạm
+
+    @Test fun `system canceled events count flagged cancels of both parts, once per event`() {
+        val tap = tapsLog().touches[3].copy(action = TouchAction.CANCEL, flags = 0x820)
+        val rnd = randomLog().touches[3].copy(action = TouchAction.CANCEL, flags = 0x820)
+        val plain = rnd.copy(flags = FLAG_IS_ACCESSIBILITY_EVENT, eventNanos = rnd.eventNanos + 5 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(extraTouches = listOf(tap, tap.copy(pointerId = 1), rnd, rnd.copy(pointerId = 1), rnd.copy(pointerId = 2), plain)),
+        )
+        assertThat(r.systemCanceledEvents).isEqualTo(2)
+    }
+
+    @Test fun `system canceled events outside both parts are not counted`() {
+        val e = randomLog().touches[3].copy(action = TouchAction.CANCEL, flags = 0x820, part = null)
+        assertThat(TouchTestScorer.score(input(extraTouches = listOf(e))).systemCanceledEvents).isEqualTo(0)
+    }
+
+    @Test fun `no system canceled events in a clean run`() {
+        assertThat(TouchTestScorer.score(input()).systemCanceledEvents).isEqualTo(0)
+    }
+
     // ---- Không hợp lệ
 
     private val someEvent get() = tapsLog().touches[100]
@@ -121,6 +162,108 @@ class TouchTestScorerTest {
         assertThat(r.verdict).isEqualTo(Verdict.INVALID)
         assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
         assertThat(r.invalidAtNanos).isEqualTo(e.eventNanos + 1)
+    }
+
+    @Test fun `pressing the stop button is user stopped, not hand touch`() {
+        val e = someEvent
+        val press = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val move = press.copy(action = TouchAction.MOVE, eventNanos = press.eventNanos + 8 * NS_PER_MS, handledNanos = press.handledNanos + 8 * NS_PER_MS)
+        val stopAt = press.handledNanos + NS_PER_MS
+        val r = TouchTestScorer.score(
+            input(extraTouches = listOf(press, move), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt))),
+        )
+        assertThat(r.verdict).isEqualTo(Verdict.INVALID)
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(r.invalidAtNanos).isEqualTo(stopAt)
+    }
+
+    @Test fun `pressing the stop button with only its release recorded is user stopped`() {
+        val e = someEvent
+        val up = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.UP, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val stopAt = up.handledNanos + NS_PER_MS
+        val r = TouchTestScorer.score(input(extraTouches = listOf(up), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt))))
+        assertThat(r.verdict).isEqualTo(Verdict.INVALID)
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(r.invalidAtNanos).isEqualTo(stopAt)
+    }
+
+    @Test fun `a long press on the stop button whose down is outside the window is still user stopped`() {
+        val e = someEvent
+        val down = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val up = down.copy(action = TouchAction.UP, eventNanos = e.eventNanos + 500 * NS_PER_MS, handledNanos = e.eventNanos + 501 * NS_PER_MS)
+        val stopAt = up.handledNanos + NS_PER_MS
+        val r = TouchTestScorer.score(input(extraTouches = listOf(down, up), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt))))
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(r.invalidAtNanos).isEqualTo(stopAt)
+    }
+
+    @Test fun `a lone release 199 or 200 ms before the stop is the stop press and 201 ms is a hand touch`() {
+        fun reason(beforeMs: Long): InvalidReason? {
+            val e = someEvent
+            val up = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.UP, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+            val stopAt = up.handledNanos + beforeMs * NS_PER_MS
+            return TouchTestScorer.score(input(extraTouches = listOf(up), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt)))).invalidReason
+        }
+        assertThat(reason(199)).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(reason(200)).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(reason(201)).isEqualTo(InvalidReason.HAND_TOUCH)
+    }
+
+    @Test fun `a lone release at the stop does not hide an earlier hand touch of the same finger`() {
+        val e = someEvent
+        val down = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val up = down.copy(action = TouchAction.UP, eventNanos = e.eventNanos + 50 * NS_PER_MS, handledNanos = e.eventNanos + 51 * NS_PER_MS)
+        val stopUp = up.copy(eventNanos = e.eventNanos + 900 * NS_PER_MS, handledNanos = e.eventNanos + 901 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(extraTouches = listOf(down, up, stopUp), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopUp.handledNanos + NS_PER_MS))),
+        )
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
+        assertThat(r.invalidAtNanos).isEqualTo(down.eventNanos)
+    }
+
+    @Test fun `hand touch elsewhere stays hand touch when the stop button is pressed later`() {
+        val e = someEvent
+        val elsewhere = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 7, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val press = elsewhere.copy(pointerId = 8, eventNanos = e.eventNanos + 500 * NS_PER_MS, handledNanos = e.eventNanos + 501 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(extraTouches = listOf(elsewhere, press), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, press.handledNanos + NS_PER_MS))),
+        )
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
+        assertThat(r.invalidAtNanos).isEqualTo(elsewhere.eventNanos)
+    }
+
+    @Test fun `stop button press that cancels a gesture is still user stopped`() {
+        val taps = tapsLog()
+        val g = taps.gestures[10]
+        val press = taps.touches[10].copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 9, eventNanos = g.sentNanos + 20 * NS_PER_MS, handledNanos = g.sentNanos + 21 * NS_PER_MS)
+        val stopAt = press.handledNanos + NS_PER_MS
+        // Cử chỉ bị hủy lúc 5 ms sau cú bấm, sớm hơn lần dừng.
+        taps.gestures[10] = g.copy(outcome = GestureOutcome.CANCELLED, resultNanos = press.eventNanos + 5 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(taps = taps, extraTouches = listOf(press), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt))),
+        )
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(r.invalidAtNanos).isEqualTo(stopAt)
+    }
+
+    @Test fun `real hand touch elsewhere that cancels a gesture is hand touch even when stop is pressed later`() {
+        val taps = tapsLog()
+        val g = taps.gestures[10]
+        val elsewhere = taps.touches[10].copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 7, eventNanos = g.sentNanos + 20 * NS_PER_MS, handledNanos = g.sentNanos + 21 * NS_PER_MS)
+        val press = elsewhere.copy(pointerId = 9, eventNanos = g.sentNanos + 900 * NS_PER_MS, handledNanos = g.sentNanos + 901 * NS_PER_MS)
+        taps.gestures[10] = g.copy(outcome = GestureOutcome.CANCELLED, resultNanos = elsewhere.eventNanos + 5 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(taps = taps, extraTouches = listOf(elsewhere, press), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, press.handledNanos + NS_PER_MS))),
+        )
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
+        assertThat(r.invalidAtNanos).isEqualTo(elsewhere.eventNanos)
+    }
+
+    @Test fun `hand touch elsewhere without a stop is hand touch`() {
+        val e = someEvent
+        val elsewhere = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val r = TouchTestScorer.score(input(extraTouches = listOf(elsewhere)))
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
     }
 
     @Test fun `other device id makes the run invalid`() {
@@ -310,7 +453,7 @@ class TouchTestScorerTest {
         val random = FakeLog(scenario, r0)
         val taps = tapsLog()
         val r = TouchTestScorer.score(
-            TouchTestInput(LANE_POINTS, GENERATED_TAPS, scenario, taps.gestures + random.gestures,
+            legacyInput(LANE_POINTS, GENERATED_TAPS, scenario, taps.gestures + random.gestures,
                 (taps.touches + random.touches).sortedBy { it.eventNanos }, emptyList(),
                 mapOf(TouchTestPart.TAPS to t0, TouchTestPart.RANDOM to r0), r0 + RANDOM_DURATION_MS * NS_PER_MS, true),
         )
@@ -423,7 +566,7 @@ class TouchTestScorerTest {
         log.gestures[1] = log.gestures[1].copy(outcome = GestureOutcome.CANCELLED)
         log.gestures[3] = log.gestures[3].copy(outcome = GestureOutcome.CANCELLED)
         val r = TouchTestScorer.score(
-            TouchTestInput(
+            legacyInput(
                 LANE_POINTS, GENERATED_TAPS, scenario, tapsLog().gestures + log.gestures, emptyList(), emptyList(),
                 mapOf(TouchTestPart.TAPS to t0, TouchTestPart.RANDOM to r0), r0 + 150_200L * NS_PER_MS, true,
             ),
@@ -510,7 +653,7 @@ class TouchTestScorerTest {
         )
         log.gestures[3] = log.gestures[3].copy(outcome = GestureOutcome.CANCELLED)
         val r = TouchTestScorer.score(
-            TouchTestInput(
+            legacyInput(
                 LANE_POINTS, GENERATED_TAPS, generateRandomScenario(), log.gestures, emptyList(), emptyList(),
                 mapOf(TouchTestPart.RANDOM to r0), r0 + 170_000L * NS_PER_MS, true,
             ),
@@ -526,7 +669,7 @@ class TouchTestScorerTest {
         val e1 = touch(TouchTestPart.RANDOM, r0 + 85 * NS_PER_MS, r0 + 88 * NS_PER_MS, TouchAction.DOWN, 1, 1)
         val e0 = touch(TouchTestPart.RANDOM, r0 + 95 * NS_PER_MS, r0 + 98 * NS_PER_MS, TouchAction.DOWN, 0, 2)
         val r = TouchTestScorer.score(
-            TouchTestInput(
+            legacyInput(
                 LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, listOf(lost, other, again), listOf(e1, e0), emptyList(),
                 mapOf(TouchTestPart.RANDOM to r0), r0 + 200 * NS_PER_MS, true,
             ),

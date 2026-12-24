@@ -8,6 +8,8 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -158,6 +160,13 @@ abstract class UiTestBase {
             node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
             layouts.forEach { assertWithMessage(it.layoutInput.text.text).that(isClipped(it)).isFalse() }
         }
+    }
+
+    /** Màu chữ của node, đọc từ kết quả bố cục chữ (node phải có chữ). */
+    fun SemanticsNode.textColor(): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        return layouts.first().layoutInput.style.color
     }
 
     private fun isClipped(layout: TextLayoutResult): Boolean = layout.didOverflowHeight ||

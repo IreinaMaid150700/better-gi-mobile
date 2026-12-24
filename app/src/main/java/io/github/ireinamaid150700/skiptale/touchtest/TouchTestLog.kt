@@ -35,7 +35,7 @@ object TouchTestLog {
         files(context).forEach { it.delete() }
         val file = File(dir, "touch-test-${STAMP.format(LocalDateTime.now())}.csv")
         file.bufferedWriter().use { out ->
-            writeTouchTestCsv(out, header, refresh, result.gestures, result.touches, result.interruptions, report)
+            writeTouchTestCsv(out, header, refresh, result.gestures, result.touches, result.interruptions, report, result.rules)
         }
         return file
     }

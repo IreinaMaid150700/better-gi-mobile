@@ -6,6 +6,7 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
 import io.github.ireinamaid150700.skiptale.core.touchtest.Scenario
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
 import org.junit.Test
+import java.util.concurrent.CompletableFuture
 
 class TouchTestStopAndHeaderTest {
 
@@ -20,10 +21,16 @@ class TouchTestStopAndHeaderTest {
         assertThat(pauseReason(recreating = false, inCall = false, screenOff = false)).isEqualTo(InvalidReason.BACKGROUND)
     }
 
-    @Test fun `losing focus is recorded as focus lost, or recreated, or a call`() {
-        assertThat(focusLossReason(recreating = false, inCall = false)).isEqualTo(InvalidReason.FOCUS_LOST)
-        assertThat(focusLossReason(recreating = false, inCall = true)).isEqualTo(InvalidReason.INCOMING_CALL)
-        assertThat(focusLossReason(recreating = true, inCall = false)).isEqualTo(InvalidReason.RECREATED)
+    @Test fun `losing focus is recorded as focus lost, or recreated, a call, or screen off`() {
+        assertThat(focusLossReason(recreating = false, inCall = false, screenOff = false)).isEqualTo(InvalidReason.FOCUS_LOST)
+        assertThat(focusLossReason(recreating = false, inCall = true, screenOff = false)).isEqualTo(InvalidReason.INCOMING_CALL)
+        assertThat(focusLossReason(recreating = true, inCall = false, screenOff = false)).isEqualTo(InvalidReason.RECREATED)
+        assertThat(focusLossReason(recreating = false, inCall = false, screenOff = true)).isEqualTo(InvalidReason.SCREEN_OFF)
+    }
+
+    @Test fun `focus loss order is recreated, then call, then screen off`() {
+        assertThat(focusLossReason(recreating = true, inCall = true, screenOff = true)).isEqualTo(InvalidReason.RECREATED)
+        assertThat(focusLossReason(recreating = false, inCall = true, screenOff = true)).isEqualTo(InvalidReason.INCOMING_CALL)
     }
 
     @Test fun `ColorOS version is read from getprop output, missing keys are empty`() {
@@ -38,6 +45,30 @@ class TouchTestStopAndHeaderTest {
             "ro.build.version.oplusrom.display", "",
         ).inOrder()
         assertThat(parseGetprop("", listOf("ro.build.version.opporom"))).containsExactly("ro.build.version.opporom", "")
+    }
+
+    @Test fun `ColorOS header uses the values once the read has finished, even if Start was pressed before`() {
+        val read = CompletableFuture<Map<String, String>>()
+        // Bấm Bắt đầu trước khi đọc xong; tới lúc ghi log thì đã xong.
+        read.complete(mapOf("ro.build.version.oplusrom" to "V14.0.0"))
+        assertThat(colorOsHeader(read, timeoutMs = 10)).containsExactly(
+            "ro.build.version.opporom" to "",
+            "ro.build.version.oplusrom" to "V14.0.0",
+            "ro.build.version.oplusrom.display" to "",
+            COLOR_OS_PROPS_READ_KEY to "true",
+        ).inOrder()
+    }
+
+    @Test fun `ColorOS header that is still not read after the wait has empty values and says so`() {
+        val never = CompletableFuture<Map<String, String>>()
+        assertThat(colorOsHeader(never, timeoutMs = 10)).containsExactly(
+            "ro.build.version.opporom" to "",
+            "ro.build.version.oplusrom" to "",
+            "ro.build.version.oplusrom.display" to "",
+            COLOR_OS_PROPS_READ_KEY to "false",
+        ).inOrder()
+        val failed = CompletableFuture<Map<String, String>>().apply { completeExceptionally(IllegalStateException("boom")) }
+        assertThat(colorOsHeader(failed, timeoutMs = 10).last()).isEqualTo(COLOR_OS_PROPS_READ_KEY to "false")
     }
 
     @Test fun `the middle refresh sample is half of the planned run, tails included`() {
