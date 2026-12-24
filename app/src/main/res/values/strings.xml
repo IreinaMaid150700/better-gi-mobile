@@ -245,6 +245,9 @@
     <string name="music_no_lanes_toast">SkipTale: chưa thấy 6 cột nốt. Vào màn chơi, chọn “Chế Độ Dọc” rồi bấm nút tròn nổi lại.</string>
     <string name="music_resume_no_lanes_toast">SkipTale: chưa thấy 6 cột nốt nên chưa chơi tiếp. Hãy tiếp tục hoặc vào lại bài trong game, rồi bấm nút tròn nổi.</string>
     <string name="music_resume_hint">Mở game rồi bấm nút tròn nổi để chơi tiếp.</string>
+    <!-- Toast lúc công cụ Tự chơi thử bắt đầu một lần chơi: mức độ lệch của cả lần chơi (#16). -->
+    <string name="play_test_level_toast">SkipTale: tự chơi thử ở mức %1$+d ms.</string>
+    <string name="play_test_level_break_toast">SkipTale: tự chơi thử ở mức %1$+d ms, có ngắt thử.</string>
     <string name="music_offset_title">Độ lệch thời điểm chạm</string>
     <string name="music_offset_zero">0 ms</string>
     <string name="music_offset_signed">%1$+d ms</string>
