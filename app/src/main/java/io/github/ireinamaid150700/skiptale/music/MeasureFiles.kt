@@ -13,7 +13,8 @@ import java.util.Locale
  * Một lần đo **có dữ liệu** khi đã ghi ít nhất [MIN_RECORDED_MS] ở giai đoạn RECORDING ([recordedMs], đọc từ
  * `frames.csv`). Lần chạm thừa vào nút nổi tạo lần đo không có dữ liệu: không thấy làn, hoặc thấy làn rồi dừng khi còn
  * chạm thử. Lần đo có dữ liệu ghi dài nhất (bằng nhau thì lần mới hơn) luôn được giữ trên máy ([newRunDir]) và luôn
- * được gửi đầy đủ trong Xuất log ([exportPlan]), nên một lần lỡ bắt đầu rồi chơi hơn 10 s không đẩy mất cả bài trước.
+ * được gửi đầy đủ trong Xuất log ([exportPlan]), nên một lần lỡ bắt đầu rồi chơi hơn 10 s không đẩy mất cả bài trước. Máy còn giữ
+ * thêm lần gần nhất và lần có dữ liệu mới nhất.
  */
 object MeasureFiles {
 
@@ -63,7 +64,11 @@ object MeasureFiles {
      */
     fun newRunDir(root: File, now: LocalDateTime = LocalDateTime.now()): File {
         val runs = runs(root).map { it to recordedMs(it) }
-        val keep = setOfNotNull(runs.firstOrNull()?.first, longestWithData(runs)?.first)
+        val keep = setOfNotNull(
+            runs.firstOrNull()?.first,
+            runs.firstOrNull { it.second >= MIN_RECORDED_MS }?.first,
+            longestWithData(runs)?.first,
+        )
         runs.map { it.first }.filterNot { it in keep }.forEach { it.deleteRecursively() }
         val stamp = STAMP.format(now)
         var dir = File(root, stamp)
