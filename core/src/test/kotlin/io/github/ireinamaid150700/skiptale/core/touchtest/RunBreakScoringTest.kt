@@ -15,7 +15,7 @@ class RunBreakScoringTest {
     ): TouchTestReport {
         val taps = FakeLog(GENERATED_TAPS, t0)
         return TouchTestScorer.score(
-            TouchTestInput(
+            legacyInput(
                 LANE_POINTS, GENERATED_TAPS, scenario, taps.gestures + random.gestures,
                 (taps.touches + random.touches).sortedBy { it.eventNanos }, emptyList(),
                 mapOf(TouchTestPart.TAPS to t0, TouchTestPart.RANDOM to r0), r0 + endAfterMs * NS_PER_MS, true,

@@ -5,9 +5,10 @@ const val BATCH_WINDOW_MS = 4L
 
 /**
  * Một lô thay đổi gửi bằng một cử chỉ, ở thời điểm [atMs] (thời điểm của thay đổi đầu lô).
- * Mỗi làn xuất hiện nhiều nhất một lần trong lô.
+ * Mỗi làn xuất hiện nhiều nhất một lần trong lô. [short] là các làn của [pressed] có lần nhấn là nốt ngắn
+ * ([PressKind.SHORT]); các làn khác của [pressed] là nốt giữ.
  */
-data class ChangeBatch(val atMs: Long, val pressed: Set<Int>, val released: Set<Int>)
+data class ChangeBatch(val atMs: Long, val pressed: Set<Int>, val released: Set<Int>, val short: Set<Int> = emptySet())
 
 /**
  * Gom [changes] (sắp theo [LaneChange.atMs] tăng dần) thành các lô: một thay đổi vào lô đang mở khi nó cách thay đổi
@@ -20,11 +21,13 @@ fun batchChanges(changes: List<LaneChange>, windowMs: Long = BATCH_WINDOW_MS): L
     var start = 0L
     val pressed = mutableSetOf<Int>()
     val released = mutableSetOf<Int>()
+    val short = mutableSetOf<Int>()
     fun close() {
         if (pressed.isNotEmpty() || released.isNotEmpty()) {
-            batches += ChangeBatch(start, pressed.toSet(), released.toSet())
+            batches += ChangeBatch(start, pressed.toSet(), released.toSet(), short.toSet())
             pressed.clear()
             released.clear()
+            short.clear()
         }
     }
     var previousAt = Long.MIN_VALUE
@@ -37,7 +40,12 @@ fun batchChanges(changes: List<LaneChange>, windowMs: Long = BATCH_WINDOW_MS): L
             close()
             start = change.atMs
         }
-        if (change.down) pressed += change.lane else released += change.lane
+        if (change.down) {
+            pressed += change.lane
+            if (change.kind == PressKind.SHORT) short += change.lane
+        } else {
+            released += change.lane
+        }
     }
     close()
     return batches

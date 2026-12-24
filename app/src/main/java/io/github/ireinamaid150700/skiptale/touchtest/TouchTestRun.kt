@@ -5,14 +5,18 @@ import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
 import io.github.ireinamaid150700.skiptale.core.touch.ChangeBatch
+import io.github.ireinamaid150700.skiptale.core.touch.ControllerTimer
 import io.github.ireinamaid150700.skiptale.core.touch.ControllerEvent
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LanePoint
 import io.github.ireinamaid150700.skiptale.core.touch.MultiLaneTouchController
+import io.github.ireinamaid150700.skiptale.core.touch.TouchRules
 import io.github.ireinamaid150700.skiptale.core.touch.batchChanges
 import io.github.ireinamaid150700.skiptale.core.touchtest.GestureRecord
 import io.github.ireinamaid150700.skiptale.core.touchtest.InvalidReason
 import io.github.ireinamaid150700.skiptale.core.touchtest.Interruption
+import io.github.ireinamaid150700.skiptale.core.touchtest.RuleKind
+import io.github.ireinamaid150700.skiptale.core.touchtest.RuleRecord
 import io.github.ireinamaid150700.skiptale.core.touchtest.Scenario
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchRecord
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchTestPart
@@ -29,6 +33,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
  *
  * @param lanes điểm chạm của 6 làn, tọa độ màn hình thật.
  * @param scenarios các bài theo thứ tự chạy.
+ * @param touchRules tham số các luật né của bộ điều khiển chạm.
  * @param clockNanos đồng hồ cùng gốc với thời điểm sự kiện chạm Android (`System.nanoTime`).
  * @param watchdog gọi mỗi [WATCHDOG_MS] trên luồng `touch-test`; trả lý do nếu phải dừng.
  * @param onProgress tiến độ, gọi trên luồng `touch-test`, thưa (mỗi [PROGRESS_MS]).
@@ -39,6 +44,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class TouchTestRun(
     private val lanes: List<LanePoint>,
     private val scenarios: List<Scenario>,
+    private val touchRules: TouchRules = TouchRules(),
     private val clockNanos: () -> Long = System::nanoTime,
     private val watchdog: () -> InvalidReason? = { null },
     private val onProgress: (Progress) -> Unit = {},
@@ -55,6 +61,7 @@ class TouchTestRun(
      * @property partStartNanos giờ bắt đầu của từng bài đã chạy, theo [clockNanos]; giờ dự kiến của một thay đổi là
      *   giờ này cộng `atMs`.
      * @property partEndNanos giờ từng bài ngừng phát: lúc phát lô cuối, hoặc lúc bị dừng giữa chừng.
+     * @property rules các lần luật né của bộ điều khiển đổi một lô, theo thứ tự xảy ra.
      */
     data class Result(
         val partsStarted: List<TouchTestPart>,
@@ -64,6 +71,7 @@ class TouchTestRun(
         val touches: List<TouchRecord>,
         val interruptions: List<Interruption>,
         val resets: Int,
+        val rules: List<RuleRecord> = emptyList(),
     )
 
     private val thread = HandlerThread("touch-test")
@@ -73,6 +81,9 @@ class TouchTestRun(
 
     private val touches = ConcurrentLinkedQueue<TouchRecord>()
     private val interruptions = ConcurrentLinkedQueue<Interruption>()
+
+    /** Chỉ đọc ghi trên luồng `touch-test`. */
+    private val rules = mutableListOf<RuleRecord>()
 
     /** Ghi theo mã cử chỉ; chỉ đọc ghi trên luồng `touch-test`. */
     private val gestures = LinkedHashMap<Long, GestureRecord>()
@@ -102,7 +113,10 @@ class TouchTestRun(
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
                 .onFailure { AppLog.w("touch test: cannot raise thread priority: $it") }
             dispatcher = AccessibilityLaneDispatcher(handler) { id, outcome -> controller.onGestureResult(id, outcome) }
-            controller = MultiLaneTouchController(lanes, dispatcher, clockNanos, ::onControllerEvent)
+            val timer = ControllerTimer { delayNanos, action ->
+                handler.postAtTime({ action() }, token, timerDeadlineUptimeMs(SystemClock.uptimeMillis(), delayNanos))
+            }
+            controller = MultiLaneTouchController(lanes, dispatcher, clockNanos, timer, touchRules, ::onControllerEvent)
             scheduleWatchdog()
             handler.postAtTime({ startPart(0) }, token, SystemClock.uptimeMillis() + leadMs)
         }
@@ -142,13 +156,17 @@ class TouchTestRun(
         playDue()
     }
 
-    /** Áp mọi lô đã tới giờ (theo thứ tự, mỗi lô một lần gọi), rồi hẹn lô kế tiếp. */
+    /**
+     * Áp mọi lô đã tới giờ (theo thứ tự, mỗi lô một lần gọi, kèm giờ định gửi theo kịch bản để đo độ trễ hẹn giờ), rồi
+     * hẹn lô kế tiếp.
+     */
     private fun playDue() {
         if (ending) return
         val now = SystemClock.uptimeMillis()
+        val startNanos = partStartNanos[scenarios[partIndex].part]
         while (batchIndex < batches.size && partStartUptimeMs + batches[batchIndex].atMs <= now) {
             val b = batches[batchIndex++]
-            controller.apply(b.pressed, b.released)
+            controller.apply(b, dueNanos = startNanos?.let { it + b.atMs * NANOS_PER_MS })
         }
         reportProgress(now)
         if (batchIndex < batches.size) {
@@ -194,6 +212,7 @@ class TouchTestRun(
                 resultNanos = null,
                 runBreak = event.plan.breaksRun,
                 newPressesInRun = event.newPressesInRun,
+                dueNanos = event.dueNanos,
             )
             is ControllerEvent.Result -> gestures[event.id]?.let {
                 gestures[event.id] = it.copy(outcome = event.outcome, resultNanos = event.atNanos)
@@ -204,7 +223,29 @@ class TouchTestRun(
                 dispatcher.forget()
                 AppLog.w("touch test reset after gesture ${event.causeId}, lanes lost ${event.lanesLost}")
             }
+            is ControllerEvent.EarlyRelease -> addRule(event.atNanos, RuleKind.EARLY_RELEASE, event.heldMs.keys, laneMs = event.heldMs)
+            is ControllerEvent.Unavoidable -> addRule(
+                event.atNanos, RuleKind.UNAVOIDABLE, event.pressed, laneMs = event.shortOfMinMs, fingersInWindow = event.fingersInWindow,
+            )
+            is ControllerEvent.Dropped -> addRule(event.atNanos, RuleKind.DROPPED, event.lanes, holds = event.holds)
+            is ControllerEvent.Delayed -> addRule(
+                event.atNanos, RuleKind.DELAYED, event.shortOfMinMs.keys, laneMs = event.shortOfMinMs, delayMs = event.delayMs,
+            )
         }
+    }
+
+    /** Ghi một lần luật né đổi lô, của bài đang chạy (bỏ qua nếu không còn bài nào chạy). */
+    private fun addRule(
+        atNanos: Long,
+        kind: RuleKind,
+        lanes: Set<Int>,
+        laneMs: Map<Int, Long> = emptyMap(),
+        holds: Set<Int> = emptySet(),
+        fingersInWindow: Int? = null,
+        delayMs: Long? = null,
+    ) {
+        val part = currentPart ?: return
+        rules += RuleRecord(part, atNanos, kind, lanes.toSet(), laneMs.toMap(), holds.toSet(), fingersInWindow, delayMs)
     }
 
     /** Ngừng phát, nhả mọi làn, chờ kết quả cuối rồi báo [onEnd]. */
@@ -213,8 +254,9 @@ class TouchTestRun(
         ending = true
         handler.removeCallbacksAndMessages(token)
         markPartEnd()
-        // Gọi cả khi held rỗng: một lô nhấn có thể đang chờ cử chỉ nhả cuối cùng xong, và sẽ được gửi sau đó.
-        if (::controller.isInitialized) controller.releaseAll()
+        // Hẹn giờ của bộ điều khiển vừa bị xóa cùng token; stop() bỏ cả lần đợi lẫn các lô chưa gửi (kể cả lô nhấn đang
+        // chờ cử chỉ nhả cuối cùng xong), rồi nhả ngay mọi làn đang giữ.
+        if (::controller.isInitialized) controller.stop()
         handler.postDelayed(::finish, END_SETTLE_MS)
     }
 
@@ -240,6 +282,7 @@ class TouchTestRun(
             touches = touches.toList(),
             interruptions = interruptions.toList(),
             resets = resets,
+            rules = rules.toList(),
         )
         try {
             onEnd(result)
@@ -261,5 +304,15 @@ class TouchTestRun(
 
         const val WATCHDOG_MS = 250L
         const val PROGRESS_MS = 250L
+
+        /**
+         * Mốc `uptimeMillis` cho hẹn giờ của bộ điều khiển, đợi [delayNanos] kể từ lúc đọc [nowUptimeMs]. `uptimeMillis()`
+         * đã cắt phần lẻ, nên giờ thật có thể muộn hơn [nowUptimeMs] tới gần 1 ms; cộng thêm 1 ms sau khi làm tròn lên để
+         * hẹn giờ không bao giờ chạy sớm (chạy sớm thì nốt ngắn còn thiếu dưới 1 ms và bộ điều khiển đợi thêm một lần).
+         */
+        internal fun timerDeadlineUptimeMs(nowUptimeMs: Long, delayNanos: Long): Long =
+            nowUptimeMs + (delayNanos + NANOS_PER_MS - 1) / NANOS_PER_MS + 1
+
+        private const val NANOS_PER_MS = 1_000_000L
     }
 }

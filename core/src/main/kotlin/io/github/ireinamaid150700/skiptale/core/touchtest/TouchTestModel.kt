@@ -16,6 +16,9 @@ enum class TouchTestPart {
 
     /** Bài 2: 10 phút kịch bản ngẫu nhiên, 6 làn nhấn chồng nhau. */
     RANDOM,
+
+    /** Bài 3 "kiểu game": 5 phút nốt ngắn và nốt giữ, để thử các luật né của bộ điều khiển chạm. Chạy riêng. */
+    GAME,
 }
 
 /**
@@ -36,6 +39,8 @@ data class Scenario(val part: TouchTestPart, val seed: Long, val changes: List<L
  *   cùng mốc trong [changes]; bộ chấm chấp nhận cặp đó.
  * @property newPressesInRun số lần nhấn mới của lượt chạm hiện tại tính cả cử chỉ này
  *   (xem [ControllerEvent.Sent.newPressesInRun]).
+ * @property dueNanos lúc định gửi cử chỉ, cùng đồng hồ với [sentNanos] (xem [ControllerEvent.Sent.dueNanos]);
+ *   `sentNanos − dueNanos` là độ trễ hẹn giờ, gồm cả lúc đợi nốt ngắn. `null` với cử chỉ không hẹn giờ (nhả mọi làn lúc dừng).
  */
 data class GestureRecord(
     val part: TouchTestPart,
@@ -49,6 +54,7 @@ data class GestureRecord(
     val resultNanos: Long?,
     val runBreak: Boolean = false,
     val newPressesInRun: Int = 0,
+    val dueNanos: Long? = null,
 )
 
 /** Loại sự kiện chạm, đã gộp `POINTER_DOWN` vào [DOWN] và `POINTER_UP` vào [UP]. */
@@ -95,6 +101,35 @@ const val ACCESSIBILITY_DEVICE_ID = -1
 
 /** Cờ Android (ẩn) `MotionEvent.FLAG_IS_ACCESSIBILITY_EVENT`, có từ Android 12 (API 31). */
 const val FLAG_IS_ACCESSIBILITY_EVENT = 0x800
+
+/**
+ * Cờ Android `MotionEvent.FLAG_CANCELED`: hệ thống đã giành luồng chạm (cử chỉ ba ngón, Breeno...) và gửi sự kiện hủy.
+ * Trong log thật các sự kiện này có `flags` = 0x820 (kèm [FLAG_IS_ACCESSIBILITY_EVENT]).
+ */
+const val FLAG_CANCELED = 0x20
+
+/** Loại luật né đã đổi một lô của bộ điều khiển (xem các sự kiện tương ứng của `ControllerEvent`). */
+enum class RuleKind { EARLY_RELEASE, UNAVOIDABLE, DROPPED, DELAYED }
+
+/**
+ * Một lần luật né đổi một lô của bộ điều khiển, ghi lúc [atNanos] trong [part].
+ *
+ * @property lanes EARLY_RELEASE: làn nhả sớm; UNAVOIDABLE: làn vẫn nhấn; DROPPED: làn bị bỏ; DELAYED: làn nốt ngắn đang đợi.
+ * @property laneMs EARLY_RELEASE: số ms đã giữ; UNAVOIDABLE và DELAYED: số ms còn thiếu tới thời gian tối thiểu.
+ * @property holds DROPPED: các nốt giữ đang giữ.
+ * @property fingersInWindow UNAVOIDABLE: số ngón đặt xuống trong ngưỡng.
+ * @property delayMs DELAYED: số ms đợi.
+ */
+data class RuleRecord(
+    val part: TouchTestPart,
+    val atNanos: Long,
+    val kind: RuleKind,
+    val lanes: Set<Int>,
+    val laneMs: Map<Int, Long> = emptyMap(),
+    val holds: Set<Int> = emptySet(),
+    val fingersInWindow: Int? = null,
+    val delayMs: Long? = null,
+)
 
 /** Lý do một lần chạy là Không hợp lệ. */
 enum class InvalidReason {

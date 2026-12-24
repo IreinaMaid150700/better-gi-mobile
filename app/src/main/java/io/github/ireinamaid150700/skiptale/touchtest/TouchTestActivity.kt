@@ -32,7 +32,11 @@ import io.github.ireinamaid150700.skiptale.core.touchtest.TouchAction
 import io.github.ireinamaid150700.skiptale.core.touchtest.TouchRecord
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
+import java.util.concurrent.CompletableFuture
 import kotlin.math.hypot
+
+/** Lúc ghi log, chờ lần đọc thuộc tính ColorOS thêm tối đa chừng này nếu chưa xong, ms. */
+private const val COLOR_OS_WAIT_MS = 2_000L
 
 /**
  * Màn Thử chạm (issue 8): nằm ngang, che thanh hệ thống, giữ màn hình sáng, xin tần số màn hình cao nhất.
@@ -54,6 +58,12 @@ class TouchTestActivity : ComponentActivity() {
 
     private var message by mutableStateOf<StartBlock?>(null)
 
+    /** Các bài sẽ chạy ở lần Bắt đầu kế tiếp. */
+    private var mode by mutableStateOf(TouchTestMode.TAPS_AND_RANDOM)
+
+    /** Thuộc tính ColorOS, đọc một lần trên luồng nền khi màn mở; lấy kết quả lúc ghi log (xem [colorOsHeader]). */
+    private lateinit var colorOsProps: CompletableFuture<Map<String, String>>
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Activity bị tạo lại giữa lúc chạy: lần chạy đó không còn tin được.
@@ -71,12 +81,19 @@ class TouchTestActivity : ComponentActivity() {
         }
         requestHighestRefreshRate()
         hideSystemBars()
+        colorOsProps = CompletableFuture.supplyAsync { readSystemProps(COLOR_OS_PROPS) }
         setContent {
             SkipTaleTheme {
                 TouchTestScreen(
                     state = TouchTestSession.state,
                     lit = lit,
                     block = message,
+                    mode = mode,
+                    onMode = {
+                        // Kết quả đang hiện là của bài cũ: đổi bài thì về trạng thái chờ, để Chạy lại không chạy bài khác với kết quả đang xem.
+                        if (shouldDismissResult(mode, it)) TouchTestSession.dismissResult()
+                        mode = it
+                    },
                     onLanes = { lanes = it },
                     onStopButton = { stopButton = it },
                     onStart = ::startTest,
@@ -103,7 +120,7 @@ class TouchTestActivity : ComponentActivity() {
         if (hasFocus) {
             hideSystemBars()
         } else if (TouchTestSession.active) {
-            TouchTestSession.stop(focusLossReason(isChangingConfigurations, inCall()))
+            TouchTestSession.stop(focusLossReason(isChangingConfigurations, inCall(), screenOff()))
         }
     }
 
@@ -120,8 +137,9 @@ class TouchTestActivity : ComponentActivity() {
 
     private fun startTest() {
         val points = lanes ?: return
-        if (!AppState.accessibilityConnected.value || SkipTaleAccessibilityService.instance == null) {
-            message = StartBlock.ACCESSIBILITY
+        val accessibilityOn = AppState.accessibilityConnected.value && SkipTaleAccessibilityService.instance != null
+        if (!accessibilityOn) {
+            message = startBlockFor(accessibilityOn = false, autoSkipBusy = false)
             return
         }
         SkipTaleAccessibilityService.instance?.refreshForeground()
@@ -130,16 +148,22 @@ class TouchTestActivity : ComponentActivity() {
             !AppState.gameForeground.value -> "paused_not_game"
             else -> null
         }
-        if (autoSkip == null) {
+        val block = startBlockFor(accessibilityOn = true, autoSkipBusy = autoSkip == null)
+        if (block != null) {
             // Không xảy ra khi màn này đang mở; phòng khi trạng thái game còn cũ.
             AppLog.w("touch test refused: AutoSkip sees the game in foreground")
-            message = StartBlock.AUTOSKIP
+            message = block
             return
         }
+        // block == null nghĩa là autoSkip khác null; toán tử ?: chỉ để trình biên dịch biết điều đó.
+        val autoSkipMode = autoSkip ?: return
         message = null
         lit.indices.forEach { lit[it] = false }
         pointerLane.clear()
-        TouchTestSession.start(this, points, header(), autoSkip, ::currentRefreshRate)
+        val props = colorOsProps
+        TouchTestSession.start(this, mode, points, header(), autoSkipMode, ::currentRefreshRate) {
+            colorOsHeader(props, COLOR_OS_WAIT_MS)
+        }
     }
 
     private fun screenOff(): Boolean {
@@ -252,7 +276,7 @@ class TouchTestActivity : ComponentActivity() {
             "android.sdk" to Build.VERSION.SDK_INT.toString(),
             "rom.display" to Build.DISPLAY,
             "rom.incremental" to Build.VERSION.INCREMENTAL,
-        ) + readSystemProps(COLOR_OS_PROPS).toList() + listOf(
+        ) + listOf(
             "screen.real" to "${w}x$h",
             "screen.densityDpi" to ScreenMetrics.densityDpi(this).toString(),
             "display.modes" to display?.supportedModes?.joinToString(" ") { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}" }.orEmpty(),
@@ -284,12 +308,26 @@ internal fun pauseReason(recreating: Boolean, inCall: Boolean, screenOff: Boolea
     else -> InvalidReason.BACKGROUND
 }
 
-/** Lý do dừng khi màn thử mất focus. Mất focus không chỉ do thanh thông báo, nên ghi chung là [InvalidReason.FOCUS_LOST]. */
-internal fun focusLossReason(recreating: Boolean, inCall: Boolean): InvalidReason = when {
+/**
+ * Lý do dừng khi màn thử mất focus, thứ tự như [pauseReason]. Mất focus không chỉ do thanh thông báo, nên các trường
+ * hợp còn lại ghi chung là [InvalidReason.FOCUS_LOST].
+ */
+internal fun focusLossReason(recreating: Boolean, inCall: Boolean, screenOff: Boolean): InvalidReason = when {
     recreating -> InvalidReason.RECREATED
     inCall -> InvalidReason.INCOMING_CALL
+    screenOff -> InvalidReason.SCREEN_OFF
     else -> InvalidReason.FOCUS_LOST
 }
 
 /** Lý do nút Bắt đầu không chạy. */
 enum class StartBlock { ACCESSIBILITY, AUTOSKIP }
+
+/** Lý do chặn nút Bắt đầu, hoặc null nếu chạy được. Trợ năng tắt được báo trước AutoSkip đang chạy, nên chỉ có một dòng đỏ. */
+internal fun startBlockFor(accessibilityOn: Boolean, autoSkipBusy: Boolean): StartBlock? = when {
+    !accessibilityOn -> StartBlock.ACCESSIBILITY
+    autoSkipBusy -> StartBlock.AUTOSKIP
+    else -> null
+}
+
+/** Chọn bài [chosen] khi đang ở [current]: chỉ khi đổi bài mới bỏ kết quả đang hiện; bấm lại bài đang chọn thì không đổi gì. */
+internal fun shouldDismissResult(current: TouchTestMode, chosen: TouchTestMode): Boolean = chosen != current
