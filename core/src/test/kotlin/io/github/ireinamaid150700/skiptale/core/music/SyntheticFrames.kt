@@ -75,12 +75,16 @@ fun countdownFrame(
 
 /**
  * Dán phần cắt vùng combo thật `music/combo/<name>.png` (240x115, cắt từ khung 1080 của Lần A, xem `SOURCES.md` cùng thư mục)
- * vào đúng chỗ của [ComboReader.region], co theo cỡ khung (lấy điểm gần nhất). [name] = `null` thì không dán.
+ * vào đúng chỗ của [ComboReader.region], co theo cỡ khung (lấy điểm gần nhất). [name] = `null` thì tô vùng bằng màu nền, tức không có nhãn.
  */
 fun SyntheticFrame.pasteCombo(name: String?): SyntheticFrame = apply {
-    if (name == null) return@apply
-    val crop = SyntheticFrame.fromPng(SyntheticFrame::class.java.classLoader.getResourceAsStream("music/combo/$name.png")!!)
     val box = ComboReader.region(width, height)
+    if (name == null) {
+        // Không nhãn: tô lại vùng combo bằng màu nền lửa của khung đếm ngược.
+        for (y in box.y until box.bottom) for (x in box.x until box.right) set(x, y, 207, 132, 103)
+        return@apply
+    }
+    val crop = SyntheticFrame.fromPng(SyntheticFrame::class.java.classLoader.getResourceAsStream("music/combo/$name.png")!!)
     val s = height / 1080.0
     for (y in box.y until box.bottom) for (x in box.x until box.right) {
         val sx = ((x - box.x) / s).toInt().coerceIn(0, crop.width - 1)
