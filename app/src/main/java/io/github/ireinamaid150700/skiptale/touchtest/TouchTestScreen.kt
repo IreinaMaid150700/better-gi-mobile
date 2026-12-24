@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
@@ -82,15 +84,18 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** Làn nằm trong khoảng này của chiều rộng, tránh mép màn hình (ColorOS nhận cử chỉ vuốt quay lại ở mép). */
 /** Thẻ nhận diện khung kết quả cho test. */
 internal const val RESULT_PANEL_TAG = "touch_test_result_panel"
 
+/** Làn nằm trong khoảng này của chiều rộng, tránh mép màn hình (ColorOS nhận cử chỉ vuốt quay lại ở mép). */
 internal const val LANES_LEFT = 0.14f
 internal const val LANES_RIGHT = 0.86f
 
 /** Điểm chạm của các làn ở độ cao này; nút và chữ nằm ở phần trên, cách xa. */
-private const val LANE_Y = 0.66f
+internal const val LANE_Y = 0.66f
+
+/** Bán kính vòng tròn làn, dp. */
+internal const val LANE_RADIUS_DP = 28
 
 /** Nền các làn bắt đầu ở tỉ lệ này của chiều cao màn; phần đầu màn (tiêu đề, chip, nút) phải nằm trên đó. */
 internal const val LANE_AREA_TOP_FRACTION = 0.4f
@@ -117,7 +122,7 @@ internal fun TouchTestScreen(
     val current by state.collectAsState()
     val view = LocalView.current
     val colors = MaterialTheme.colorScheme
-    val laneRadius = with(LocalDensity.current) { 28.dp.toPx() }
+    val laneRadius = with(LocalDensity.current) { LANE_RADIUS_DP.dp.toPx() }
     Surface(
         Modifier
             .fillMaxSize()
@@ -148,17 +153,23 @@ internal fun TouchTestScreen(
                 }
             }
         }
-        // Lề an toàn của hệ thống (vết cắt màn hình, thanh hệ thống nếu hiện) là phần cộng thêm vào đệm 24 dp và 8 dp của header, không thay cho đệm đó.
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm),
+                // Lề an toàn của hệ thống (vết cắt màn hình, thanh hệ thống nếu hiện) là phần cộng thêm vào đệm 24 dp và 8 dp
+                // của header, không thay cho đệm đó. Chỉ header chịu lề ngang: khung kết quả bên dưới phải thẳng với làn,
+                // mà làn tính theo cả chiều rộng màn.
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                    .padding(horizontal = Spacing.xl, vertical = Spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
                 verticalAlignment = Alignment.Top,
             ) {
                 val choosing = current is TouchTestState.Idle || current is TouchTestState.Finished
                 // Có dòng đỏ thì không cách giữa hàng chip và dòng đỏ (hàng chip đã có đệm vùng chạm 48 dp), để dòng đỏ xuống
                 // 2 dòng cùng nút chữ vẫn kết thúc không quá mép trên vùng làn.
-                val gap = if (block != null && choosing) 0.dp else Spacing.sm
+                val showsRedLine = block != null && choosing
+                val gap = if (showsRedLine) 0.dp else Spacing.sm
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) {
                     FlowRow(
                         Modifier.selectableGroup(),
@@ -173,7 +184,7 @@ internal fun TouchTestScreen(
                         }
                     }
                     // Có dòng đỏ thì ẩn lời giới thiệu để phần đầu không lấn xuống vùng làn.
-                    if (block == null || !choosing) StatusText(current, mode)
+                    if (!showsRedLine) StatusText(current, mode)
                     when (block) {
                         // Dòng đỏ và nút liền nhau (không cách), để cả cụm nằm trên vùng làn ở cỡ chữ 130%.
                         StartBlock.ACCESSIBILITY -> Column {
@@ -225,6 +236,8 @@ internal fun TouchTestScreen(
                         .fillMaxWidth(LANES_RIGHT - LANES_LEFT)
                         .align(Alignment.CenterHorizontally)
                         .testTag(RESULT_PANEL_TAG)
+                        // Theo chiều dọc vẫn tôn trọng lề an toàn dưới.
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                         .padding(bottom = Spacing.lg),
                     shape = MaterialTheme.shapes.large,
                     tonalElevation = 3.dp,
