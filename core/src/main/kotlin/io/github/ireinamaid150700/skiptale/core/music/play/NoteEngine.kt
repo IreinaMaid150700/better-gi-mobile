@@ -2,6 +2,7 @@ package io.github.ireinamaid150700.skiptale.core.music.play
 
 import io.github.ireinamaid150700.skiptale.core.music.FrameSample
 import io.github.ireinamaid150700.skiptale.core.music.LaneGeometry
+import kotlin.math.abs
 
 /** Việc của một lệnh chạm có giờ. */
 enum class TouchAction {
@@ -26,16 +27,23 @@ data class TimedTouch(val id: Long, val atNanos: Long, val lane: Int, val action
 /** Vì sao một nốt giữ có hoặc không có lần ngắt thử. */
 enum class BreakOutcome {
     /**
-     * Đã đặt lần ngắt: ở giữa lúc nhấn và lúc nhả, hoặc sớm nhất có thể ([PlayConfig.breakMinLeadMs] sau mốc khung) khi
-     * lúc biết đuôi thì giữa nốt đã quá gần (nốt giữ dài từ khoảng 0,85 giây).
+     * Đã đặt lần ngắt: lúc gần giữa nốt nhất mà không làn nào khác đang giữ (ngắt lượt chỉ gửi được khi nốt giữ là ngón
+     * duy nhất, xem `MultiLaneTouchController.breakRun`), cách lúc nhấn và lúc nhả ít nhất [PlayConfig.breakMinGapMs] và
+     * sau mốc khung ít nhất [PlayConfig.breakMinLeadMs].
      */
     SCHEDULED,
 
-    /** Nốt giữ dài từ [PlayConfig.breakMinHoldMs] nhưng là nốt thứ lẻ: không ngắt. */
+    /** Nốt giữ dài từ [PlayConfig.breakMinHoldMs] nhưng là nốt thứ lẻ, và không có lượt ngắt nào đang nợ: không ngắt. */
     ODD,
 
     /** Lúc biết đuôi thì không còn chỗ nào cách lúc nhấn và lúc nhả đủ [PlayConfig.breakMinGapMs]: bỏ. */
     TOO_LATE,
+
+    /**
+     * Có chỗ cách lúc nhấn và lúc nhả đủ xa, nhưng suốt chỗ đó luôn có làn khác đang giữ: không ngắt nốt này, lượt ngắt
+     * chuyển sang nốt đủ dài kế tiếp (kể cả nốt thứ lẻ), để số lần ngắt của bài vẫn khoảng một nửa số nốt đủ dài.
+     */
+    NO_GAP,
 }
 
 /** Quyết định ngắt thử cho nốt giữ [noteId] (đầu): [holdMs] từ đầu tới đuôi theo lúc tới vạch, [ordinal] thứ tự nốt đủ dài. */
@@ -118,9 +126,19 @@ class NoteEngine(
     private val holds = arrayOfNulls<Hold>(lanes)
     private var eligibleHolds = 0
 
+    /** Số lượt ngắt đã tới (mỗi nốt đủ dài thứ chẵn một lượt) mà chưa đặt được. */
+    private var owedBreaks = 0
+
+    /** Khoảng làn [lane] được giữ theo lịch đã đặt, từ [from] tới [to] (ns); đầu nốt giữ chưa có đuôi thì tới hạn nhả. */
+    private class Busy(val lane: Int, val from: Long, var to: Long, val holdOf: Int? = null)
+
+    private val busy = ArrayList<Busy>()
+    private var lastOffsetMs = 0
+
     /** Khung [sample]; [offsetMs] là độ lệch đang dùng. */
     fun onFrame(sample: FrameSample, offsetMs: Int): NoteFrame {
         val now = sample.timestampNanos
+        lastOffsetMs = offsetMs
         val anomalies = ArrayList<NoteAnomaly>(1)
         // Hạn nhả tính theo thời gian, cả ở khung trùng: thanh nốt giữ dài phủ kín vùng đọc thì mọi khung đều trùng.
         expireHolds(now, anomalies)
@@ -167,11 +185,14 @@ class NoteEngine(
                 holds[lane]?.let { head ->
                     anomalies += NoteAnomaly.TapDuringHold(note.id, lane, head.noteId)
                     cancel += head.timeoutId
-                    touches += touch(maxOf(head.pressAt + NS_PER_MS, pressAt - TAP_AFTER_HOLD_NS), lane, TouchAction.RELEASE, head.noteId)
+                    val released = maxOf(head.pressAt + NS_PER_MS, pressAt - TAP_AFTER_HOLD_NS)
+                    touches += touch(released, lane, TouchAction.RELEASE, head.noteId)
+                    endBusy(head.noteId, released)
                     holds[lane] = null
                 }
                 touches += touch(pressAt, lane, TouchAction.PRESS_SHORT, note.id)
                 touches += touch(pressAt + config.shortHoldMs * NS_PER_MS, lane, TouchAction.RELEASE, note.id)
+                busy += Busy(lane, pressAt, pressAt + config.shortHoldMs * NS_PER_MS)
             }
             NoteKind.HOLD_HEAD -> {
                 touches += touch(pressAt, lane, TouchAction.PRESS_HOLD, note.id)
@@ -179,6 +200,7 @@ class NoteEngine(
                 val timeout = touch(timeoutAt, lane, TouchAction.RELEASE, note.id)
                 touches += timeout
                 holds[lane] = Hold(note.id, pressAt, note.arrivalNanos, timeout.id, timeoutAt)
+                busy += Busy(lane, pressAt, timeoutAt, holdOf = note.id)
             }
             NoteKind.HOLD_TAIL -> {
                 val head = holds[lane]
@@ -190,6 +212,7 @@ class NoteEngine(
                 cancel += head.timeoutId
                 val releaseAt = maxOf(head.pressAt + config.shortHoldMs * NS_PER_MS, releaseAt(note.arrivalNanos, offsetMs))
                 touches += touch(releaseAt, lane, TouchAction.RELEASE, note.id)
+                endBusy(head.noteId, releaseAt)
                 if (breakTest && !head.breakDecided) decideBreak(head, lane, note.arrivalNanos, releaseAt, now, touches, breaks)
             }
         }
@@ -223,18 +246,63 @@ class NoteEngine(
         val holdMs = (tailArrival - head.arrival) / NS_PER_MS
         if (holdMs < config.breakMinHoldMs) return
         val ordinal = ++eligibleHolds
-        if (ordinal % 2 == 1) {
+        if (ordinal % 2 == 0) owedBreaks++
+        if (owedBreaks == 0) {
             breaks += BreakDecision(head.noteId, lane, holdMs, ordinal, BreakOutcome.ODD, null)
             return
         }
-        val at = maxOf((head.pressAt + releaseAt) / 2, now + config.breakMinLeadMs * NS_PER_MS)
         val gap = config.breakMinGapMs * NS_PER_MS
-        if (at - head.pressAt < gap || releaseAt - at < gap) {
+        val from = maxOf(head.pressAt + gap, now + config.breakMinLeadMs * NS_PER_MS)
+        val to = releaseAt - gap
+        if (from > to) {
             breaks += BreakDecision(head.noteId, lane, holdMs, ordinal, BreakOutcome.TOO_LATE, null)
             return
         }
+        val at = freePoint(lane, from, to, (head.pressAt + releaseAt) / 2, now)
+        if (at == null) {
+            breaks += BreakDecision(head.noteId, lane, holdMs, ordinal, BreakOutcome.NO_GAP, null)
+            return
+        }
+        owedBreaks--
         touches += touch(at, lane, TouchAction.BREAK_RUN, head.noteId)
         breaks += BreakDecision(head.noteId, lane, holdMs, ordinal, BreakOutcome.SCHEDULED, at)
+    }
+
+    /**
+     * Lúc trong `[from, to]` gần [mid] nhất mà không làn nào khác [lane] đang giữ, cách mỗi khoảng giữ của làn khác ít nhất
+     * [BREAK_CLEAR_NS]; `null` khi không có. Tính cả các nốt đã thấy mà chưa chốt của làn khác (ước lúc nhấn từ lúc tới vạch
+     * đang ước): nốt nào tới vạch trước đuôi thì lúc này đã nằm trong vùng đọc hoặc đã chốt. Hoa hồng chưa chốt không phải
+     * đuôi của nốt giữ đang mở thì coi là đầu, giữ tới hết khoảng.
+     */
+    private fun freePoint(lane: Int, from: Long, to: Long, mid: Long, now: Long): Long? {
+        busy.removeAll { it.to < now - BUSY_KEEP_NS }
+        val blocked = ArrayList<LongArray>()
+        for (b in busy) if (b.lane != lane) blocked += longArrayOf(b.from - BREAK_CLEAR_NS, b.to + BREAK_CLEAR_NS)
+        val pressShift = (lastOffsetMs - config.touchLatencyMs) * NS_PER_MS
+        for (other in 0 until lanes) {
+            if (other == lane) continue
+            for (open in tracker.openNotes(other)) {
+                val press = open.arrivalNanos + pressShift
+                val end = when {
+                    !open.pink -> press + config.shortHoldMs * NS_PER_MS
+                    holds[other] != null -> continue // đuôi của nốt giữ đang mở: khoảng giữ đã có trong busy
+                    else -> Long.MAX_VALUE / 2
+                }
+                blocked += longArrayOf(press - BREAK_CLEAR_NS, end + BREAK_CLEAR_NS)
+            }
+        }
+        // Các điểm ứng viên: mid, và hai mép của mỗi khoảng bị chặn; lấy điểm tự do gần mid nhất.
+        val candidates = ArrayList<Long>()
+        candidates += mid.coerceIn(from, to)
+        for (b in blocked) {
+            candidates += (b[0] - 1).coerceIn(from, to)
+            candidates += (b[1] + 1).coerceIn(from, to)
+        }
+        return candidates.filter { c -> blocked.none { c >= it[0] && c <= it[1] } }.minByOrNull { abs(it - mid) }
+    }
+
+    private fun endBusy(headId: Int, at: Long) {
+        busy.lastOrNull { it.holdOf == headId }?.to = at
     }
 
     /** Đầu nốt giữ đã quá hạn nhả mà chưa thấy đuôi: lệnh nhả theo hạn đã chạy, coi làn đã nhả. */
@@ -273,5 +341,14 @@ class NoteEngine(
 
         /** Đuôi cần chừng này lần nhìn để ước sớm cho ngắt thử. */
         const val TAIL_MIN_SIGHTINGS = 2
+
+        /**
+         * Lần ngắt thử cách khoảng giữ của làn khác ít nhất chừng này: bộ điều khiển gom lô 4 ms và gửi lần lượt từng cử
+         * chỉ, nên lần ngắt có thể đi sớm hay muộn vài ms so với giờ đặt.
+         */
+        const val BREAK_CLEAR_NS = 20 * NS_PER_MS
+
+        /** Giữ khoảng giữ đã qua thêm chừng này để còn so với lần ngắt đặt ngay sau đó. */
+        const val BUSY_KEEP_NS = 1_000 * NS_PER_MS
     }
 }

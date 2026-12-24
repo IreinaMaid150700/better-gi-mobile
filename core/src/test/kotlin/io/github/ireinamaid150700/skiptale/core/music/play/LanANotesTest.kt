@@ -94,10 +94,14 @@ class LanANotesTest {
         for (t in live) assertThat(t.atNanos).isGreaterThan(decidedAt.getValue(t.noteId))
     }
 
-    @Test fun `the break test cuts about 15 holds`() {
+    @Test fun `the break test cuts about half of the long holds only when no other lane is held`() {
         val engine = NoteEngine(LAN_A_GEOMETRY, breakTest = true)
         val breaks = lanACaptures().flatMap { engine.onFrame(it, 0).breaks }
-        assertThat(breaks.count { it.outcome == BreakOutcome.SCHEDULED }).isIn(Range.closed(13, 16))
-        assertThat(breaks.none { it.outcome == BreakOutcome.TOO_LATE }).isTrue()
+        val outcomes = breaks.groupingBy { it.outcome }.eachCount()
+        println("Lan A break outcomes $outcomes")
+        // 30 nốt giữ, khoảng 15 lượt ngắt. Nhiều nốt giữ thứ chẵn luôn có nốt nhấn ở làn khác chen giữa (NO_GAP); lượt ngắt
+        // của chúng chuyển sang nốt đủ dài kế tiếp, vài lượt cuối bài không còn nốt nào nhận.
+        assertThat(outcomes[BreakOutcome.SCHEDULED]).isIn(Range.closed(11, 16))
+        assertThat(outcomes[BreakOutcome.TOO_LATE]).isNull()
     }
 }
