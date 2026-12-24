@@ -50,6 +50,8 @@ class TouchTestResultShotsTest : UiTestBase() {
             shoot(showIdle(StartBlock.ACCESSIBILITY), "wait-a11y-off", variant)
             shoot(showIdle(StartBlock.ACCESSIBILITY, TouchTestMode.TAPS_AND_RANDOM), "wait-a11y-off-bai12", variant)
             shoot(showIdle(null), "wait-bai3", variant)
+            shoot(showIdle(null, TouchTestMode.TAPS_AND_RANDOM), "wait-bai12", variant)
+            shoot(showIdle(StartBlock.AUTOSKIP), "wait-autoskip", variant)
         }
     }
 
