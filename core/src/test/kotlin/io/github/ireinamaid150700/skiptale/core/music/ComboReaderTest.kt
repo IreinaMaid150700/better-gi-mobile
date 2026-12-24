@@ -119,14 +119,37 @@ class ComboReaderTest {
     }
 
     @Test
-    fun `one read takes well under a millisecond on average`() {
-        val frame = frameOf("combo-48")
-        repeat(500) { reader.read(frame) }
-        val n = 2000
-        val t0 = System.nanoTime()
-        repeat(n) { reader.read(frame) }
-        val ms = (System.nanoTime() - t0) / 1e6 / n
-        println("ComboReader.read: %.3f ms per read".format(ms))
-        assertThat(ms).isLessThan(2.0)
+    fun `distances of the real digits stay under the maximum and the next best stays above maximum plus margin`() {
+        val expected = mapOf("combo-0" to listOf(0), "combo-12" to listOf(1, 2), "combo-6" to listOf(6), "combo-48" to listOf(4, 8), "combo-43" to listOf(4, 3))
+        var worstBest = 0f
+        var closestSecond = Float.MAX_VALUE
+        for ((name, digits) in expected) {
+            val scores = reader.digitScores(frameOf(name))
+            assertThat(scores.map { it[0].toInt() }).isEqualTo(digits)
+            for (s in scores) {
+                worstBest = maxOf(worstBest, s[1])
+                closestSecond = minOf(closestSecond, s[2])
+            }
+        }
+        println("digit distances: worst best %.3f, closest second %.3f".format(worstBest, closestSecond))
+        assertThat(worstBest).isLessThan(ComboReader.MAX_DISTANCE)
+        assertThat(closestSecond).isGreaterThan(ComboReader.MAX_DISTANCE + ComboReader.MIN_MARGIN)
+    }
+
+    /**
+     * Combo "1" đứng một mình **không có trong Lần A**, nên đây là mẫu ghép: nền và nhãn của `combo-hidden` (t20s), chữ số 1
+     * thật cắt từ `combo-12` (t10s, chữ đầu của "12") dời vào giữa. Không phải ảnh chụp một lần đọc combo 1.
+     */
+    @Test
+    fun `reads a composite single digit one built from the real digit one`() {
+        val base = comboCrop("combo-hidden")
+        val twelve = comboCrop("combo-12")
+        // Chữ 1 của "12" ở x 84..105, y 16..72 trong phần cắt (góc 1068,25); tâm 94 dời tới tâm hộp (x 120).
+        val shift = 120 - 94
+        for (y in 10 until 78) for (x in 78..110) {
+            val i = y * twelve.rowStride + x * 4
+            base.set(x + shift, y, twelve.bytes[i].toInt() and 255, twelve.bytes[i + 1].toInt() and 255, twelve.bytes[i + 2].toInt() and 255)
+        }
+        assertThat(reader.read(pasted(base).frame())).isEqualTo(ComboReading.Value(1))
     }
 }

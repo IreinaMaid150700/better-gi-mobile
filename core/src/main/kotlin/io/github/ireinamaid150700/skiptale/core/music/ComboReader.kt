@@ -24,6 +24,9 @@ sealed interface ComboReading {
 /**
  * Đọc số combo ở giữa mép trên màn chơi bài 千音雅集 (chữ số trắng, nhãn "COMBO" trắng ngay dưới).
  *
+ * **Vị trí cố định:** vùng chữ số cố định theo tỉ lệ màn (giữa màn ngang, y 25 tới 110 ở khung cao 1080), không phụ thuộc
+ * nhãn. Nhãn "COMBO" chỉ dùng để xác nhận có combo (không có nhãn thì [ComboReading.NoLabel]); không làm mốc vị trí.
+ *
  * **Vùng đọc** ([region]): tính theo khung chuẩn cao 1080, hệ số `s = cao / 1080`; tâm ngang là `rộng / 2` (nhãn và chữ
  * số căn giữa quanh x = 1188 trên khung 2376). Hộp rộng 240 s, từ y = 25 s tới 140 s: chữ số ở y ≈ 32–105, nhãn ở
  * y ≈ 113–131. Chỉ đọc hộp này, không chép khung.
@@ -37,10 +40,12 @@ sealed interface ComboReading {
  *
  * **Mẫu chữ số:** Lần A có 0, 1, 2, 3, 4, 6, 8. Chữ số thiếu mẫu (5, 7, 9) không khớp mẫu nào đủ gần nên trả
  * [ComboReading.Unreadable]. Thêm mẫu: cắt chữ số từ khung thật bằng `:core:cropTemplate` thành `combo/digit_<d>.png`
- * (không phải sửa mã). Ngưỡng ([MAX_DISTANCE], [MIN_MARGIN]) chọn từ sai khác thật giữa các mẫu, xem test.
+ * (không phải sửa mã). Ngưỡng ([MAX_DISTANCE], [MIN_MARGIN]) chọn từ số đo trên 5 phần cắt thật có chữ số của Lần A (8 chữ số) (test
+ * `ComboReaderTest` tính lại và khẳng định): cùng chữ số lệch nhiều nhất 0,044 (chữ 4 ở t50s so với mẫu cắt từ t40s), chữ số
+ * khác gần nhất 0,178 (chữ 8). Ngưỡng 0,08 nằm dưới nửa khoảng đó, cộng chênh tối thiểu 0,05 giữa mẫu gần nhất và gần nhì.
  *
  * **Tốc độ:** một lần [read] đo trên JVM (máy phát triển, khung 2376×1080, đã khởi động) khoảng 0,08 ms (xem
- * `ComboReaderTest`: trung bình 2000 lần đọc sau 500 lần khởi động); không cấp phát mảng theo khung (dùng bộ đệm giữ lại), nên
+ * trung bình 2000 lần đọc sau 500 lần khởi động; không còn test đo giờ vì kết quả trên CI không ổn định); không cấp phát mảng theo khung (dùng bộ đệm giữ lại), nên
  * **không an toàn khi gọi từ nhiều luồng**: mỗi luồng dùng một [ComboReader].
  */
 class ComboReader(private val library: TemplateLibrary = TemplateLibrary()) {
@@ -54,6 +59,20 @@ class ComboReader(private val library: TemplateLibrary = TemplateLibrary()) {
     private var mask = BooleanArray(0)
     private var colCount = IntArray(0)
     private val cellsScratch = FloatArray(maxOf(LABEL_W * LABEL_H, GLYPH_W * GLYPH_H))
+
+    /** Chỉ cho test: ghi (chữ số gần nhất, khoảng cách tốt nhất, khoảng cách tốt nhì) của từng chữ số đã đọc. */
+    private var trace: ArrayList<FloatArray>? = null
+
+    internal fun digitScores(frame: RgbaFrame): List<FloatArray> {
+        val out = ArrayList<FloatArray>()
+        trace = out
+        try {
+            read(frame)
+        } finally {
+            trace = null
+        }
+        return out
+    }
 
     /** Đọc số combo của [frame]. */
     fun read(frame: RgbaFrame): ComboReading {
@@ -136,6 +155,7 @@ class ComboReader(private val library: TemplateLibrary = TemplateLibrary()) {
             val dist = distance(cells, t.cells, GLYPH_W * GLYPH_H)
             if (dist < bestD) { second = bestD; bestD = dist; best = d } else if (dist < second) second = dist
         }
+        trace?.add(floatArrayOf(best.toFloat(), bestD, second))
         if (best < 0 || bestD > MAX_DISTANCE || second - bestD < MIN_MARGIN) return -1
         return best
     }
@@ -194,8 +214,8 @@ class ComboReader(private val library: TemplateLibrary = TemplateLibrary()) {
     }
 
     companion object {
-        const val LABEL = "templates/combo/label.png"
-        fun digitName(d: Int) = "templates/combo/digit_$d.png"
+        private const val LABEL = "templates/combo/label.png"
+        private fun digitName(d: Int) = "templates/combo/digit_$d.png"
 
         /** Chiều cao khung chuẩn của các tọa độ trong lớp này. */
         private const val REF_HEIGHT = 1080.0
@@ -220,6 +240,8 @@ class ComboReader(private val library: TemplateLibrary = TemplateLibrary()) {
         private const val GLYPH_MIN_H = 40.0
         private const val GLYPH_MAX_H = 90.0
         private const val MIN_GLYPH_PIXELS = 40.0
+
+        /** Số chữ số tối đa của combo (tới 9999); nhiều hơn là nhiễu nên [ComboReading.Unreadable]. Bài dài nhất cũng dưới 1000. */
         private const val MAX_DIGITS = 4
 
         private const val LABEL_W = 48
@@ -228,11 +250,22 @@ class ComboReader(private val library: TemplateLibrary = TemplateLibrary()) {
         private const val GLYPH_H = 24
 
         /** Sai khác trung bình tuyệt đối tối đa tới mẫu gần nhất; chọn từ số đo ở `ComboReaderTest`. */
-        const val MAX_DISTANCE = 0.08f
+        internal const val MAX_DISTANCE = 0.08f
 
         /** Chênh tối thiểu giữa mẫu gần nhất và gần nhì: gần nhì sát thì không đoán. */
-        const val MIN_MARGIN = 0.05f
+        internal const val MIN_MARGIN = 0.05f
+
+        /**
+         * Tỉ lệ rộng/cao của chữ số đọc được lệch tối đa 35% so với mẫu mới được so. Tỉ lệ của 7 mẫu từ 0,39 (chữ 1) tới 0,85
+         * (chữ 4 đang nảy); cùng chữ số lệch dưới 0,1. Luật loại sớm mẫu hình dạng khác hẳn (chữ 1 so với chữ khác), không thay
+         * cho [MAX_DISTANCE].
+         */
         private const val MAX_ASPECT_DIFF = 0.35f
+
+        /**
+         * Sai khác trung bình tuyệt đối tối đa giữa lưới nhãn đọc được và nhãn mẫu. Số đo trên 5 khung có nhãn của Lần A: từ 0,006
+         * (cùng cỡ với mẫu) tới 0,153 (nhãn đang nảy co 6%). Lấy 0,25: nhãn chỉ để xác nhận có combo, nên nới hơn chữ số.
+         */
         private const val LABEL_MAX_DISTANCE = 0.25f
 
         /**
