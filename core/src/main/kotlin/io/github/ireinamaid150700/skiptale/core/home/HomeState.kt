@@ -54,10 +54,10 @@ enum class HomeState {
     STARTING,
 
     /** S6: đang chia sẻ màn hình, chế độ hiện tại chưa chạy (AutoSkip tắt, hoặc 千音雅集 sẵn sàng hay tạm dừng). */
-    AUTO_SKIP_OFF,
+    MODE_OFF,
 
     /** S7: đang chia sẻ màn hình, chế độ hiện tại đang chạy (AutoSkip bật, hoặc 千音雅集 đang tự chơi). */
-    AUTO_SKIP_ON,
+    MODE_ON,
 
     /** S8 */
     CAPTURE_REFUSED,
@@ -79,7 +79,7 @@ fun homeState(accessibility: AccessibilityState, capture: CaptureState, modeRunn
     else -> when (capture) {
         CaptureState.IDLE -> HomeState.READY
         CaptureState.REQUESTING, CaptureState.STARTING -> HomeState.STARTING
-        CaptureState.RUNNING -> if (modeRunning) HomeState.AUTO_SKIP_ON else HomeState.AUTO_SKIP_OFF
+        CaptureState.RUNNING -> if (modeRunning) HomeState.MODE_ON else HomeState.MODE_OFF
         CaptureState.REFUSED -> HomeState.CAPTURE_REFUSED
         CaptureState.START_FAILED -> HomeState.START_FAILED
         CaptureState.STOPPED_BY_SYSTEM -> HomeState.STOPPED_BY_SYSTEM

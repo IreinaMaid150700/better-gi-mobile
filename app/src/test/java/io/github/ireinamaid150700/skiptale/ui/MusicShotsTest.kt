@@ -81,7 +81,7 @@ class MusicShotsTest : UiTestBase() {
     }
 
     @Test fun `setup S6 and S7 shots in music mode`() {
-        for ((name, home) in listOf("s6" to HomeState.AUTO_SKIP_OFF, "s7" to HomeState.AUTO_SKIP_ON)) {
+        for ((name, home) in listOf("s6" to HomeState.MODE_OFF, "s7" to HomeState.MODE_ON)) {
             forEachVariant { variant ->
                 val scenario = show {
                     SkipTaleTheme {

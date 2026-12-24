@@ -114,13 +114,13 @@ class SetupSectionTest : UiTestBase() {
     }
 
     @Test fun `S6 auto skip off`() {
-        setup(HomeState.AUTO_SKIP_OFF, SecondaryRow.ALL_GRANTED, sharing = true)
+        setup(HomeState.MODE_OFF, SecondaryRow.ALL_GRANTED, sharing = true)
         assertShown("Sẵn sàng")
         assertButtons(stop to "stop")
     }
 
     @Test fun `S7 auto skip on`() {
-        setup(HomeState.AUTO_SKIP_ON, SecondaryRow.ALL_GRANTED, sharing = true)
+        setup(HomeState.MODE_ON, SecondaryRow.ALL_GRANTED, sharing = true)
         assertShown("Tự tua đang bật")
         assertButtons(stop to "stop")
     }
@@ -232,10 +232,10 @@ class SetupSectionTest : UiTestBase() {
 
     /** Vùng liveRegion chỉ đọc lại khi chính node đó đổi chữ; thay node mới thì TalkBack im lặng. */
     @Test fun `status card keeps its node when the state changes`() {
-        var home by mutableStateOf(HomeState.AUTO_SKIP_OFF)
+        var home by mutableStateOf(HomeState.MODE_OFF)
         show { SkipTaleTheme { SetupSection(SetupUiState(home, null, sharing = true, showHelpLink = true), actions) } }
         val before = compose.onNodeWithText("Sẵn sàng").fetchSemanticsNode().id
-        home = HomeState.AUTO_SKIP_ON
+        home = HomeState.MODE_ON
         assertThat(compose.onNodeWithText("Tự tua đang bật").fetchSemanticsNode().id).isEqualTo(before)
         home = HomeState.STOPPED_BY_SYSTEM
         assertThat(compose.onNodeWithText("Đã dừng chia sẻ màn hình").fetchSemanticsNode().id).isEqualTo(before)

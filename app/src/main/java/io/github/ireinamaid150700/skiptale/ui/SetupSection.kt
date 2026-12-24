@@ -93,11 +93,11 @@ private fun sessionStyle(home: HomeState, mode: AppMode): SessionStyle? = when (
         CardTone.NEUTRAL, R.drawable.ic_status_off, R.string.session_off, R.string.capture_hint,
     )
     HomeState.STARTING -> SessionStyle(CardTone.NEUTRAL, null, R.string.session_starting, R.string.capture_hint)
-    HomeState.AUTO_SKIP_OFF -> SessionStyle(
+    HomeState.MODE_OFF -> SessionStyle(
         CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_ready,
         if (mode == AppMode.MUSIC) R.string.session_ready_music_body else R.string.session_ready_body,
     )
-    HomeState.AUTO_SKIP_ON -> if (mode == AppMode.MUSIC) {
+    HomeState.MODE_ON -> if (mode == AppMode.MUSIC) {
         SessionStyle(CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_on_music, R.string.session_on_music_body)
     } else {
         SessionStyle(CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_on, R.string.session_on_body)
@@ -132,7 +132,7 @@ private fun SessionCard(state: SetupUiState, actions: SetupActions) {
             }
             HomeState.READY -> AppButton(stringResource(R.string.start_capture), actions.start)
             HomeState.STARTING -> AppButton(stringResource(R.string.starting_button), onClick = {}, loading = true)
-            HomeState.AUTO_SKIP_OFF, HomeState.AUTO_SKIP_ON -> StopButton(actions)
+            HomeState.MODE_OFF, HomeState.MODE_ON -> StopButton(actions)
             HomeState.CAPTURE_REFUSED -> AppButton(stringResource(R.string.retry), actions.start)
             HomeState.START_FAILED -> {
                 AppButton(stringResource(R.string.retry), actions.start)

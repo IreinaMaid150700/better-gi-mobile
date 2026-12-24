@@ -39,7 +39,7 @@ class SetupModeTest : UiTestBase() {
     }
 
     @Test fun `S6 in music mode says ready for music`() {
-        setup(HomeState.AUTO_SKIP_OFF, AppMode.MUSIC)
+        setup(HomeState.MODE_OFF, AppMode.MUSIC)
         compose.onNodeWithText("Sẵn sàng").assertExists()
         compose.onNodeWithText(musicReadyBody).assertExists()
         compose.onAllNodesWithText(autoReadyBody).assertCountEquals(0)
@@ -47,7 +47,7 @@ class SetupModeTest : UiTestBase() {
     }
 
     @Test fun `S7 in music mode says playing`() {
-        setup(HomeState.AUTO_SKIP_ON, AppMode.MUSIC)
+        setup(HomeState.MODE_ON, AppMode.MUSIC)
         compose.onNodeWithText("Đang tự chơi").assertExists()
         compose.onNodeWithText(musicOnBody).assertExists()
         compose.onAllNodesWithText("Tự tua đang bật").assertCountEquals(0)
@@ -55,9 +55,9 @@ class SetupModeTest : UiTestBase() {
     }
 
     @Test fun `S6 and S7 in auto skip mode keep their old text`() {
-        setup(HomeState.AUTO_SKIP_OFF, AppMode.AUTO_SKIP)
+        setup(HomeState.MODE_OFF, AppMode.AUTO_SKIP)
         compose.onNodeWithText(autoReadyBody).assertExists()
-        setup(HomeState.AUTO_SKIP_ON, AppMode.AUTO_SKIP)
+        setup(HomeState.MODE_ON, AppMode.AUTO_SKIP)
         compose.onNodeWithText("Tự tua đang bật").assertExists()
         compose.onNodeWithText(autoOnBody).assertExists()
     }
