@@ -58,8 +58,9 @@ object MeasureFiles {
     fun root(context: Context): File = File(context.filesDir, "music-measure")
 
     /**
-     * Thư mục cho lần đo mới (chưa tạo) trong [root]. Trước đó xóa các lần đo cũ, chỉ giữ lần gần nhất và lần có dữ liệu
-     * ghi dài nhất (có thể là một), nên trên máy có nhiều nhất ba thư mục kể cả lần mới. Hai lần đo bắt đầu trong cùng
+     * Thư mục cho lần đo mới (chưa tạo) trong [root]. Trước đó xóa các lần đo cũ, chỉ giữ lần gần nhất, lần có dữ liệu
+     * mới nhất và lần có dữ liệu ghi dài nhất (ba lần này có thể trùng nhau), nên trên máy có nhiều nhất bốn thư mục kể cả
+     * lần mới. Hai lần đo bắt đầu trong cùng
      * một giây thì lần sau thêm hậu tố `-2`, `-3`, ... để không ghi đè lần trước.
      */
     fun newRunDir(root: File, now: LocalDateTime = LocalDateTime.now()): File {
