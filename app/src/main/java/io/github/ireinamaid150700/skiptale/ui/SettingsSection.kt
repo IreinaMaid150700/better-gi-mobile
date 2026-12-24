@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
+import io.github.ireinamaid150700.skiptale.core.game.AppMode
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
 import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.delaySecondsText
@@ -49,7 +50,7 @@ private val strategyOptions = listOf(
 )
 
 /**
- * Cài đặt: ba cài đặt AutoSkip (cách chọn lựa chọn, độ trễ trước khi chọn, tua nhanh hội thoại) và thẻ Che UID
+ * Cài đặt: thẻ Chế độ ở đầu trang, rồi ba cài đặt AutoSkip (cách chọn lựa chọn, độ trễ trước khi chọn, tua nhanh hội thoại) và thẻ Che UID
  * ở cuối trang. Đổi là có hiệu lực ngay. Công tắc Che UID không bao giờ bị làm mờ; thiếu Trợ năng thì
  * chỉ hiện cảnh báo kèm lối tới Thiết lập.
  */
@@ -58,6 +59,8 @@ fun SettingsSection(
     settings: AutoSkipSettings,
     hideUid: Boolean,
     accessibility: AccessibilityState,
+    mode: AppMode,
+    onUseMode: () -> Unit,
     onOptionStrategyChange: (OptionStrategy) -> Unit,
     onDelayChange: (Long) -> Unit,
     onQuickSkipChange: (Boolean) -> Unit,
@@ -65,6 +68,7 @@ fun SettingsSection(
     onOpenSetup: () -> Unit,
 ) {
     ScreenColumn(stringResource(R.string.settings_title)) {
+        ModeCard(active = mode == AppMode.AUTO_SKIP, onUse = onUseMode)
         SectionCard(stringResource(R.string.option_strategy_label)) {
             Column(Modifier.selectableGroup()) {
                 strategyOptions.forEach { (strategy, label) ->

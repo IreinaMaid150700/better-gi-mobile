@@ -5,8 +5,8 @@ import org.junit.Test
 
 class HomeStateTest {
 
-    private fun connected(capture: CaptureState, autoSkip: Boolean = false) =
-        homeState(AccessibilityState.CONNECTED, capture, autoSkip)
+    private fun connected(capture: CaptureState, running: Boolean = false) =
+        homeState(AccessibilityState.CONNECTED, capture, running)
 
     @Test fun `accessibility off wins over running capture`() {
         assertThat(homeState(AccessibilityState.OFF, CaptureState.RUNNING, true)).isEqualTo(HomeState.NEED_ACCESSIBILITY)
@@ -19,7 +19,7 @@ class HomeStateTest {
 
     @Test fun `connecting falls through to capture state`() {
         assertThat(homeState(AccessibilityState.CONNECTING, CaptureState.IDLE, false)).isEqualTo(HomeState.READY)
-        assertThat(homeState(AccessibilityState.CONNECTING, CaptureState.RUNNING, true)).isEqualTo(HomeState.AUTO_SKIP_ON)
+        assertThat(homeState(AccessibilityState.CONNECTING, CaptureState.RUNNING, true)).isEqualTo(HomeState.MODE_ON)
     }
 
     @Test fun `requesting and starting look the same`() {
@@ -27,9 +27,15 @@ class HomeStateTest {
         assertThat(connected(CaptureState.STARTING)).isEqualTo(HomeState.STARTING)
     }
 
-    @Test fun `running follows auto skip flag`() {
-        assertThat(connected(CaptureState.RUNNING, autoSkip = true)).isEqualTo(HomeState.AUTO_SKIP_ON)
-        assertThat(connected(CaptureState.RUNNING, autoSkip = false)).isEqualTo(HomeState.AUTO_SKIP_OFF)
+    @Test fun `running follows the mode running flag`() {
+        assertThat(connected(CaptureState.RUNNING, running = true)).isEqualTo(HomeState.MODE_ON)
+        assertThat(connected(CaptureState.RUNNING, running = false)).isEqualTo(HomeState.MODE_OFF)
+    }
+
+    @Test fun `running flag decides S6 or S7 for either mode`() {
+        // Cờ đã tính theo chế độ: AutoSkip bật hoặc 千音雅集 đang chơi là true, tạm dừng là false.
+        assertThat(connected(CaptureState.RUNNING, running = true)).isEqualTo(HomeState.MODE_ON)
+        assertThat(connected(CaptureState.IDLE, running = true)).isEqualTo(HomeState.READY)
     }
 
     @Test fun `last capture outcome is shown`() {

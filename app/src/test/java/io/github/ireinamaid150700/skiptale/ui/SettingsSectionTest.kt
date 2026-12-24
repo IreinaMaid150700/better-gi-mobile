@@ -33,6 +33,7 @@ import androidx.test.core.app.ActivityScenario
 import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
+import io.github.ireinamaid150700.skiptale.core.game.AppMode
 import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
@@ -60,6 +61,8 @@ class SettingsSectionTest : UiTestBase() {
                     settings = settings,
                     hideUid = hideUid,
                     accessibility = accessibility,
+                    mode = AppMode.AUTO_SKIP,
+                    onUseMode = {},
                     onOptionStrategyChange = { settings = settings.copy(optionStrategy = it) },
                     onDelayChange = { settings = settings.copy(delayBeforeChooseMs = it) },
                     onQuickSkipChange = { settings = settings.copy(quickSkip = it) },

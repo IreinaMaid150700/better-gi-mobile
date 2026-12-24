@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.core.game.AppMode
 import io.github.ireinamaid150700.skiptale.core.home.HomeState
 import io.github.ireinamaid150700.skiptale.core.home.SecondaryRow
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
@@ -18,6 +19,7 @@ import io.github.ireinamaid150700.skiptale.ui.components.StepCard
 
 /**
  * @property sharing đang chia sẻ màn hình; cần cho trường hợp Trợ năng mất giữa phiên mà vẫn phải dừng được.
+ * @property mode chế độ hiện tại; quyết định chữ của S6, S7.
  * @property showHelpLink máy có hạn chế cài đặt với app cài từ file APK (Android 13 trở lên).
  */
 data class SetupUiState(
@@ -25,6 +27,7 @@ data class SetupUiState(
     val secondary: SecondaryRow?,
     val sharing: Boolean,
     val showHelpLink: Boolean,
+    val mode: AppMode = AppMode.AUTO_SKIP,
 )
 
 class SetupActions(
@@ -81,7 +84,7 @@ private class SessionStyle(
     @param:StringRes val body: Int,
 )
 
-private fun sessionStyle(home: HomeState): SessionStyle? = when (home) {
+private fun sessionStyle(home: HomeState, mode: AppMode): SessionStyle? = when (home) {
     HomeState.NEED_ACCESSIBILITY -> null // SetupSteps
     HomeState.ACCESSIBILITY_NOT_RESPONDING -> SessionStyle(
         CardTone.WARNING, R.drawable.ic_status_error, R.string.accessibility_dead, R.string.accessibility_dead_body,
@@ -90,12 +93,15 @@ private fun sessionStyle(home: HomeState): SessionStyle? = when (home) {
         CardTone.NEUTRAL, R.drawable.ic_status_off, R.string.session_off, R.string.capture_hint,
     )
     HomeState.STARTING -> SessionStyle(CardTone.NEUTRAL, null, R.string.session_starting, R.string.capture_hint)
-    HomeState.AUTO_SKIP_OFF -> SessionStyle(
-        CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_ready, R.string.session_ready_body,
+    HomeState.MODE_OFF -> SessionStyle(
+        CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_ready,
+        if (mode == AppMode.MUSIC) R.string.session_ready_music_body else R.string.session_ready_body,
     )
-    HomeState.AUTO_SKIP_ON -> SessionStyle(
-        CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_on, R.string.session_on_body,
-    )
+    HomeState.MODE_ON -> if (mode == AppMode.MUSIC) {
+        SessionStyle(CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_on_music, R.string.session_on_music_body)
+    } else {
+        SessionStyle(CardTone.SUCCESS, R.drawable.ic_status_idle, R.string.session_on, R.string.session_on_body)
+    }
     HomeState.CAPTURE_REFUSED -> SessionStyle(
         CardTone.WARNING, R.drawable.ic_status_error, R.string.session_denied, R.string.session_denied_body,
     )
@@ -110,7 +116,7 @@ private fun sessionStyle(home: HomeState): SessionStyle? = when (home) {
 /** Gọi [StatusCard] ở đúng một chỗ: đổi trạng thái là đổi chữ của cùng một thẻ, nên TalkBack đọc lại. */
 @Composable
 private fun SessionCard(state: SetupUiState, actions: SetupActions) {
-    val style = sessionStyle(state.home) ?: return
+    val style = sessionStyle(state.home, state.mode) ?: return
     StatusCard(
         tone = style.tone,
         icon = style.icon,
@@ -126,7 +132,7 @@ private fun SessionCard(state: SetupUiState, actions: SetupActions) {
             }
             HomeState.READY -> AppButton(stringResource(R.string.start_capture), actions.start)
             HomeState.STARTING -> AppButton(stringResource(R.string.starting_button), onClick = {}, loading = true)
-            HomeState.AUTO_SKIP_OFF, HomeState.AUTO_SKIP_ON -> StopButton(actions)
+            HomeState.MODE_OFF, HomeState.MODE_ON -> StopButton(actions)
             HomeState.CAPTURE_REFUSED -> AppButton(stringResource(R.string.retry), actions.start)
             HomeState.START_FAILED -> {
                 AppButton(stringResource(R.string.retry), actions.start)

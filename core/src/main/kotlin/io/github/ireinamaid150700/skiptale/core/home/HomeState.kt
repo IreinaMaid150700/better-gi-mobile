@@ -53,11 +53,11 @@ enum class HomeState {
     /** S5 */
     STARTING,
 
-    /** S6 */
-    AUTO_SKIP_OFF,
+    /** S6: đang chia sẻ màn hình, chế độ hiện tại chưa chạy (AutoSkip tắt, hoặc 千音雅集 sẵn sàng hay tạm dừng). */
+    MODE_OFF,
 
-    /** S7 */
-    AUTO_SKIP_ON,
+    /** S7: đang chia sẻ màn hình, chế độ hiện tại đang chạy (AutoSkip bật, hoặc 千音雅集 đang tự chơi). */
+    MODE_ON,
 
     /** S8 */
     CAPTURE_REFUSED,
@@ -69,14 +69,17 @@ enum class HomeState {
     STOPPED_BY_SYSTEM,
 }
 
-/** Trợ năng xét trước; trong lúc chờ kết nối ([AccessibilityState.CONNECTING]) thì hiện theo phiên chia sẻ. */
-fun homeState(accessibility: AccessibilityState, capture: CaptureState, autoSkipEnabled: Boolean): HomeState = when {
+/**
+ * Trợ năng xét trước; trong lúc chờ kết nối ([AccessibilityState.CONNECTING]) thì hiện theo phiên chia sẻ.
+ * [modeRunning] là cờ "đang chạy" của chế độ hiện tại (xem [io.github.ireinamaid150700.skiptale.core.game.modeRunning]).
+ */
+fun homeState(accessibility: AccessibilityState, capture: CaptureState, modeRunning: Boolean): HomeState = when {
     accessibility == AccessibilityState.OFF -> HomeState.NEED_ACCESSIBILITY
     accessibility == AccessibilityState.NOT_RESPONDING -> HomeState.ACCESSIBILITY_NOT_RESPONDING
     else -> when (capture) {
         CaptureState.IDLE -> HomeState.READY
         CaptureState.REQUESTING, CaptureState.STARTING -> HomeState.STARTING
-        CaptureState.RUNNING -> if (autoSkipEnabled) HomeState.AUTO_SKIP_ON else HomeState.AUTO_SKIP_OFF
+        CaptureState.RUNNING -> if (modeRunning) HomeState.MODE_ON else HomeState.MODE_OFF
         CaptureState.REFUSED -> HomeState.CAPTURE_REFUSED
         CaptureState.START_FAILED -> HomeState.START_FAILED
         CaptureState.STOPPED_BY_SYSTEM -> HomeState.STOPPED_BY_SYSTEM

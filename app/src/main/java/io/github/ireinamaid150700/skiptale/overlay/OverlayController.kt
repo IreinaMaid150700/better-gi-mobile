@@ -8,6 +8,7 @@ import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -28,7 +29,9 @@ import io.github.ireinamaid150700.skiptale.core.game.BubbleOwner
 import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.game.bubbleOwner
+import io.github.ireinamaid150700.skiptale.core.geometry.BubblePlacement
 import io.github.ireinamaid150700.skiptale.core.geometry.ScreenBox
+import io.github.ireinamaid150700.skiptale.core.music.MusicSessionState
 import io.github.ireinamaid150700.skiptale.core.music.MusicShownState
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.music.MeasureStatus
@@ -50,7 +53,10 @@ import kotlin.math.roundToInt
  * Nút nổi: một bong bóng trắng [BUBBLE_DP] dp, một icon ở giữa báo trạng thái của phần đang nhận cú chạm ([bubbleOwner]).
  * Chạm: bật/tắt tự động; khi công cụ Đo 千音雅集 đang bật thì bắt đầu hoặc dừng một lần đo; ở chế độ 千音雅集 hoặc khi công
  * cụ Tự chơi thử đang bật thì chuyển cho [MusicPlay]. Giữ lâu: mở SkipTale. Kéo: đổi vị trí, không lưu; mỗi lần hiện
- * đặt lại ở mép phải. Vị trí nút được ghi vào [AppState.bubbleBounds].
+ * đặt lại ở vị trí mặc định ([BubblePlacement.defaultPosition]). Ở chế độ 千音雅集, thả nút sau khi kéo hoặc bắt đầu chơi
+ * mà nút giao vùng cấm thì nút về vị trí mặc định. Vị trí nút được ghi vào [AppState.bubbleBounds].
+ * Nhờ `FLAG_LAYOUT_IN_SCREEN` và `layoutInDisplayCutoutMode` (ALWAYS từ API 30, SHORT_EDGES từ API 28), `lp.x`, `lp.y` và
+ * [AppState.bubbleBounds] là tọa độ màn hình thật, không bị đẩy lệch bởi tai thỏ.
  * Cửa sổ `TYPE_ACCESSIBILITY_OVERLAY` của [service] nên không cần quyền hiển thị đè.
  * Mọi hàm gọi trên main thread, sau `onServiceConnected`.
  */
@@ -76,12 +82,20 @@ class OverlayController(private val service: AccessibilityService) {
             size,
             size,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = startX
             y = startY
+            // Tọa độ tính trên cả màn hình thật; không cho hệ thống đẩy cửa sổ ra khỏi vùng tai thỏ (như UidCoverController).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         val icon = ImageView(service).apply {
             layoutParams = FrameLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP), Gravity.CENTER)
@@ -106,6 +120,7 @@ class OverlayController(private val service: AccessibilityService) {
         params = lp
         publishBounds()
         observeStatus(bubble, circle, icon)
+        observePlaying()
     }
 
     /** Ghi vị trí hiện tại của nút vào [AppState.bubbleBounds]; nút không hiện thì ghi `null`. */
@@ -155,12 +170,52 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     /**
-     * Vị trí khi hiện: mép phải, giữa chiều cao của màn hình ngang, vì game chạy ngang.
-     * Lúc máy đang dọc, nút nằm ngoài màn hình và hiện lại khi xoay ngang.
+     * Vị trí khi hiện ([BubblePlacement.defaultPosition]): mép phải nút cách mép phải màn 24 dp, tâm nút ở giữa chiều cao
+     * của màn hình ngang, vì game chạy ngang. Lúc máy đang dọc, nút nằm ngoài màn hình và hiện lại khi xoay ngang.
      */
-    private fun startPosition(sizePx: Int): Pair<Int, Int> {
+    private fun startPosition(sizePx: Int): Pair<Int, Int> = placement().defaultPosition(sizePx)
+
+    /** Màn ngang: cạnh dài là chiều rộng, cạnh ngắn là chiều cao, kể cả khi máy đang dọc. */
+    private fun placement(): BubblePlacement {
         val (w, h) = ScreenMetrics.realSize(service)
-        return (max(w, h) - sizePx) to ((min(w, h) - sizePx) / 2)
+        return BubblePlacement(max(w, h), min(w, h), service.resources.displayMetrics.density)
+    }
+
+    /** Phần đang nhận cú chạm là phiên tự chơi, nên vùng cấm của nút nổi có hiệu lực. */
+    private fun forbiddenZonesApply(): Boolean =
+        bubbleOwner(SettingsRepository.get(service).mode.value, AppState.exclusiveTool.value) == BubbleOwner.MUSIC_PLAY
+
+    /**
+     * Nút đang giao vùng cấm thì đưa về vị trí mặc định và ghi một dòng log ([reason] là lúc nào). Chỉ xét khi máy đang
+     * ngang và phần nhận chạm là phiên tự chơi; ghi lại [AppState.bubbleBounds] sau khi đổi vị trí.
+     */
+    private fun resetIfForbidden(reason: String) {
+        val view = root ?: return
+        val lp = params ?: return
+        val (w, h) = ScreenMetrics.realSize(service)
+        if (w <= h || !forbiddenZonesApply()) return
+        val placement = placement()
+        if (!placement.intersectsForbidden(lp.x, lp.y, lp.width)) return
+        val (x, y) = placement.defaultPosition(lp.width)
+        AppLog.i("bubble in a forbidden zone at ${lp.x},${lp.y} ($reason): back to default $x,$y")
+        lp.x = x
+        lp.y = y
+        try {
+            windowManager.updateViewLayout(view, lp)
+        } catch (e: IllegalArgumentException) {
+            AppLog.w("overlay already removed")
+        }
+        publishBounds()
+    }
+
+    /** Phiên tự chơi chuyển sang đang chơi mà nút đang giao vùng cấm thì nút về vị trí mặc định. */
+    private fun observePlaying() {
+        val s = scope ?: return
+        s.launch {
+            AppState.musicSession.collect { session ->
+                if (session == MusicSessionState.PLAYING) resetIfForbidden("start of play")
+            }
+        }
     }
 
     /**
@@ -272,7 +327,7 @@ class OverlayController(private val service: AccessibilityService) {
                 }
                 MotionEvent.ACTION_UP -> {
                     mainHandler.removeCallbacks(openAppOnLongPress)
-                    if (!dragging && !longPressed) v.performClick()
+                    if (dragging) resetIfForbidden("drop") else if (!longPressed) v.performClick()
                 }
                 MotionEvent.ACTION_CANCEL -> mainHandler.removeCallbacks(openAppOnLongPress)
             }
