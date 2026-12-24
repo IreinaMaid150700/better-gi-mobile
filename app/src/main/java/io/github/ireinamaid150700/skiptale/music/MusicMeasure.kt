@@ -316,6 +316,7 @@ object MusicMeasure {
                             ProbeSkipReason.COLUMNS_CHANGED -> "upper columns differ from the baseline, no falling note seen"
                             ProbeSkipReason.NEVER_STILL -> "columns never still long enough before probing time ran out"
                             ProbeSkipReason.NO_TIME_LEFT -> "columns still too late for a probe"
+                            ProbeSkipReason.NOT_COUNTDOWN -> "combo did not read 0, not the countdown"
                         }
                         recorder?.event(System.nanoTime(), "probes skipped ${action.reason.name}: $why")
                         AppLog.i("music measure probes skipped ${action.reason.name}: $why")

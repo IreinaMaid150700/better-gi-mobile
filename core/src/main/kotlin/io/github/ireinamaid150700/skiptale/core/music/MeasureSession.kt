@@ -26,6 +26,8 @@ enum class MeasurePhase {
  *   chỉ 2 ngón, nên không chạm tới cử chỉ ba ngón của ColorOS.
  * @property baselineStillMs nền chỉ được nhận khi nửa trên cột yên liên tục chừng này ms. Phải lâu hơn thời gian một
  *   nốt đi qua nửa trên cột (khoảng 290 ms), để quãng hở giữa hai nốt khi bài đang chạy không bị nhận nhầm là nền.
+ * @property probeSameLaneGapMs hai lần chạm thử vào cùng một làn cách nhau (tính từ lúc gửi) ít nhất chừng này ms: game cần
+ *   thời gian để ánh sáng của lần trước tắt, nếu không vành trong còn sáng sẽ lẫn vào lần sau.
  * @property fallSteps số bước dời xuống liền nhau ở một làn để coi là có nốt rơi ([NoteFallDetector]).
  * @property columnWindowsMs các cửa sổ ghi cột thô, tính từ lúc bắt đầu ghi: mỗi cửa sổ `[bắt đầu, bắt đầu + dài)`.
  *   Mọi khung trong cửa sổ được đưa cho ngân sách ảnh, và ngân sách chọn khung nào được lưu theo [columnPlan]: một đợt
@@ -40,6 +42,7 @@ data class MeasureConfig(
     val probePairs: List<List<Int>> = listOf(listOf(0, 3), listOf(1, 4), listOf(2, 5)),
     val probeTimeoutMs: Long = 400,
     val probeGapMs: Long = 150,
+    val probeSameLaneGapMs: Long = 400,
     val probeMaxMs: Long = 3_500,
     val noteDelta: Float = 60f,
     val visibleDotMin: Int = 180,
@@ -79,6 +82,12 @@ enum class ProbeSkipReason {
 
     /** Nền yên quá muộn, không còn đủ thời gian cho một lần chạm thử. */
     NO_TIME_LEFT,
+
+    /**
+     * Khung hiện tại không đọc được combo đúng "0" ([ComboReading.Value] 0), trước khi chạm lần nào: không phải lúc đếm
+     * ngược (lúc đếm ngược combo hiện "0"; giữa bài combo về 0 thì ẩn, không hiện "0"; ngoài màn chơi không có nhãn).
+     */
+    NOT_COUNTDOWN,
 }
 
 /** Việc phần Android phải làm sau mỗi lần gọi [MeasureSession]. */
@@ -162,6 +171,7 @@ sealed interface MeasureAction {
 class MeasureSession(
     private val nowNanos: () -> Long,
     private val config: MeasureConfig = MeasureConfig(),
+    private val readCombo: (RgbaFrame) -> ComboReading = ComboReader()::read,
 ) {
     /** Cách ngân sách ảnh chọn khung cột ([MeasureConfig.columnPlan]). */
     val columnPlan: ColumnPlan get() = config.columnPlan()
@@ -211,6 +221,9 @@ class MeasureSession(
     private var nextProbeId = 1
     private var nextProbeAt = 0L
     private var pending: PendingProbe? = null
+
+    /** Lúc gửi lần chạm thử gần nhất vào từng làn; làn chưa chạm thì chưa có mục. */
+    private val lastTapAt = HashMap<Int, Long>()
 
     // Ghi
     private var recordingAt = 0L
@@ -267,7 +280,7 @@ class MeasureSession(
         out += MeasureAction.Sample(sample)
         if (lanesVisible(sample)) lastLanesSeenAt = now
         when (phase) {
-            MeasurePhase.PROBING -> probe(sample, now, out)
+            MeasurePhase.PROBING -> probe(sample, readCombo(frame), now, out)
             MeasurePhase.RECORDING -> record(now, out)
             MeasurePhase.FINDING_LANES -> Unit
         }
@@ -302,10 +315,16 @@ class MeasureSession(
         return (0 until lanes).count { sample.dotMin(it) >= config.visibleDotMin } >= config.visibleLanesMin
     }
 
-    private fun probe(sample: FrameSample, now: Long, out: MutableList<MeasureAction>) {
+    private fun probe(sample: FrameSample, combo: ComboReading, now: Long, out: MutableList<MeasureAction>) {
         val lanes = requireNotNull(layout).xs.size
         if (requireNotNull(falls).offer(sample)) {
             endProbing(now, ProbeSkipReason.NOTES_FALLING, out)
+            return
+        }
+        // Chỉ chạm lúc đếm ngược (combo hiện "0"): khung khác thì không bắt đầu lần chạm nào, và nếu chưa chạm lần nào thì thôi chạm thử.
+        val countdown = combo == ComboReading.Value(0)
+        if (!countdown && nextProbeId == 1) {
+            endProbing(now, ProbeSkipReason.NOT_COUNTDOWN, out)
             return
         }
         val ring = RingFrame(sample.timestampNanos, sample.ringInner)
@@ -343,10 +362,11 @@ class MeasureSession(
             endProbing(now, reason, out)
             return
         }
-        if (pending == null && now >= nextProbeAt) {
+        if (pending == null && now >= nextProbeAt && countdown && sameLaneGapPassed(plan.first().first, now)) {
             val (pair, hold) = plan.removeFirst()
             val usable = pair.filter { it < lanes }
             val sentAt = nowNanos()
+            usable.forEach { lastTapAt[it] = sentAt }
             val references = usable.associateWith { LaneLight.reference(recentRings, it, sentAt) }
             val p = PendingProbe(nextProbeId++, usable, hold, sentAt, references)
             pending = p
@@ -429,6 +449,10 @@ class MeasureSession(
         }
         plannedProbes = plan.size
     }
+
+    /** Mọi làn của [pair] đã quá [MeasureConfig.probeSameLaneGapMs] kể từ lần chạm thử trước vào làn đó. */
+    private fun sameLaneGapPassed(pair: List<Int>, now: Long): Boolean =
+        pair.all { lane -> lastTapAt[lane]?.let { now - it >= config.probeSameLaneGapMs * NS_PER_MS } ?: true }
 
     private fun probeTimeUp(now: Long) = now - lanesFoundAt > config.probeMaxMs * NS_PER_MS
 
