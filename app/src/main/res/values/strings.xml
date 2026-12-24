@@ -96,7 +96,7 @@
     <string name="play_test_level">Mức của lần chơi tới: %1$+d ms</string>
     <string name="play_test_level_chip">%1$+d</string>
     <string name="play_test_replay">Chơi lại mức %1$+d ms</string>
-    <string name="play_test_auto_next">Lần chơi tới hết bài thì app tự chuyển sang mức kế tiếp theo thứ tự 0, −30, +30, −60, +60. Dừng trước khi hết bài thì giữ mức.</string>
+    <string name="play_test_auto_next">Lần chơi tới hết bài thì app tự chuyển sang mức kế tiếp theo thứ tự 0, -30, +30, -60, +60. Dừng trước khi hết bài thì giữ mức.</string>
     <string name="play_test_break_switch">Ngắt thử ở lần chơi tới</string>
     <string name="play_test_break_note">Cứ nốt giữ thứ hai dài từ 0,4 giây thì ngắt lượt một lần ở giữa nốt. Lần chơi ngắt thử không đổi mức, và công tắc tự tắt sau khi chơi tới hết bài.</string>
     <string name="play_test_state_ready">Sẵn sàng: chạm nút nổi trong màn chơi để bắt đầu.</string>

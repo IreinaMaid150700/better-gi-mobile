@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -211,6 +212,8 @@ class DiagnosticsTest : UiTestBase() {
         }
         compose.onNodeWithText("+30").assertIsSelected()
         compose.onNodeWithText("-45").assertIsNotSelected()
+        compose.onNodeWithText("+30").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        compose.onNodeWithText("+30").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("+30 ms")))
         compose.onNodeWithText("-45").performClick()
         assertThat(picked).containsExactly(-45)
         compose.onNodeWithText("Mức của lần chơi tới: +30 ms").assertExists()

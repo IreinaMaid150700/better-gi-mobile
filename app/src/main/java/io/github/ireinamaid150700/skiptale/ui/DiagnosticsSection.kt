@@ -3,7 +3,21 @@ package io.github.ireinamaid150700.skiptale.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +37,7 @@ import io.github.ireinamaid150700.skiptale.ui.components.InlineMessage
 import io.github.ireinamaid150700.skiptale.ui.components.ScreenColumn
 import io.github.ireinamaid150700.skiptale.ui.components.SectionCard
 import io.github.ireinamaid150700.skiptale.ui.components.SwitchRow
+import io.github.ireinamaid150700.skiptale.ui.components.cardBorder
 import io.github.ireinamaid150700.skiptale.ui.theme.Spacing
 import java.util.Locale
 
@@ -105,15 +120,12 @@ fun DiagnosticsSection(
             }
             Text(stringResource(R.string.play_test_level, levels.current), style = MaterialTheme.typography.bodyMedium)
             FlowRow(
+                Modifier.selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 for (level in TEST_LEVELS_MS) {
-                    FilterChip(
-                        selected = level == levels.current,
-                        onClick = { onPickLevel(level) },
-                        label = { Text(stringResource(R.string.play_test_level_chip, level)) },
-                    )
+                    LevelChip(level, selected = level == levels.current, onClick = { onPickLevel(level) })
                 }
             }
             val last = levels.lastPlayed
@@ -204,5 +216,36 @@ private fun MeasureFinished(summary: MeasureSummary) {
     }
     if (summary.probes.isNotEmpty()) {
         CardNote(stringResource(R.string.measure_probes, summary.probes.count { it.roundTripMs != null }, summary.probes.size))
+    }
+}
+
+/**
+ * Chip chọn mức: chọn một trong nhiều nên vai trò RadioButton (`FilterChip` báo là ô đánh dấu), một đích chạm duy nhất,
+ * cùng kiểu `ModeChip` của màn Thử chạm. Chữ hiện là mức có dấu; nhãn đọc màn hình thêm đơn vị ms.
+ */
+@Composable
+private fun LevelChip(levelMs: Int, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val spoken = stringResource(R.string.music_offset_signed, levelMs)
+    Surface(
+        shape = FilterChipDefaults.shape,
+        color = if (selected) colors.secondaryContainer else Color.Transparent,
+        border = if (selected) null else cardBorder(),
+        modifier = Modifier.minimumInteractiveComponentSize(),
+    ) {
+        Row(
+            Modifier
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+                .semantics { contentDescription = spoken }
+                .heightIn(min = 32.dp)
+                .padding(horizontal = Spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.play_test_level_chip, levelMs),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            )
+        }
     }
 }
