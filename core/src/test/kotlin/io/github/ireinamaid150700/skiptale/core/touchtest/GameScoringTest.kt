@@ -186,19 +186,65 @@ class GameScoringTest {
         val r = score(log)
         assertThat(r.failedCriteria.map { it.code }).contains(CriterionCode.GAME_UNEXPLAINED_CANCELS)
         assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(1.0)
-        assertThat(r.measured(CriterionCode.GAME_NO_CANCEL_EVENTS)).isEqualTo(1.0)
-        assertThat(r.status(CriterionCode.GAME_NO_CANCEL_EVENTS)).isEqualTo(CriterionStatus.INFO)
+        assertThat(r.measured(CriterionCode.GAME_CANCEL_EVENTS)).isEqualTo(1.0)
+        assertThat(r.status(CriterionCode.GAME_CANCEL_EVENTS)).isEqualTo(CriterionStatus.INFO)
         assertThat(r.systemCanceledEvents).isEqualTo(1)
         assertThat(r.measured(CriterionCode.GAME_CANCEL_EVENTS_PER_MINUTE)).isWithin(1e-9).of(1 / (endAfterMs / 60_000.0))
     }
 
-    @Test fun `a cancelled gesture without a cancel event is reference only and part three passes`() {
+    /** Cử chỉ nhấn làn 1 (100 ms) của [SMALL_GAME] bị hủy, `onCancelled` tới lúc [resultMs] sau đầu bài. */
+    private fun FakeLog.cancelGestureAt(resultMs: Long) {
+        gestures[1] = gestures[1].copy(outcome = GestureOutcome.CANCELLED, resultNanos = g0 + resultMs * NS_PER_MS)
+    }
+
+    @Test fun `a cancelled gesture without an explanation fails part three and is still counted for reference`() {
         val log = FakeLog(SMALL_GAME, g0)
         log.gestures[1] = log.gestures[1].copy(outcome = GestureOutcome.CANCELLED)
         val r = score(log)
-        assertThat(r.measured(CriterionCode.GAME_NO_CANCELLED_GESTURES)).isEqualTo(1.0)
-        assertThat(r.status(CriterionCode.GAME_NO_CANCELLED_GESTURES)).isEqualTo(CriterionStatus.INFO)
+        assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)).isEqualTo(1.0)
+        assertThat(r.status(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)).isEqualTo(CriterionStatus.FAILED)
+        assertThat(r.measured(CriterionCode.GAME_CANCELLED_GESTURES)).isEqualTo(1.0)
+        assertThat(r.status(CriterionCode.GAME_CANCELLED_GESTURES)).isEqualTo(CriterionStatus.INFO)
+        assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.FAILED)
+        assertThat(r.verdict).isEqualTo(Verdict.FAILED)
+    }
+
+    @Test fun `a cancelled gesture with an unavoidable record in the 50 ms before does not fail part three`() {
+        val log = FakeLog(SMALL_GAME, g0)
+        log.cancelGestureAt(140)
+        val r = score(log, listOf(unavoidableAt(100)))
+        assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)).isEqualTo(0.0)
+        assertThat(r.status(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)).isEqualTo(CriterionStatus.PASSED)
+        assertThat(r.measured(CriterionCode.GAME_CANCELLED_GESTURES)).isEqualTo(1.0)
         assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
+    }
+
+    @Test fun `an unavoidable record 60 ms before the cancelled gesture does not explain it`() {
+        val log = FakeLog(SMALL_GAME, g0)
+        log.cancelGestureAt(160)
+        val r = score(log, listOf(unavoidableAt(100)))
+        assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)).isEqualTo(1.0)
+        assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.FAILED)
+    }
+
+    @Test fun `a cancelled gesture 45 ms after an explained cancel event is explained by it`() {
+        val log = FakeLog(SMALL_GAME, g0)
+        log.cancelAt(130)
+        log.cancelGestureAt(175)
+        // Dòng UNAVOIDABLE cách onCancelled 75 ms, quá xa; sự kiện hủy lúc 130 có nó 30 ms trước nên đã giải thích.
+        val r = score(log, listOf(unavoidableAt(100)))
+        assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(0.0)
+        assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)).isEqualTo(0.0)
+        assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
+    }
+
+    @Test fun `an unexplained cancel event does not explain the cancelled gesture after it`() {
+        val log = FakeLog(SMALL_GAME, g0)
+        log.cancelAt(130)
+        log.cancelGestureAt(175)
+        val r = score(log)
+        assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(1.0)
+        assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)).isEqualTo(1.0)
     }
 
     @Test fun `a rejected gesture fails part three`() {
@@ -207,7 +253,7 @@ class GameScoringTest {
         val r = score(log)
         assertThat(r.measured(CriterionCode.GAME_REJECTED_GESTURES)).isEqualTo(1.0)
         assertThat(r.status(CriterionCode.GAME_REJECTED_GESTURES)).isEqualTo(CriterionStatus.FAILED)
-        assertThat(r.measured(CriterionCode.GAME_NO_CANCELLED_GESTURES)).isEqualTo(0.0)
+        assertThat(r.measured(CriterionCode.GAME_CANCELLED_GESTURES)).isEqualTo(0.0)
         assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.FAILED)
     }
 
@@ -217,8 +263,8 @@ class GameScoringTest {
         val r = score(log, listOf(unavoidableAt(600)))
         assertThat(r.measured(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(0.0)
         assertThat(r.status(CriterionCode.GAME_UNEXPLAINED_CANCELS)).isEqualTo(CriterionStatus.PASSED)
-        assertThat(r.measured(CriterionCode.GAME_NO_CANCEL_EVENTS)).isEqualTo(1.0)
-        assertThat(r.status(CriterionCode.GAME_NO_CANCEL_EVENTS)).isEqualTo(CriterionStatus.INFO)
+        assertThat(r.measured(CriterionCode.GAME_CANCEL_EVENTS)).isEqualTo(1.0)
+        assertThat(r.status(CriterionCode.GAME_CANCEL_EVENTS)).isEqualTo(CriterionStatus.INFO)
         assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
         assertThat(r.dodge).isEqualTo(expectedDodge(PartStatus.PASSED, 1, 0, three = 1 to 1))
         assertThat(r.systemCanceledEvents).isEqualTo(1)
@@ -262,11 +308,19 @@ class GameScoringTest {
             log.touches[1] = log.touches[1].copy(pointerId = id)
             return score(log)
         }
-        assertThat(withPointer(9).measured(CriterionCode.GAME_MAX_POINTER_ID)).isEqualTo(9.0)
+        assertThat(withPointer(9).measured(CriterionCode.GAME_MAX_APP_POINTER_ID)).isEqualTo(9.0)
         assertThat(withPointer(9).partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
-        assertThat(withPointer(10).measured(CriterionCode.GAME_MAX_POINTER_ID)).isEqualTo(10.0)
-        assertThat(withPointer(10).status(CriterionCode.GAME_MAX_POINTER_ID)).isEqualTo(CriterionStatus.FAILED)
+        assertThat(withPointer(10).measured(CriterionCode.GAME_MAX_APP_POINTER_ID)).isEqualTo(10.0)
+        assertThat(withPointer(10).status(CriterionCode.GAME_MAX_APP_POINTER_ID)).isEqualTo(CriterionStatus.FAILED)
         assertThat(withPointer(10).partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.FAILED)
+    }
+
+    @Test fun `a hand touch with a high pointer id does not count toward the app pointer id`() {
+        val log = FakeLog(SMALL_GAME, g0)
+        log.touches += log.touches[1].copy(pointerId = 12, toolType = TOOL_TYPE_FINGER, eventNanos = g0 + 700 * NS_PER_MS)
+        // Mã ngón lớn nhất của các cú chạm app gửi trong SMALL_GAME là 2; cú chạm tay mã 12 không được tính.
+        assertThat(score(log).measured(CriterionCode.GAME_MAX_APP_POINTER_ID)).isEqualTo(2.0)
+        assertThat(score(log).status(CriterionCode.GAME_MAX_APP_POINTER_ID)).isEqualTo(CriterionStatus.PASSED)
     }
 
     @Test fun `the csv has the dodge row before the verdict`() {
@@ -535,5 +589,61 @@ class GameScoringTest {
         assertThat(r.measured(CriterionCode.GAME_MAX_DELAY_MS)).isNull()
         assertThat(r.measured(CriterionCode.GAME_MAX_SHORT_OF_MIN_MS)).isNull()
         assertThat(r.criteria.single { it.code == CriterionCode.GAME_MAX_DELAY_MS }.status).isEqualTo(CriterionStatus.INFO)
+    }
+
+    /**
+     * Bài 3 cho bóng hủy: làn 0 giữ 0..600; làn 1 nốt ngắn 100..150; làn 2 nốt ngắn 300..350; mọi ngón nhả ở 600; làn 3
+     * nốt ngắn 800..850; làn 2 nốt giữ 1000..1300; làn 0 nốt ngắn 1500..1550.
+     */
+    private val SHADOW_GAME = Scenario(
+        TouchTestPart.GAME, 1,
+        listOf(
+            LaneChange(0, 0, true, PressKind.HOLD), LaneChange(100, 1, true, PressKind.SHORT), LaneChange(150, 1, false),
+            LaneChange(300, 2, true, PressKind.SHORT), LaneChange(350, 2, false), LaneChange(600, 0, false),
+            LaneChange(800, 3, true, PressKind.SHORT), LaneChange(850, 3, false),
+            LaneChange(1000, 2, true, PressKind.HOLD), LaneChange(1300, 2, false),
+            LaneChange(1500, 0, true, PressKind.SHORT), LaneChange(1550, 0, false),
+        ),
+    )
+
+    /**
+     * Log của [SHADOW_GAME] có sự kiện hủy của hệ thống lúc 120 ms (đã giải thích bởi [shadowRules]); như trên máy, màn thử
+     * không nhận gì nữa tới khi mọi ngón nhả lúc 600 ms (mất nhả làn 1, nốt làn 2 lúc 300 và nhả làn 0).
+     */
+    private fun shadowLog(): FakeLog {
+        val log = FakeLog(SHADOW_GAME, g0)
+        val cancel = log.touches[1].copy(action = TouchAction.CANCEL, flags = 0x820, eventNanos = g0 + 120 * NS_PER_MS, handledNanos = g0 + 123 * NS_PER_MS)
+        for (i in 5 downTo 2) log.touches.removeAt(i)
+        log.touches.add(2, cancel)
+        return log
+    }
+
+    private val shadowRules = listOf(unavoidableAt(110))
+
+    @Test fun `a note lost in the cancel shadow does not fail part three and is counted as lost in that shadow`() {
+        val r = score(shadowLog(), shadowRules, SHADOW_GAME)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
+        assertThat(r.measured(CriterionCode.GAME_PRESSES_LOST_IN_SHADOW)).isEqualTo(1.0)
+        assertThat(r.status(CriterionCode.GAME_PRESSES_LOST_IN_SHADOW)).isEqualTo(CriterionStatus.INFO)
+        assertThat(r.cancelShadows).containsExactly(
+            CancelShadow(TouchTestPart.GAME, g0 + 120 * NS_PER_MS, g0 + 600 * NS_PER_MS, cancels = 1, lostPresses = 1),
+        )
+    }
+
+    @Test fun `a note lost after every finger is released fails part three`() {
+        val log = shadowLog()
+        log.touches.removeAll { it.lane == 3 } // nốt làn 3 lúc 800 ms, sau khi mọi ngón đã nhả lúc 600 ms
+        val r = score(log, shadowRules, SHADOW_GAME)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(2.0)
+        assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.FAILED)
+    }
+
+    @Test fun `the csv lists each cancel shadow with its lost presses`() {
+        val log = shadowLog()
+        val sb = StringBuilder()
+        writeTouchTestCsv(sb, emptyList(), emptyList(), log.gestures, log.touches, emptyList(), score(log, shadowRules, SHADOW_GAME), shadowRules)
+        val rows = sb.toString().split('\n').filter { it.startsWith("cancel_shadow,") }
+        assertThat(rows).containsExactly("cancel_shadow,GAME,${g0 + 120 * NS_PER_MS},${g0 + 600 * NS_PER_MS},1,1")
     }
 }

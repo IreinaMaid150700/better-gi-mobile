@@ -95,6 +95,21 @@ class TouchTestCsvTest {
         assertThat(g).startsWith("gesture,TAPS,0,500000000,0,1,1,0:D@1;2:U@31,CANCELLED,508000000")
     }
 
+    @Test fun `gesture row ends with the planned send time, empty when there is none, and reads back`() {
+        val g = GestureRecord(
+            TouchTestPart.GAME, 7, 1_005_000_000, 0, 1, 1, listOf(PlannedChange(0, true, 0)), GestureOutcome.COMPLETED,
+            1_010_000_000, dueNanos = 1_000_000_000,
+        )
+        val sb = StringBuilder()
+        writeTouchTestCsv(sb, emptyList(), emptyList(), listOf(g, g.copy(id = 8, dueNanos = null)), emptyList(), emptyList(),
+            TouchTestScorer.score(legacyInput(LANE_POINTS, GENERATED_TAPS, SMALL_RANDOM, emptyList(), emptyList(), emptyList(), emptyMap(), null, true)))
+        val rows = sb.toString().split('\n').filter { it.startsWith("gesture,") }
+        assertThat(rows[0]).endsWith(",0,0,1000000000")
+        assertThat(rows[1]).endsWith(",0,0,")
+        val back = CsvLog(CsvLog.parseCsv(rows.joinToString("\n")))
+        assertThat(back.kind("gesture").map { back.gesture(it).dueNanos }).containsExactly(1_000_000_000L, null).inOrder()
+    }
+
     @Test fun `touch row has every field`() {
         val t = write(emptyList()).kind("touch").first()
         // part,eventNanos,handledNanos,action,pointerId,pointerCount,x,y,lane,distancePx,deviceId,toolType,flags,pressure
@@ -131,8 +146,8 @@ class TouchTestCsvTest {
         writeTouchTestCsv(sb, emptyList(), emptyList(), log.gestures, log.touches, emptyList(), report)
         val rows = sb.toString().split('\n').filter { it.startsWith("gesture,") }
         assertThat(rows[3]).contains("0:U@1;0:D@1;2:D@1")
-        assertThat(rows[3]).endsWith(",1,2")
-        assertThat(rows[0]).endsWith(",0,0")
+        assertThat(rows[3]).endsWith(",1,2,")
+        assertThat(rows[0]).endsWith(",0,0,")
         assertThat(sb.toString()).contains("\nbreaks_per_minute,1,1\n")
         assertThat(sb.toString()).contains("criterion,RUN_MAX_NEW_PRESSES,,INFO,2,,COUNT")
     }

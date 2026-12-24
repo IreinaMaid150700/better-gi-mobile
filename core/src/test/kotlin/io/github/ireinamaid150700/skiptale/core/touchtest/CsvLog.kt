@@ -48,7 +48,8 @@ class CsvLog(val rows: List<List<String>>) {
     private fun String.toLaneMs(): Map<Int, Long> =
         if (isEmpty()) emptyMap() else split(';').associate { it.substringBefore(':').toInt() to it.substringAfter(':').toLong() }
 
-    private fun gesture(c: List<String>) = GestureRecord(
+    /** Một dòng `gesture`; log ghi trước khi có cột `dueNanos` thì `dueNanos` là `null`. */
+    fun gesture(c: List<String>) = GestureRecord(
         part = TouchTestPart.valueOf(c[1]), id = c[2].toLong(), sentNanos = c[3].toLong(),
         heldBefore = c[4].toInt(), heldAfter = c[5].toInt(), strokeCount = c[6].toInt(),
         changes = if (c[7].isEmpty()) emptyList() else c[7].split(';').map { t ->
@@ -58,6 +59,7 @@ class CsvLog(val rows: List<List<String>>) {
         },
         outcome = c[8].takeIf { it.isNotEmpty() }?.let { GestureOutcome.valueOf(it) },
         resultNanos = c[9].toLongOrNull(), runBreak = c[10] == "1", newPressesInRun = c[11].toInt(),
+        dueNanos = c.getOrNull(12)?.toLongOrNull(),
     )
 
     private fun touch(c: List<String>) = TouchRecord(

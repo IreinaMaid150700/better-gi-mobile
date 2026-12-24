@@ -91,17 +91,28 @@ enum class CriterionCode {
      */
     GAME_UNEXPLAINED_CANCELS,
 
+    /**
+     * Bài 3: số cử chỉ bị hủy (`onCancelled`) không giải thích được (phải bằng 0). Một cử chỉ bị hủy giải thích được khi
+     * trong [UNAVOIDABLE_LOOKBACK_MS] trước lúc nhận `onCancelled` có dòng UNAVOIDABLE của Bài 3, hoặc có sự kiện hủy
+     * của Bài 3 đã giải thích được (xem [GAME_UNEXPLAINED_CANCELS]). Cử chỉ bị hủy ở chỗ khác là dấu hiệu lỗi của bộ điều
+     * khiển, ví dụ cử chỉ nối tiếp không khớp các nét đang giữ.
+     */
+    GAME_UNEXPLAINED_CANCELLED_GESTURES,
+
     /** Bài 3: số cử chỉ bị từ chối (phải bằng 0). */
     GAME_REJECTED_GESTURES,
 
-    /** Bài 3: `pointerId` lớn nhất trong các cú chạm không phải tay người (phải không quá [MAX_POINTER_ID]). */
-    GAME_MAX_POINTER_ID,
+    /**
+     * Bài 3: `pointerId` lớn nhất trong các cú chạm do app gửi, không tính chạm tay người (phải không quá
+     * [MAX_POINTER_ID]).
+     */
+    GAME_MAX_APP_POINTER_ID,
 
-    /** Bài 3, tham khảo: số cử chỉ bị hủy (không tính cử chỉ bị từ chối). */
-    GAME_NO_CANCELLED_GESTURES,
+    /** Bài 3, tham khảo: số cử chỉ bị hủy (không tính cử chỉ bị từ chối), kể cả cử chỉ giải thích được. */
+    GAME_CANCELLED_GESTURES,
 
     /** Bài 3, tham khảo: tổng số sự kiện CANCEL màn thử nhận được, mỗi sự kiện tính một lần. */
-    GAME_NO_CANCEL_EVENTS,
+    GAME_CANCEL_EVENTS,
 
     /** Bài 3: số chỗ thứ tự nhấn/nhả lệch kịch bản (phải bằng 0). Lần nhấn bị bỏ có ghi nhận không tính là lệch. */
     GAME_ORDER_MATCHES,
@@ -130,6 +141,12 @@ enum class CriterionCode {
     /** Bài 3, tham khảo: số sự kiện hủy màn thử nhận được mỗi phút, trung bình; mỗi sự kiện tính một lần. */
     GAME_CANCEL_EVENTS_PER_MINUTE,
 
+    /**
+     * Bài 3, tham khảo: tổng số lần nhấn bị mất trong các bóng hủy của Bài 3 (xem [CancelShadow]); từng bóng nằm ở
+     * [TouchTestReport.cancelShadows].
+     */
+    GAME_PRESSES_LOST_IN_SHADOW,
+
     /** Một bài đã lên kế hoạch mà chưa chạy, khi lần chạy không bị gián đoạn; `part` là bài đó. */
     PART_NOT_RUN,
 }
@@ -148,6 +165,24 @@ data class DodgeSummary(
     val cancelEvents: Int,
     val unexplainedCancels: Int,
     val unavoidableCancels: List<UnavoidableCancels>,
+)
+
+/**
+ * Một bóng hủy của bài 2 hoặc bài 3: từ lần hủy [cancelNanos] tới [endNanos], lúc kịch bản không còn ngón nào giữ. Các
+ * lần nhấn và nhả của kịch bản trong bóng không đem ra so (xem [TouchTestScorer]); từ lần nhấn đầu tiên sau đó so lại đầy
+ * đủ. Các lần hủy rơi vào bóng của nhau gộp thành một bóng.
+ *
+ * @property cancelNanos lần hủy đầu tiên của bóng: giờ sự kiện hủy, hoặc lúc có kết quả của cử chỉ bị hủy hay bị từ chối
+ *   (giờ gửi nếu không có).
+ * @property cancels số lần hủy (sự kiện hủy và cử chỉ bị hủy hay bị từ chối) đã gộp vào bóng.
+ * @property lostPresses số lần nhấn của kịch bản trong bóng mà màn thử không nhận được, chỉ để tham khảo.
+ */
+data class CancelShadow(
+    val part: TouchTestPart,
+    val cancelNanos: Long,
+    val endNanos: Long,
+    val cancels: Int,
+    val lostPresses: Int,
 )
 
 /** Nhóm số ngón của một lần không né được. */
@@ -264,6 +299,7 @@ data class MinuteCancels(val minute: Int, val count: Int)
  *   `null` khi chưa bài nào chạy.
  * @property partStatus kết quả của các bài đã lên kế hoạch ([TouchTestInput.scenarios]); bài không có trong đó không chạy.
  * @property holdDeviation độ lệch tuyệt đối giữa thời gian giữ nhận được và của kịch bản (bài 2).
+ * @property cancelShadows các bóng hủy của bài 2 và bài 3, theo bài rồi theo giờ.
  */
 data class TouchTestReport(
     val verdict: Verdict,
@@ -288,6 +324,7 @@ data class TouchTestReport(
     val gameHoldDeviation: LatencyStats?,
     val dodge: DodgeSummary?,
     val systemCancelsWithoutUnavoidable: Int?,
+    val cancelShadows: List<CancelShadow> = emptyList(),
 ) {
     /** Các tiêu chí trượt. */
     val failedCriteria: List<Criterion> get() = criteria.filter { it.status == CriterionStatus.FAILED }

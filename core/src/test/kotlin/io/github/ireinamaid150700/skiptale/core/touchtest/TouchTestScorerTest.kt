@@ -177,6 +177,38 @@ class TouchTestScorerTest {
         assertThat(r.invalidAtNanos).isEqualTo(stopAt)
     }
 
+    @Test fun `pressing the stop button with only its release recorded is user stopped`() {
+        val e = someEvent
+        val up = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.UP, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val stopAt = up.handledNanos + NS_PER_MS
+        val r = TouchTestScorer.score(input(extraTouches = listOf(up), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt))))
+        assertThat(r.verdict).isEqualTo(Verdict.INVALID)
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(r.invalidAtNanos).isEqualTo(stopAt)
+    }
+
+    @Test fun `a long press on the stop button whose down is outside the window is still user stopped`() {
+        val e = someEvent
+        val down = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val up = down.copy(action = TouchAction.UP, eventNanos = e.eventNanos + 500 * NS_PER_MS, handledNanos = e.eventNanos + 501 * NS_PER_MS)
+        val stopAt = up.handledNanos + NS_PER_MS
+        val r = TouchTestScorer.score(input(extraTouches = listOf(down, up), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt))))
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(r.invalidAtNanos).isEqualTo(stopAt)
+    }
+
+    @Test fun `a lone release at the stop does not hide an earlier hand touch of the same finger`() {
+        val e = someEvent
+        val down = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+        val up = down.copy(action = TouchAction.UP, eventNanos = e.eventNanos + 50 * NS_PER_MS, handledNanos = e.eventNanos + 51 * NS_PER_MS)
+        val stopUp = up.copy(eventNanos = e.eventNanos + 900 * NS_PER_MS, handledNanos = e.eventNanos + 901 * NS_PER_MS)
+        val r = TouchTestScorer.score(
+            input(extraTouches = listOf(down, up, stopUp), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopUp.handledNanos + NS_PER_MS))),
+        )
+        assertThat(r.invalidReason).isEqualTo(InvalidReason.HAND_TOUCH)
+        assertThat(r.invalidAtNanos).isEqualTo(down.eventNanos)
+    }
+
     @Test fun `hand touch elsewhere stays hand touch when the stop button is pressed later`() {
         val e = someEvent
         val elsewhere = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 7, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)

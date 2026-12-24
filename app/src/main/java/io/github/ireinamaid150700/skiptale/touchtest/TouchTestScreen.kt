@@ -517,10 +517,11 @@ internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.ANOMALY_UNEXPECTED_DOWN -> R.string.crit_unexpected_down
     CriterionCode.RANDOM_DROPPED -> R.string.crit_random_dropped
     CriterionCode.GAME_UNEXPLAINED_CANCELS -> R.string.crit_game_unexplained_cancels
+    CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES -> R.string.crit_game_unexplained_cancelled
     CriterionCode.GAME_REJECTED_GESTURES -> R.string.crit_game_rejected
-    CriterionCode.GAME_MAX_POINTER_ID -> R.string.crit_game_max_pointer_id
-    CriterionCode.GAME_NO_CANCELLED_GESTURES -> R.string.crit_game_cancelled
-    CriterionCode.GAME_NO_CANCEL_EVENTS -> R.string.crit_game_cancel_events
+    CriterionCode.GAME_MAX_APP_POINTER_ID -> R.string.crit_game_max_app_pointer_id
+    CriterionCode.GAME_CANCELLED_GESTURES -> R.string.crit_game_cancelled
+    CriterionCode.GAME_CANCEL_EVENTS -> R.string.crit_game_cancel_events
     CriterionCode.GAME_ORDER_MATCHES -> R.string.crit_game_order
     CriterionCode.GAME_EARLY_RELEASES -> R.string.crit_game_early_releases
     CriterionCode.GAME_UNAVOIDABLE -> R.string.crit_game_unavoidable
@@ -530,6 +531,7 @@ internal fun criterionLabel(c: Criterion): Int = when (c.code) {
     CriterionCode.GAME_MAX_SHORT_OF_MIN_MS -> R.string.crit_game_max_short_of_min
     CriterionCode.GAME_RUN_BREAKS -> R.string.crit_game_run_breaks
     CriterionCode.GAME_CANCEL_EVENTS_PER_MINUTE -> R.string.crit_game_cancel_events_per_minute
+    CriterionCode.GAME_PRESSES_LOST_IN_SHADOW -> R.string.crit_game_presses_lost_in_shadow
     CriterionCode.RUN_MAX_NEW_PRESSES -> R.string.crit_run_max_new_presses
     CriterionCode.SYSTEM_CANCELS_WITHOUT_UNAVOIDABLE -> R.string.crit_system_cancels_without_unavoidable
     CriterionCode.PART_NOT_RUN -> when (c.part) {

@@ -42,7 +42,10 @@ class TouchTestLabelsTest {
     @Test fun `new part three criteria use their own labels`() {
         assertThat(label(CriterionCode.GAME_UNEXPLAINED_CANCELS, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_unexplained_cancels)
         assertThat(label(CriterionCode.GAME_REJECTED_GESTURES, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_rejected)
-        assertThat(label(CriterionCode.GAME_MAX_POINTER_ID, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_max_pointer_id)
+        assertThat(label(CriterionCode.GAME_MAX_APP_POINTER_ID, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_max_app_pointer_id)
+        assertThat(label(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES, TouchTestPart.GAME))
+            .isEqualTo(R.string.crit_game_unexplained_cancelled)
+        assertThat(label(CriterionCode.GAME_PRESSES_LOST_IN_SHADOW, TouchTestPart.GAME)).isEqualTo(R.string.crit_game_presses_lost_in_shadow)
     }
 
     @Test fun `an invalid run shows the dodge line as not scored whatever the part status`() {

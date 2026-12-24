@@ -78,6 +78,12 @@ const val MATCH_WINDOW_MS = 150L
 const val MATCH_AHEAD_MS = 2L
 
 /**
+ * Bóng hủy bắt đầu sớm hơn lần hủy khoảng này, ms: lần nhấn hay nhả của kịch bản ngay trước lần hủy có thể được gửi hay
+ * xử lý sau lúc hủy (bộ điều khiển gửi theo lô, cử chỉ bị hủy được gửi trước khi có kết quả), nên cũng không đem ra so.
+ */
+const val CANCEL_SHADOW_LEAD_MS = 50L
+
+/**
  * Bộ chấm màn Thử chạm.
  *
  * **Ghép sự kiện với lệnh.** Mỗi lệnh nhấn/nhả lấy từ [GestureRecord.changes] (bỏ cử chỉ REJECTED vì chưa hề gửi;
@@ -108,9 +114,18 @@ const val MATCH_AHEAD_MS = 2L
  * khi bài 2 có hủy; thiếu một trong hai thì sự kiện còn lại làm sai thứ tự như thường. Cử chỉ ngắt lượt bị REJECTED
  * không tính vào số lần ngắt.
  *
- * **Bài 2, thứ tự.** Theo từng làn, sự kiện nhận được phải xen kẽ DOWN, UP bắt đầu bằng DOWN; khi không có hủy nào,
- * số sự kiện phải bằng số trong kịch bản. Làn đang giữ lúc cử chỉ bị hủy hoặc bị từ chối được bỏ qua việc so cho tới
- * DOWN kế tiếp của nó. Cách này không phụ thuộc cách ghép lệnh ở trên.
+ * **Bài 2, thứ tự.** Theo từng làn, sự kiện nhận được phải xen kẽ DOWN, UP bắt đầu bằng DOWN, và số sự kiện phải bằng
+ * số trong kịch bản. Cách này không phụ thuộc cách ghép lệnh ở trên.
+ *
+ * **Bóng hủy** ([CancelShadow], bài 2 và bài 3). Mỗi lần hủy của bài (sự kiện CANCEL, hoặc cử chỉ bị hủy hay bị từ chối)
+ * mở một bóng, từ [CANCEL_SHADOW_LEAD_MS] trước lần hủy (trước giờ gửi với cử chỉ) tới lúc đầu tiên, từ lần hủy trở đi,
+ * kịch bản không còn ngón nào giữ (nhả trước nhấn khi cùng giờ; nốt chưa nhả lúc bài dừng thì nhả lúc dừng). Các bóng
+ * chồng nhau gộp làm một. Lần nhấn và nhả của kịch bản có giờ (`partStartNanos + atMs`) trong bóng không đem ra so; sự
+ * kiện nhận được mang giờ của lần nhấn hay nhả kịch bản cùng làn, cùng loại gần nhất trong [MATCH_WINDOW_MS] (không có
+ * thì giờ của chính nó), và nằm trong bóng thì cũng bỏ qua. Ngoài bóng, mỗi đoạn giữa hai bóng được so đầy đủ: thứ tự
+ * xen kẽ (bắt đầu lại bằng DOWN ở mỗi đoạn) và số sự kiện của từng làn trong đoạn. Số lần nhấn mất trong mỗi bóng (lần
+ * nhấn kịch bản trong bóng trừ DOWN nhận được trong bóng) chỉ để tham khảo. Độ lệch thời gian giữ chỉ tính trước bóng
+ * đầu tiên.
  *
  * **Bài 3** so thứ tự y như bài 2, với các chỉnh sau cho luật né của bộ điều khiển ([RuleRecord], cũng áp cho bài 2):
  * lần nhấn bị bỏ ([RuleKind.DROPPED]) không còn trong kịch bản mong đợi (số lần nhấn, nhả của làn giảm đi, và độ lệch thời
@@ -148,7 +163,7 @@ object TouchTestScorer {
 
     private class Anomalies(val offLane: Int, val extraPointers: Int, val unexpectedDown: Int)
 
-    private class OrderResult(val mismatches: Int, val holdDeviationsNanos: List<Long>)
+    private class OrderResult(val mismatches: Int, val holdDeviationsNanos: List<Long>, val shadows: List<CancelShadow>)
 
     /** Kết quả của một bài so thứ tự (bài 2 hoặc bài 3). */
     private class OrderedPartResult(
@@ -158,6 +173,7 @@ object TouchTestScorer {
         val cancelEvents: Int,
         val cancelEventNanos: List<Long>,
         val unexplainedCancels: Int,
+        val unexplainedCancelled: Int,
         val maxPointerId: Int,
         val order: OrderResult,
         val rules: RuleStats,
@@ -209,8 +225,8 @@ object TouchTestScorer {
         val randomRun = input.gestures.any { it.part == TouchTestPart.RANDOM }
         val gameRun = input.gestures.any { it.part == TouchTestPart.GAME }
         val taps = scoreTaps(input, matching, laneCount)
-        val random = scoreOrdered(input, TouchTestPart.RANDOM, touches, held, matching, laneCount)
-        val game = scoreOrdered(input, TouchTestPart.GAME, touches, held, matching, laneCount)
+        val random = scoreOrdered(input, TouchTestPart.RANDOM, touches, matching, laneCount)
+        val game = scoreOrdered(input, TouchTestPart.GAME, touches, matching, laneCount)
 
         val maxNewPresses = input.gestures.maxOfOrNull { it.newPressesInRun } ?: 0
         val ran = mapOf(TouchTestPart.TAPS to tapsRun, TouchTestPart.RANDOM to randomRun, TouchTestPart.GAME to gameRun)
@@ -257,6 +273,7 @@ object TouchTestScorer {
                 )
             } else null,
             systemCancelsWithoutUnavoidable = cancelsWithoutUnavoidable,
+            cancelShadows = (if (randomRun) random.order.shadows else emptyList()) + (if (gameRun) game.order.shadows else emptyList()),
         )
     }
 
@@ -285,18 +302,37 @@ object TouchTestScorer {
      * Các bản ghi chạm tay của chính lần bấm nút Dừng. Cú chạm vào nút Dừng cũng là chạm tay và có giờ sự kiện sớm hơn
      * giờ ghi lần dừng [InvalidReason.USER_STOPPED] (ghi ngay khi màn thử xử lý cú chạm đó), nên không loại ra thì lý do
      * sớm nhất sẽ là chạm tay. Đó là các bản ghi cùng con trỏ, từ lần `DOWN` chạm tay mới nhất mà màn thử đã xử lý
-     * không quá [STOP_PRESS_WINDOW_MS] trước lần dừng đầu tiên, tới lúc ghi lần dừng. Chạm tay ở chỗ khác không bị loại.
+     * không quá [STOP_PRESS_WINDOW_MS] trước lần dừng đầu tiên, tới lúc ghi lần dừng.
+     *
+     * Không có `DOWN` nào như vậy (nút Dừng nhận cú bấm khi nhấc tay, nên với cú bấm lâu, hoặc khi `DOWN` không được ghi,
+     * chỉ có `UP` nằm trong cửa sổ) thì lấy lần `UP` chạm tay mới nhất trong cửa sổ đó: các bản ghi cùng con trỏ của nét
+     * kết thúc ở `UP` đó, đi lùi tới `DOWN` của nét và dừng trước `UP` của nét trước, cộng các bản ghi cùng con trỏ sau
+     * `UP` đó tới lúc ghi lần dừng. Chạm tay ở chỗ khác, hay nét trước của cùng ngón, không bị loại.
      */
     private fun stopButtonPress(interruptions: List<Interruption>, hand: List<TouchRecord>): Set<TouchRecord> {
         val stop = interruptions.filter { it.reason == InvalidReason.USER_STOPPED }.minByOrNull { it.atNanos }
             ?: return emptySet()
-        val down = hand.filter {
-            it.action == TouchAction.DOWN && it.handledNanos <= stop.atNanos &&
-                stop.atNanos - it.handledNanos <= STOP_PRESS_WINDOW_MS * NS_PER_MS
-        }.maxByOrNull { it.eventNanos } ?: return emptySet()
-        return hand.filter {
-            it.pointerId == down.pointerId && it.eventNanos >= down.eventNanos && it.eventNanos <= stop.atNanos
-        }.toSet()
+        fun inWindow(t: TouchRecord) =
+            t.handledNanos <= stop.atNanos && stop.atNanos - t.handledNanos <= STOP_PRESS_WINDOW_MS * NS_PER_MS
+        val down = hand.filter { it.action == TouchAction.DOWN && inWindow(it) }.maxByOrNull { it.eventNanos }
+        if (down != null) {
+            return hand.filter {
+                it.pointerId == down.pointerId && it.eventNanos >= down.eventNanos && it.eventNanos <= stop.atNanos
+            }.toSet()
+        }
+        val up = hand.filter { it.action == TouchAction.UP && inWindow(it) }.maxByOrNull { it.eventNanos } ?: return emptySet()
+        val finger = hand.filter { it.pointerId == up.pointerId }.sortedBy { it.eventNanos }
+        val press = HashSet<TouchRecord>()
+        for (t in finger.asReversed()) {
+            if (t.eventNanos > up.eventNanos) {
+                if (t.eventNanos <= stop.atNanos) press += t
+                continue
+            }
+            if (t !== up && t.action == TouchAction.UP) break
+            press += t
+            if (t.action == TouchAction.DOWN) break
+        }
+        return press
     }
 
     // ---- Lệnh và ghép
@@ -545,7 +581,6 @@ object TouchTestScorer {
         input: TouchTestInput,
         part: TouchTestPart,
         touches: List<TouchRecord>,
-        held: List<List<Interval>>,
         matching: Matching,
         laneCount: Int,
     ): OrderedPartResult {
@@ -556,7 +591,7 @@ object TouchTestScorer {
         val rules = input.rules.filter { it.part == part }
         val end = input.partEndNanos[part]
         val order = checkOrder(
-            part, input.scenario(part), start, end, rules, touches, gestures, held, receivedBreakPairs(matching), laneCount,
+            part, input.scenario(part), start, end, rules, touches, gestures, receivedBreakPairs(matching), laneCount,
         )
         var cancels = emptyList<Int>()
         var breaks = emptyList<Int>()
@@ -568,6 +603,7 @@ object TouchTestScorer {
             breaks = countByMinute(gestures, start, end) { it.runBreak && it.outcome != GestureOutcome.REJECTED }
             cancelEventCounts = countTimesByMinute(cancelEventTimes, start, end)
         }
+        val explainedCancelTimes = cancelEventRecords.filter { isExplained(it, rules) }.map { it.eventNanos }
         return OrderedPartResult(
             gestures.count { it.isLost() },
             gestures.count { it.outcome == GestureOutcome.REJECTED },
@@ -575,6 +611,7 @@ object TouchTestScorer {
             cancelEventRecords.size,
             cancelEventTimes,
             cancelEventRecords.count { !isExplained(it, rules) },
+            gestures.count { it.outcome == GestureOutcome.CANCELLED && !isExplainedCancelled(it, part, rules, explainedCancelTimes) },
             touches.filter { it.part == part }.maxOfOrNull { it.pointerId } ?: 0,
             order, ruleStats(rules, gestures),
             cancels.mapIndexed { i, n -> MinuteCancels(i + 1, n) },
@@ -617,6 +654,17 @@ object TouchTestScorer {
      */
     private fun RuleRecord.coversCancel(part: TouchTestPart?, cancelNanos: Long): Boolean =
         kind == RuleKind.UNAVOIDABLE && this.part == part && cancelNanos - atNanos in 0..UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS
+
+    /**
+     * Cử chỉ bị hủy [g] của bài [part] giải thích được: trong [UNAVOIDABLE_LOOKBACK_MS] trước lúc nhận `onCancelled` (giờ
+     * gửi nếu không có) có dòng UNAVOIDABLE cùng bài trong [rules], hoặc có một sự kiện hủy cùng bài đã giải thích được
+     * ([explainedCancelTimes]).
+     */
+    private fun isExplainedCancelled(g: GestureRecord, part: TouchTestPart, rules: List<RuleRecord>, explainedCancelTimes: List<Long>): Boolean {
+        val r = g.resultNanos ?: g.sentNanos
+        return rules.any { it.coversCancel(part, r) } ||
+            explainedCancelTimes.any { r - it in 0..UNAVOIDABLE_LOOKBACK_MS * NS_PER_MS }
+    }
 
     /** Số sự kiện hủy của hệ thống mà ngay trước đó (trong [UNAVOIDABLE_LOOKBACK_MS]) không có dòng UNAVOIDABLE cùng bài. */
     private fun countSystemCancelsWithoutUnavoidable(systemCancels: List<TouchRecord>, rules: List<RuleRecord>): Int =
@@ -687,13 +735,23 @@ object TouchTestScorer {
 
     private class ExpectedNote(val atMs: Long, val holdMs: Long, val kind: PressKind)
 
+    /** Một lần nhấn ([down]) hay nhả của kịch bản ở giờ [at] (ns). */
+    private class ExpectedChange(val at: Long, val down: Boolean)
+
+    /** Một bóng hủy đang dựng (xem [CancelShadow]): từ [start] (đã gồm lề) tới [end]; [cancelAt] là lần hủy đầu tiên. */
+    private class Shadow(val start: Long, val cancelAt: Long, var end: Long, var cancels: Int = 1) {
+        operator fun contains(t: Long) = t in start..end
+    }
+
     /**
-     * So thứ tự nhấn/nhả của bài 2 hoặc bài 3 ([part]) theo từng làn (xem [TouchTestScorer]). Sự kiện của [breaks] (cặp
-     * ngắt lượt đã nhận đủ UP và DOWN) không tham gia việc so này; mỗi cặp lệch giờ tính một chỗ sai, dù có hủy hay không.
-     * Lần nhấn bị bỏ ([rules]) không còn trong số lần nhấn và nhả mong đợi. Độ lệch thời gian giữ chỉ tính các cặp trước
-     * lần hủy đầu tiên, và ở bài 3 chỉ với nốt giữ (nốt ngắn có thể bị nhả sớm có chủ ý). Khi bài dừng giữa chừng
-     * ([endNanos] có giá trị), chỉ các lần nhấn có giờ theo lịch (`startNanos + atMs`) không muộn hơn [endNanos] được đòi;
-     * phần kịch bản chưa chạy tới không tính là thiếu.
+     * So thứ tự nhấn/nhả của bài 2 hoặc bài 3 ([part]) theo từng làn, có bóng hủy (xem [TouchTestScorer]). Sự kiện của
+     * [breaks] (cặp ngắt lượt đã nhận đủ UP và DOWN) không tham gia việc so này; mỗi cặp lệch giờ tính một chỗ sai, dù
+     * có hủy hay không. Lần nhấn bị bỏ ([rules]) không còn trong số lần nhấn và nhả mong đợi. Độ lệch thời gian giữ chỉ
+     * tính các cặp trước bóng hủy đầu tiên, và ở bài 3 chỉ với nốt giữ (nốt ngắn có thể bị nhả sớm có chủ ý). Khi bài dừng
+     * giữa chừng ([endNanos] có giá trị), chỉ các lần nhấn có giờ theo lịch (`startNanos + atMs`) không muộn hơn
+     * [endNanos] được đòi, và lần nhả của chúng tính ở lúc dừng nếu muộn hơn; phần kịch bản chưa chạy tới không tính là
+     * thiếu. Thiếu [startNanos] thì không biết giờ của kịch bản: mỗi bóng kéo tới hết bài và chỉ so số sự kiện khi không
+     * có lần hủy nào.
      */
     private fun checkOrder(
         part: TouchTestPart,
@@ -703,64 +761,157 @@ object TouchTestScorer {
         rules: List<RuleRecord>,
         touches: List<TouchRecord>,
         gestures: List<GestureRecord>,
-        held: List<List<Interval>>,
         breaks: BreakPairs,
         laneCount: Int,
     ): OrderResult {
-        if (gestures.isEmpty()) return OrderResult(0, emptyList())
-        val markers = gestures.filter { it.isLost() }.map { it.resultNanos ?: it.sentNanos }.sorted()
+        if (gestures.isEmpty()) return OrderResult(0, emptyList(), emptyList())
         val rec = touches.filter { it.part == part && it.lane != null && it !in breaks.events }
-        val firstCancel = (markers + rec.filter { it.action == TouchAction.CANCEL }.map { it.eventNanos }).minOrNull()
         val expected = expectedNotes(scenario, startNanos, rules, laneCount)
         // Bài dừng giữa chừng: chỉ đòi các lần nhấn có giờ theo lịch không muộn hơn lúc dừng.
         val dueMs = if (startNanos != null && endNanos != null) (endNanos - startNanos).toDouble() / NS_PER_MS else null
-        val scenarioCount = IntArray(laneCount) { lane -> expected[lane].count { dueMs == null || it.atMs <= dueMs } * 2 }
+        val due = List(laneCount) { lane -> expected[lane].filter { dueMs == null || it.atMs <= dueMs } }
+        val changes = List(laneCount) { lane ->
+            if (startNanos == null) {
+                emptyList()
+            } else {
+                due[lane].flatMap { n ->
+                    val down = startNanos + n.atMs * NS_PER_MS
+                    val up = (startNanos + (n.atMs + n.holdMs) * NS_PER_MS).let { if (endNanos != null) minOf(it, endNanos) else it }
+                    listOf(ExpectedChange(down, true), ExpectedChange(up, false))
+                }
+            }
+        }
+        val shadows = cancelShadows(part, touches, gestures, changes)
+        fun inShadow(t: Long) = shadows.any { t in it }
+        fun segmentOf(t: Long) = shadows.count { it.end < t }
+        // Giờ của sự kiện nhận được theo kịch bản: lần nhấn hay nhả cùng làn, cùng loại gần nhất trong MATCH_WINDOW_MS.
+        fun scenarioTime(e: TouchRecord): Long {
+            val down = when (e.action) {
+                TouchAction.DOWN -> true
+                TouchAction.UP -> false
+                else -> return e.eventNanos
+            }
+            val near = changes[e.lane!!].filter { it.down == down }.minByOrNull { abs(it.at - e.eventNanos) }
+            return if (near != null && abs(near.at - e.eventNanos) <= MATCH_WINDOW_MS * NS_PER_MS) near.at else e.eventNanos
+        }
+        val firstShadowStart = shadows.firstOrNull()?.start
         var mismatches = breaks.split[part] ?: 0
         val deviations = ArrayList<Long>()
+        val receivedDownTimes = ArrayList<Long>()
         for (lane in 0 until laneCount) {
             val events = rec.filter { it.lane == lane }.sortedBy { it.eventNanos }
             var expectDown = true
-            var forgiven = false
-            var mi = 0
-            var received = 0
+            var segment = 0
             var downs = 0
             var lastDown = 0L
-            fun markersUpTo(t: Long) {
-                while (mi < markers.size && markers[mi] <= t) {
-                    if (!expectDown || heldDuring(held[lane], markers[mi] - 1, markers[mi] - 1)) forgiven = true
-                    mi++
-                }
-            }
+            val received = HashMap<Int, Int>()
             for (e in events) {
-                markersUpTo(e.eventNanos - 1)
+                val t = scenarioTime(e)
+                if (inShadow(t)) continue
+                val seg = segmentOf(t)
+                if (seg != segment) {
+                    segment = seg
+                    expectDown = true
+                }
                 when (e.action) {
                     TouchAction.DOWN -> {
-                        received++
-                        if (!forgiven && !expectDown) mismatches++
-                        forgiven = false; expectDown = false
+                        received.merge(seg, 1, Int::plus)
+                        if (!expectDown) mismatches++
+                        expectDown = false
                         lastDown = e.eventNanos
                         downs++
                     }
                     TouchAction.UP -> {
-                        received++
+                        received.merge(seg, 1, Int::plus)
                         if (expectDown) {
-                            if (!forgiven) mismatches++
-                        } else if (firstCancel == null || e.eventNanos < firstCancel) {
+                            mismatches++
+                        } else if (firstShadowStart == null || e.eventNanos < firstShadowStart) {
                             val note = expected[lane].getOrNull(downs - 1)
                             val counted = part != TouchTestPart.GAME || note?.kind == PressKind.HOLD
                             if (note != null && counted) deviations += abs((e.eventNanos - lastDown) - note.holdMs * NS_PER_MS)
                         }
                         expectDown = true
                     }
-                    TouchAction.CANCEL -> { expectDown = true; forgiven = false }
+                    TouchAction.CANCEL -> expectDown = true
                     TouchAction.MOVE -> {}
                 }
-                markersUpTo(e.eventNanos)
             }
-            markersUpTo(Long.MAX_VALUE)
-            if (firstCancel == null) mismatches += abs(received - scenarioCount[lane])
+            rec.filter { it.lane == lane && it.action == TouchAction.DOWN }.mapTo(receivedDownTimes, ::scenarioTime)
+            if (startNanos == null) {
+                if (shadows.isEmpty()) mismatches += abs((received[0] ?: 0) - due[lane].size * 2)
+                continue
+            }
+            val wanted = HashMap<Int, Int>()
+            changes[lane].filterNot { inShadow(it.at) }.forEach { wanted.merge(segmentOf(it.at), 1, Int::plus) }
+            mismatches += (wanted.keys + received.keys).sumOf { abs((received[it] ?: 0) - (wanted[it] ?: 0)) }
         }
-        return OrderResult(mismatches, deviations)
+        val pressTimes = changes.flatten().filter { it.down }.map { it.at }
+        val report = shadows.map { sh ->
+            val lost = pressTimes.count { it in sh } - receivedDownTimes.count { it in sh }
+            CancelShadow(part, sh.cancelAt, sh.end, sh.cancels, lost.coerceAtLeast(0))
+        }
+        return OrderResult(mismatches, deviations, report)
+    }
+
+    /**
+     * Các bóng hủy của bài [part], theo giờ, đã gộp (xem [TouchTestScorer]). Lần hủy là sự kiện CANCEL của bài (mỗi sự
+     * kiện một lần), hoặc cử chỉ bị hủy hay bị từ chối của bài ở lúc có kết quả (giờ gửi nếu không có); bóng của cử chỉ
+     * bắt đầu từ giờ gửi. [changes] là các lần nhấn, nhả của kịch bản theo làn; rỗng khi không biết giờ bắt đầu bài, lúc
+     * đó bóng kéo tới hết bài.
+     */
+    private fun cancelShadows(
+        part: TouchTestPart,
+        touches: List<TouchRecord>,
+        gestures: List<GestureRecord>,
+        changes: List<List<ExpectedChange>>,
+    ): List<Shadow> {
+        val lead = CANCEL_SHADOW_LEAD_MS * NS_PER_MS
+        val cancels = cancelEvents(touches) { it.part == part }.map { (it.eventNanos - lead) to it.eventNanos } +
+            gestures.filter { it.isLost() }.map { (it.sentNanos - lead) to (it.resultNanos ?: it.sentNanos) }
+        if (cancels.isEmpty()) return emptyList()
+        val allUp = allReleasedFrom(changes.flatten())
+        val out = ArrayList<Shadow>()
+        for ((start, cancelAt) in cancels.sortedBy { it.first }) {
+            val end = allUp(cancelAt)
+            val last = out.lastOrNull()
+            if (last != null && start <= last.end) {
+                last.end = maxOf(last.end, end)
+                last.cancels++
+            } else {
+                out += Shadow(start, cancelAt, end)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Hàm cho lúc đầu tiên từ một mốc trở đi mà [changes] không còn ngón nào giữ: một lần nhấn giữ từ giờ nhấn tới giờ
+     * nhả, nhả trước nhấn khi cùng giờ. [changes] rỗng (không biết kịch bản) thì không bao giờ: [Long.MAX_VALUE].
+     */
+    private fun allReleasedFrom(changes: List<ExpectedChange>): (Long) -> Long {
+        if (changes.isEmpty()) return { Long.MAX_VALUE }
+        // Mỗi mốc: số ngón còn giữ sau các lần nhả ở mốc đó (trước các lần nhấn cùng mốc), và sau cả các lần nhấn.
+        val times = changes.map { it.at }.distinct().sorted()
+        val afterReleases = IntArray(times.size)
+        val afterPresses = IntArray(times.size)
+        val byTime = changes.groupBy { it.at }
+        var holding = 0
+        for ((i, t) in times.withIndex()) {
+            val at = byTime.getValue(t)
+            holding -= at.count { !it.down }
+            afterReleases[i] = holding
+            holding += at.count { it.down }
+            afterPresses[i] = holding
+        }
+        return { from ->
+            val i = times.binarySearch(from).let { if (it >= 0) it else -it - 2 }
+            when {
+                i < 0 -> from
+                times[i] == from && afterReleases[i] <= 0 -> from
+                times[i] < from && afterPresses[i] <= 0 -> from
+                else -> (i + 1 until times.size).firstOrNull { afterReleases[it] <= 0 }?.let { times[it] } ?: Long.MAX_VALUE
+            }
+        }
     }
 
     // ---- Tiêu chí
@@ -847,11 +998,16 @@ object TouchTestScorer {
             val gp = TouchTestPart.GAME
             val r = game.rules
             b.limit(CriterionCode.GAME_UNEXPLAINED_CANCELS, gp, gameRun, game.unexplainedCancels.toDouble(), 0.0, CriterionUnit.COUNT)
+            b.limit(
+                CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES, gp, gameRun, game.unexplainedCancelled.toDouble(), 0.0, CriterionUnit.COUNT,
+            )
             b.limit(CriterionCode.GAME_REJECTED_GESTURES, gp, gameRun, game.rejected.toDouble(), 0.0, CriterionUnit.COUNT)
             b.limit(CriterionCode.GAME_ORDER_MATCHES, gp, gameRun, game.order.mismatches.toDouble(), 0.0, CriterionUnit.COUNT)
-            b.limit(CriterionCode.GAME_MAX_POINTER_ID, gp, gameRun, game.maxPointerId.toDouble(), MAX_POINTER_ID.toDouble(), CriterionUnit.COUNT)
-            b.info(CriterionCode.GAME_NO_CANCELLED_GESTURES, gp, gameRun, game.cancelled.toDouble(), CriterionUnit.COUNT)
-            b.info(CriterionCode.GAME_NO_CANCEL_EVENTS, gp, gameRun, game.cancelEvents.toDouble(), CriterionUnit.COUNT)
+            b.limit(
+                CriterionCode.GAME_MAX_APP_POINTER_ID, gp, gameRun, game.maxPointerId.toDouble(), MAX_POINTER_ID.toDouble(), CriterionUnit.COUNT,
+            )
+            b.info(CriterionCode.GAME_CANCELLED_GESTURES, gp, gameRun, game.cancelled.toDouble(), CriterionUnit.COUNT)
+            b.info(CriterionCode.GAME_CANCEL_EVENTS, gp, gameRun, game.cancelEvents.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_EARLY_RELEASES, gp, gameRun, r.earlyReleases.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_UNAVOIDABLE, gp, gameRun, r.unavoidable.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_DROPPED, gp, gameRun, r.dropped.toDouble(), CriterionUnit.COUNT)
@@ -860,6 +1016,9 @@ object TouchTestScorer {
             b.info(CriterionCode.GAME_MAX_SHORT_OF_MIN_MS, gp, gameRun, r.maxShortOfMinMs?.toDouble(), CriterionUnit.MS)
             b.info(CriterionCode.GAME_RUN_BREAKS, gp, gameRun, r.breaks.toDouble(), CriterionUnit.COUNT)
             b.info(CriterionCode.GAME_CANCEL_EVENTS_PER_MINUTE, gp, gameRun, game.cancelEventsPerMinute, CriterionUnit.PER_MINUTE)
+            b.info(
+                CriterionCode.GAME_PRESSES_LOST_IN_SHADOW, gp, gameRun, game.order.shadows.sumOf { it.lostPresses }.toDouble(), CriterionUnit.COUNT,
+            )
         }
 
         b.limit(CriterionCode.ANOMALY_OFF_LANE, null, true, anomalies.offLane.toDouble(), 0.0, CriterionUnit.COUNT)
