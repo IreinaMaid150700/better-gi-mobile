@@ -8,6 +8,7 @@ import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.core.game.AppMode
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
+import io.github.ireinamaid150700.skiptale.core.music.play.OffsetLevels
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -81,5 +82,14 @@ class SettingsRepositoryTest {
         recreate().setMusicOffsetMs(900)
         assertThat(recreate().musicOffsetMs.value).isEqualTo(500)
         recreate().setMusicOffsetMs(0)
+    }
+
+    @Test fun `music test levels start at 0 and the next and last levels are remembered`() {
+        assertThat(SettingsRepository.get(app).musicTestLevels.value).isEqualTo(OffsetLevels())
+        SettingsRepository.get(app).setMusicTestLevels(OffsetLevels(current = -30, lastPlayed = 0))
+        assertThat(recreate().musicTestLevels.value).isEqualTo(OffsetLevels(current = -30, lastPlayed = 0))
+        recreate().setMusicTestLevels(OffsetLevels(current = 15))
+        assertThat(recreate().musicTestLevels.value).isEqualTo(OffsetLevels(current = 15))
+        recreate().setMusicTestLevels(OffsetLevels())
     }
 }

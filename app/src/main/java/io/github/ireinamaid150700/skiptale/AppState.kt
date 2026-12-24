@@ -14,6 +14,7 @@ import io.github.ireinamaid150700.skiptale.core.home.CaptureState
 import io.github.ireinamaid150700.skiptale.core.music.MusicLastRun
 import io.github.ireinamaid150700.skiptale.core.music.MusicSessionState
 import io.github.ireinamaid150700.skiptale.core.music.MusicShownState
+import io.github.ireinamaid150700.skiptale.core.music.play.PlayRunInfo
 import io.github.ireinamaid150700.skiptale.core.music.shownMusicState
 import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
@@ -110,6 +111,15 @@ object AppState {
     /** Trạng thái tự chơi hiện trên nút nổi và thẻ trạng thái, xem [shownMusicState]. */
     val musicShownState: Flow<MusicShownState> =
         combine(captureActive, musicSession, ::shownMusicState).distinctUntilChanged()
+
+    /**
+     * Ngắt thử cho lần chơi kế tiếp của công cụ Tự chơi thử. Tự tắt sau một lần chơi ngắt thử tới hết bài, vì ngắt thử là
+     * một lần chơi riêng. Không lưu.
+     */
+    val musicBreakTest = MutableStateFlow(false)
+
+    /** Lần chơi vừa kết thúc của công cụ Tự chơi thử, cho mục Chẩn đoán; `null` tới lần đầu kể từ khi app khởi động. */
+    val musicTestLastRun = MutableStateFlow<PlayRunInfo?>(null)
 
     /**
      * Hình chữ nhật của nút nổi trên màn hình (px, cùng hệ tọa độ với cử chỉ); `null` khi nút không hiện. Do nút nổi
