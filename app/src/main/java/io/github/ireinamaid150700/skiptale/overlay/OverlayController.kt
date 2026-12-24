@@ -8,6 +8,7 @@ import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -54,6 +55,8 @@ import kotlin.math.roundToInt
  * cụ Tự chơi thử đang bật thì chuyển cho [MusicPlay]. Giữ lâu: mở SkipTale. Kéo: đổi vị trí, không lưu; mỗi lần hiện
  * đặt lại ở vị trí mặc định ([BubblePlacement.defaultPosition]). Ở chế độ 千音雅集, thả nút sau khi kéo hoặc bắt đầu chơi
  * mà nút giao vùng cấm thì nút về vị trí mặc định. Vị trí nút được ghi vào [AppState.bubbleBounds].
+ * Nhờ `FLAG_LAYOUT_IN_SCREEN` và `layoutInDisplayCutoutMode` (ALWAYS từ API 30, SHORT_EDGES từ API 28), `lp.x`, `lp.y` và
+ * [AppState.bubbleBounds] là tọa độ màn hình thật, không bị đẩy lệch bởi tai thỏ.
  * Cửa sổ `TYPE_ACCESSIBILITY_OVERLAY` của [service] nên không cần quyền hiển thị đè.
  * Mọi hàm gọi trên main thread, sau `onServiceConnected`.
  */
@@ -79,12 +82,20 @@ class OverlayController(private val service: AccessibilityService) {
             size,
             size,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = startX
             y = startY
+            // Tọa độ tính trên cả màn hình thật; không cho hệ thống đẩy cửa sổ ra khỏi vùng tai thỏ (như UidCoverController).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         val icon = ImageView(service).apply {
             layoutParams = FrameLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP), Gravity.CENTER)

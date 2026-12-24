@@ -147,4 +147,12 @@ class BubblePositionTest {
         overlay.setVisible(true)
         assertThat(bounds()).isEqualTo(moved)
     }
+
+    @Test fun `the bubble window lays out on the real screen and ignores the display cutout`() = withBubble { _, bubble ->
+        val lp = bubble.layoutParams as WindowManager.LayoutParams
+        assertThat(lp.flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN).isNotEqualTo(0)
+        assertThat(lp.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS).isNotEqualTo(0)
+        assertThat(lp.layoutInDisplayCutoutMode)
+            .isEqualTo(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS)
+    }
 }
