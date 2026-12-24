@@ -30,7 +30,10 @@ import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService
+import io.github.ireinamaid150700.skiptale.core.game.AppMode
 import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
+import io.github.ireinamaid150700.skiptale.core.game.modeRunning
+import io.github.ireinamaid150700.skiptale.core.music.musicStatusCard
 import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
 import io.github.ireinamaid150700.skiptale.core.home.NotificationState
@@ -254,7 +257,11 @@ class MainActivity : ComponentActivity() {
         val autoSkipEnabled by AppState.autoSkipEnabled.collectAsState()
         val exclusiveTool by AppState.exclusiveTool.collectAsState()
         val measureStatus by AppState.measureStatus.collectAsState()
+        val musicSession by AppState.musicSession.collectAsState()
+        val musicLastRun by AppState.musicLastRun.collectAsState()
         val settingsRepository = SettingsRepository.get(this@MainActivity)
+        val mode by settingsRepository.mode.collectAsState()
+        val musicOffsetMs by settingsRepository.musicOffsetMs.collectAsState()
         val settings by settingsRepository.settings.collectAsState()
         val hideUid by settingsRepository.hideUid.collectAsState()
         Scaffold(
@@ -267,10 +274,11 @@ class MainActivity : ComponentActivity() {
                     when (section) {
                         MainSection.SETUP -> SetupSection(
                             state = SetupUiState(
-                                home = homeState(accessibility, captureState, autoSkipEnabled),
+                                home = homeState(accessibility, captureState, modeRunning(mode, autoSkipEnabled, musicSession)),
                                 secondary = secondaryRow(notifications, accessibility),
                                 sharing = captureState == CaptureState.RUNNING,
                                 showHelpLink = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                                mode = mode,
                             ),
                             actions = setupActions,
                         )
@@ -278,10 +286,21 @@ class MainActivity : ComponentActivity() {
                             settings = settings,
                             hideUid = hideUid,
                             accessibility = accessibility,
+                            mode = mode,
+                            onUseMode = { AppState.switchMode(settingsRepository, AppMode.AUTO_SKIP) },
                             onOptionStrategyChange = settingsRepository::setOptionStrategy,
                             onDelayChange = settingsRepository::setDelayBeforeChooseMs,
                             onQuickSkipChange = settingsRepository::setQuickSkip,
                             onHideUidChange = settingsRepository::setHideUid,
+                            onOpenSetup = { section = MainSection.SETUP },
+                        )
+                        MainSection.MUSIC -> MusicSection(
+                            modeActive = mode == AppMode.MUSIC,
+                            statusCard = musicStatusCard(accessibility, captureState == CaptureState.RUNNING, musicSession),
+                            lastRun = musicLastRun,
+                            offsetMs = musicOffsetMs,
+                            onUseMode = { AppState.switchMode(settingsRepository, AppMode.MUSIC) },
+                            onOffsetChange = settingsRepository::setMusicOffsetMs,
                             onOpenSetup = { section = MainSection.SETUP },
                         )
                         MainSection.DIAGNOSTICS -> DiagnosticsSection(

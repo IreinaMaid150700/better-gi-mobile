@@ -22,6 +22,7 @@ import io.github.ireinamaid150700.skiptale.R
 enum class MainSection(@param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     SETUP(R.string.setup_title, R.drawable.ic_nav_setup),
     SETTINGS(R.string.nav_autoskip, R.drawable.ic_nav_settings),
+    MUSIC(R.string.nav_music, R.drawable.ic_nav_music),
     DIAGNOSTICS(R.string.diagnostics_title, R.drawable.ic_nav_diagnostics),
     ABOUT(R.string.about_title, R.drawable.ic_nav_about),
 }
@@ -56,6 +57,8 @@ fun SectionBar(selected: MainSection, onSelect: (MainSection) -> Unit) {
                             fontWeight = if (section == selected) FontWeight.Bold else null,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
+                            // Chữ lớn: một nhãn xuống dòng thì mọi nhãn chừa hai dòng, để icon của 5 mục vẫn thẳng hàng.
+                            minLines = if (density.fontScale > 1f) 2 else 1,
                         )
                     },
                     colors = itemColors,
