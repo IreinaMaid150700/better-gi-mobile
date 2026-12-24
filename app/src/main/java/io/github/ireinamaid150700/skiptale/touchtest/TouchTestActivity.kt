@@ -91,7 +91,7 @@ class TouchTestActivity : ComponentActivity() {
                     mode = mode,
                     onMode = {
                         // Kết quả đang hiện là của bài cũ: đổi bài thì về trạng thái chờ, để Chạy lại không chạy bài khác với kết quả đang xem.
-                        if (it != mode) TouchTestSession.dismissResult()
+                        if (shouldDismissResult(mode, it)) TouchTestSession.dismissResult()
                         mode = it
                     },
                     onLanes = { lanes = it },
@@ -137,8 +137,9 @@ class TouchTestActivity : ComponentActivity() {
 
     private fun startTest() {
         val points = lanes ?: return
-        if (!AppState.accessibilityConnected.value || SkipTaleAccessibilityService.instance == null) {
-            message = StartBlock.ACCESSIBILITY
+        val accessibilityOn = AppState.accessibilityConnected.value && SkipTaleAccessibilityService.instance != null
+        if (!accessibilityOn) {
+            message = startBlockFor(accessibilityOn = false, autoSkipBusy = false)
             return
         }
         SkipTaleAccessibilityService.instance?.refreshForeground()
@@ -147,17 +148,20 @@ class TouchTestActivity : ComponentActivity() {
             !AppState.gameForeground.value -> "paused_not_game"
             else -> null
         }
-        if (autoSkip == null) {
+        val block = startBlockFor(accessibilityOn = true, autoSkipBusy = autoSkip == null)
+        if (block != null) {
             // Không xảy ra khi màn này đang mở; phòng khi trạng thái game còn cũ.
             AppLog.w("touch test refused: AutoSkip sees the game in foreground")
-            message = StartBlock.AUTOSKIP
+            message = block
             return
         }
+        // block == null nghĩa là autoSkip khác null; toán tử ?: chỉ để trình biên dịch biết điều đó.
+        val autoSkipMode = autoSkip ?: return
         message = null
         lit.indices.forEach { lit[it] = false }
         pointerLane.clear()
         val props = colorOsProps
-        TouchTestSession.start(this, mode, points, header(), autoSkip, ::currentRefreshRate) {
+        TouchTestSession.start(this, mode, points, header(), autoSkipMode, ::currentRefreshRate) {
             colorOsHeader(props, COLOR_OS_WAIT_MS)
         }
     }
@@ -317,3 +321,13 @@ internal fun focusLossReason(recreating: Boolean, inCall: Boolean, screenOff: Bo
 
 /** Lý do nút Bắt đầu không chạy. */
 enum class StartBlock { ACCESSIBILITY, AUTOSKIP }
+
+/** Lý do chặn nút Bắt đầu, hoặc null nếu chạy được. Trợ năng tắt được báo trước AutoSkip đang chạy, nên chỉ có một dòng đỏ. */
+internal fun startBlockFor(accessibilityOn: Boolean, autoSkipBusy: Boolean): StartBlock? = when {
+    !accessibilityOn -> StartBlock.ACCESSIBILITY
+    autoSkipBusy -> StartBlock.AUTOSKIP
+    else -> null
+}
+
+/** Chọn bài [chosen] khi đang ở [current]: chỉ khi đổi bài mới bỏ kết quả đang hiện; bấm lại bài đang chọn thì không đổi gì. */
+internal fun shouldDismissResult(current: TouchTestMode, chosen: TouchTestMode): Boolean = chosen != current
