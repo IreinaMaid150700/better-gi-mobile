@@ -11,7 +11,10 @@ class BubblePlacement(private val width: Int, private val height: Int, private v
     /** Cạnh trái trên của nút [sizePx] ở vị trí mặc định: mép phải cách mép phải màn 24 dp, tâm ở 50% chiều cao. */
     fun defaultPosition(sizePx: Int): Pair<Int, Int> = (width - dp(EDGE_DP) - sizePx) to ((height - sizePx) / 2)
 
-    /** Bốn vùng cấm, kể cả hai dải mép; chỉ nút nằm gọn ngoài cả bốn mới hợp lệ. */
+    /**
+     * Vùng cấm của đặc tả dựng thành năm hình chữ nhật: 6 làn, nút tạm dừng của game, dải dưới, và hai dải mép trái và
+     * phải. Chỉ nút nằm ngoài cả năm mới hợp lệ.
+     */
     val forbiddenZones: List<ScreenBox> by lazy {
         val lanesLeft = (width * LANES_LEFT_PERMILLE + 999) / 1000
         val lanesRight = width * LANES_RIGHT_PERMILLE / 1000
