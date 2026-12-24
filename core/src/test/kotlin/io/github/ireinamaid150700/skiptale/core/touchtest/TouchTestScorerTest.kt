@@ -197,6 +197,18 @@ class TouchTestScorerTest {
         assertThat(r.invalidAtNanos).isEqualTo(stopAt)
     }
 
+    @Test fun `a lone release 199 or 200 ms before the stop is the stop press and 201 ms is a hand touch`() {
+        fun reason(beforeMs: Long): InvalidReason? {
+            val e = someEvent
+            val up = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.UP, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)
+            val stopAt = up.handledNanos + beforeMs * NS_PER_MS
+            return TouchTestScorer.score(input(extraTouches = listOf(up), interruptions = listOf(Interruption(InvalidReason.USER_STOPPED, stopAt)))).invalidReason
+        }
+        assertThat(reason(199)).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(reason(200)).isEqualTo(InvalidReason.USER_STOPPED)
+        assertThat(reason(201)).isEqualTo(InvalidReason.HAND_TOUCH)
+    }
+
     @Test fun `a lone release at the stop does not hide an earlier hand touch of the same finger`() {
         val e = someEvent
         val down = e.copy(toolType = TOOL_TYPE_FINGER, action = TouchAction.DOWN, pointerId = 0, pointerCount = 1, eventNanos = e.eventNanos + 1, handledNanos = e.eventNanos + 2 * NS_PER_MS)

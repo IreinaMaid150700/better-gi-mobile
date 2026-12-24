@@ -118,7 +118,8 @@ const val CANCEL_SHADOW_LEAD_MS = 50L
  * số trong kịch bản. Cách này không phụ thuộc cách ghép lệnh ở trên.
  *
  * **Bóng hủy** ([CancelShadow], bài 2 và bài 3). Mỗi lần hủy của bài (sự kiện CANCEL, hoặc cử chỉ bị hủy hay bị từ chối)
- * mở một bóng, từ [CANCEL_SHADOW_LEAD_MS] trước lần hủy (trước giờ gửi với cử chỉ) tới lúc đầu tiên, từ lần hủy trở đi,
+ * mở một bóng, từ [CANCEL_SHADOW_LEAD_MS] trước lần hủy (với cử chỉ: trước giờ gửi hoặc giờ hẹn [GestureRecord.dueNanos],
+ * lấy mốc sớm hơn, vì lần nhấn của kịch bản nằm ở giờ hẹn dù lô bị gửi muộn) tới lúc đầu tiên, từ lần hủy trở đi,
  * kịch bản không còn ngón nào giữ (nhả trước nhấn khi cùng giờ; nốt chưa nhả lúc bài dừng thì nhả lúc dừng). Các bóng
  * chồng nhau gộp làm một. Lần nhấn và nhả của kịch bản có giờ (`partStartNanos + atMs`) trong bóng không đem ra so; sự
  * kiện nhận được mang giờ của lần nhấn hay nhả kịch bản cùng làn, cùng loại gần nhất trong [MATCH_WINDOW_MS] (không có
@@ -856,8 +857,9 @@ object TouchTestScorer {
     /**
      * Các bóng hủy của bài [part], theo giờ, đã gộp (xem [TouchTestScorer]). Lần hủy là sự kiện CANCEL của bài (mỗi sự
      * kiện một lần), hoặc cử chỉ bị hủy hay bị từ chối của bài ở lúc có kết quả (giờ gửi nếu không có); bóng của cử chỉ
-     * bắt đầu từ giờ gửi. [changes] là các lần nhấn, nhả của kịch bản theo làn; rỗng khi không biết giờ bắt đầu bài, lúc
-     * đó bóng kéo tới hết bài.
+     * bắt đầu từ giờ gửi hoặc giờ hẹn, lấy mốc sớm hơn: lô bị gửi muộn hơn giờ hẹn quá [CANCEL_SHADOW_LEAD_MS] vẫn có
+     * lần nhấn của kịch bản (ở giờ hẹn) trong bóng. [changes] là các lần nhấn, nhả của kịch bản theo làn; rỗng khi không
+     * biết giờ bắt đầu bài, lúc đó bóng kéo tới hết bài.
      */
     private fun cancelShadows(
         part: TouchTestPart,
@@ -867,7 +869,7 @@ object TouchTestScorer {
     ): List<Shadow> {
         val lead = CANCEL_SHADOW_LEAD_MS * NS_PER_MS
         val cancels = cancelEvents(touches) { it.part == part }.map { (it.eventNanos - lead) to it.eventNanos } +
-            gestures.filter { it.isLost() }.map { (it.sentNanos - lead) to (it.resultNanos ?: it.sentNanos) }
+            gestures.filter { it.isLost() }.map { (minOf(it.sentNanos, it.dueNanos ?: it.sentNanos) - lead) to (it.resultNanos ?: it.sentNanos) }
         if (cancels.isEmpty()) return emptyList()
         val allUp = allReleasedFrom(changes.flatten())
         val out = ArrayList<Shadow>()

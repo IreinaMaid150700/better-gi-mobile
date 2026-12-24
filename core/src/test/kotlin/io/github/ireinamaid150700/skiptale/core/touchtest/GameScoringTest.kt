@@ -1,6 +1,7 @@
 package io.github.ireinamaid150700.skiptale.core.touchtest
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.ireinamaid150700.skiptale.core.touch.GestureOutcome
 import io.github.ireinamaid150700.skiptale.core.touch.LaneChange
 import io.github.ireinamaid150700.skiptale.core.touch.PlannedChange
@@ -637,6 +638,110 @@ class GameScoringTest {
         val r = score(log, shadowRules, SHADOW_GAME)
         assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(2.0)
         assertThat(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.FAILED)
+    }
+
+    /**
+     * Log của [SHADOW_GAME] mà cử chỉ nhấn làn 2 (giờ hẹn 300 ms) bị gửi muộn [lateMs] rồi bị hủy, có dòng UNAVOIDABLE lúc
+     * gửi; màn thử mất nốt làn 2 và lần nhả làn 0 lúc 600 ms (như trên máy, tới khi mọi ngón nhả).
+     */
+    private fun lateCancelledLog(lateMs: Long): Pair<FakeLog, List<RuleRecord>> {
+        val log = FakeLog(SHADOW_GAME, g0)
+        val sentMs = 300 + lateMs
+        log.gestures[3] = log.gestures[3].copy(
+            sentNanos = g0 + sentMs * NS_PER_MS, dueNanos = g0 + 300 * NS_PER_MS,
+            outcome = GestureOutcome.CANCELLED, resultNanos = g0 + (sentMs + 3) * NS_PER_MS,
+        )
+        val cancel = log.touches[1].copy(action = TouchAction.CANCEL, flags = 0x820, eventNanos = g0 + (sentMs + 2) * NS_PER_MS)
+        for (i in 5 downTo 3) log.touches.removeAt(i)
+        log.touches.add(3, cancel)
+        return log to listOf(unavoidableAt(sentMs))
+    }
+
+    @Test fun `a cancelled gesture sent later than its due time still covers its lost press with the cancel shadow`() {
+        for (lateMs in listOf(0L, 50L, 51L, 120L)) {
+            val (log, rules) = lateCancelledLog(lateMs)
+            val r = score(log, rules, SHADOW_GAME)
+            assertWithMessage("late $lateMs ms").that(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+            assertWithMessage("late $lateMs ms").that(r.partStatus[TouchTestPart.GAME]).isEqualTo(PartStatus.PASSED)
+            assertThat(r.cancelShadows.single().endNanos).isEqualTo(g0 + 600 * NS_PER_MS)
+        }
+    }
+
+    @Test fun `an unavoidable record 49 or 50 ms before the cancelled gesture explains it and 51 ms does not`() {
+        fun unexplained(beforeMs: Long): Double? {
+            val log = FakeLog(SMALL_GAME, g0)
+            log.cancelGestureAt(200)
+            return score(log, listOf(unavoidableAt(200 - beforeMs))).measured(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)
+        }
+        assertThat(unexplained(49)).isEqualTo(0.0)
+        assertThat(unexplained(50)).isEqualTo(0.0)
+        assertThat(unexplained(51)).isEqualTo(1.0)
+    }
+
+    @Test fun `an unavoidable record after the cancelled gesture does not explain it`() {
+        val log = FakeLog(SMALL_GAME, g0)
+        log.cancelGestureAt(140)
+        assertThat(score(log, listOf(unavoidableAt(145))).measured(CriterionCode.GAME_UNEXPLAINED_CANCELLED_GESTURES)).isEqualTo(1.0)
+    }
+
+    @Test fun `a second cancel inside the shadow of the first joins the same shadow`() {
+        val log = shadowLog()
+        log.touches += log.touches[2].copy(eventNanos = g0 + 300 * NS_PER_MS, handledNanos = g0 + 303 * NS_PER_MS)
+        val r = score(log, shadowRules + unavoidableAt(290), SHADOW_GAME)
+        assertThat(r.cancelShadows).containsExactly(
+            CancelShadow(TouchTestPart.GAME, g0 + 120 * NS_PER_MS, g0 + 600 * NS_PER_MS, cancels = 2, lostPresses = 1),
+        )
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+    }
+
+    @Test fun `a cancel shadow of a part stopped while a hold is held ends at the stop`() {
+        val r = stoppedScore(HELD_AT_STOP_GAME, ranMs = 550, stopMs = 1500) { log ->
+            // Hủy lúc 520 ms: mất lần nhả làn 1 lúc 550; sau lần hủy bộ điều khiển không còn làn nào để nhả lúc dừng.
+            log.touches.removeAt(2)
+            log.touches += log.touches[1].copy(action = TouchAction.CANCEL, flags = 0x820, eventNanos = g0 + 520 * NS_PER_MS)
+        }
+        assertThat(r.cancelShadows.single().endNanos).isEqualTo(g0 + 1500 * NS_PER_MS)
+        assertThat(r.measured(CriterionCode.GAME_ORDER_MATCHES)).isEqualTo(0.0)
+    }
+
+    /** Bài 2: làn 0 giữ 0..400; làn 1 giữ 100..300; làn 0 lại 1000..1200; làn 2 giữ 3000..3200. */
+    private val SHADOW_RANDOM = Scenario(
+        TouchTestPart.RANDOM, 1,
+        listOf(
+            LaneChange(0, 0, true), LaneChange(100, 1, true), LaneChange(300, 1, false), LaneChange(400, 0, false),
+            LaneChange(1000, 0, true), LaneChange(1200, 0, false), LaneChange(3000, 2, true), LaneChange(3200, 2, false),
+        ),
+    )
+
+    private fun randomScore(log: FakeLog) = TouchTestScorer.score(
+        TouchTestInput(
+            LANE_POINTS, mapOf(TouchTestPart.RANDOM to SHADOW_RANDOM), log.gestures, log.touches, emptyList(),
+            mapOf(TouchTestPart.RANDOM to g0), mapOf(TouchTestPart.RANDOM to g0 + 3500 * NS_PER_MS), true,
+        ),
+    )
+
+    /** Log của [SHADOW_RANDOM] có sự kiện hủy của hệ thống ở làn 1 lúc 150 ms; mất lần nhả làn 1 và làn 0 (300, 400 ms). */
+    private fun shadowRandomLog(): FakeLog {
+        val log = FakeLog(SHADOW_RANDOM, g0)
+        val cancel = log.touches[1].copy(action = TouchAction.CANCEL, flags = 0x820, eventNanos = g0 + 150 * NS_PER_MS)
+        log.touches.removeAt(3)
+        log.touches.removeAt(2)
+        log.touches.add(2, cancel)
+        return log
+    }
+
+    @Test fun `in part two a release lost before every finger lifts after a cancel does not make the next press a wrong order`() {
+        // Trước bóng hủy: sự kiện hủy chỉ ghi ở làn 1, nên làn 0 vẫn đợi UP và lần nhấn làn 0 lúc 1000 ms bị tính sai thứ tự.
+        val r = randomScore(shadowRandomLog())
+        assertThat(r.measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(0.0)
+        assertThat(r.cancelShadows.single().endNanos).isEqualTo(g0 + 400 * NS_PER_MS)
+    }
+
+    @Test fun `in part two a press lost after every finger lifted still counts even when the part had a cancel`() {
+        // Trước bóng hủy: có hủy là không so số sự kiện, nên nốt làn 2 mất hẳn lúc 3000 ms không bị đếm.
+        val log = shadowRandomLog()
+        log.touches.removeAll { it.lane == 2 }
+        assertThat(randomScore(log).measured(CriterionCode.RANDOM_ORDER_MATCHES)).isEqualTo(2.0)
     }
 
     @Test fun `the csv lists each cancel shadow with its lost presses`() {
