@@ -5,16 +5,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.ireinamaid150700.skiptale.R
+import io.github.ireinamaid150700.skiptale.core.music.MeasurePhase
+import io.github.ireinamaid150700.skiptale.core.music.MeasureStopReason
+import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
+import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.ui.components.AppButton
 import io.github.ireinamaid150700.skiptale.ui.components.ButtonKind
 import io.github.ireinamaid150700.skiptale.ui.components.InlineMessage
 import io.github.ireinamaid150700.skiptale.ui.components.ScreenColumn
 import io.github.ireinamaid150700.skiptale.ui.components.SectionCard
+import io.github.ireinamaid150700.skiptale.ui.components.SwitchRow
+import java.util.Locale
 
 /** Một thao tác chạy nền của màn Chẩn đoán; [FAILED] giữ đến lần thử sau. */
 enum class TaskState { IDLE, RUNNING, FAILED }
 
-/** Chẩn đoán: chụp ảnh mẫu (chỉ khi đang chia sẻ màn hình), thử chạm và xuất log. */
+/**
+ * Chẩn đoán: chụp ảnh mẫu (chỉ khi đang chia sẻ màn hình), thử chạm, công cụ Đo 千音雅集 và xuất log.
+ * [measureOn] là công cụ Đo đang bật (xem `AppState.exclusiveTool`); [measureStatus] là trạng thái của nó.
+ */
 @Composable
 fun DiagnosticsSection(
     sharing: Boolean,
@@ -25,6 +34,9 @@ fun DiagnosticsSection(
     onOpenSetup: () -> Unit,
     onExportLogs: () -> Unit,
     onOpenTouchTest: () -> Unit,
+    measureOn: Boolean,
+    measureStatus: MeasureStatus,
+    onMeasureChange: (Boolean) -> Unit,
 ) {
     ScreenColumn(stringResource(R.string.diagnostics_title)) {
         SectionCard(stringResource(R.string.samples_title)) {
@@ -48,6 +60,18 @@ fun DiagnosticsSection(
             CardNote(stringResource(R.string.touch_test_card_body))
             AppButton(stringResource(R.string.touch_test_open), onOpenTouchTest, kind = ButtonKind.OUTLINED)
         }
+        SectionCard(stringResource(R.string.measure_title)) {
+            SwitchRow(stringResource(R.string.measure_switch), measureOn, onMeasureChange)
+            CardNote(stringResource(R.string.measure_step_autoskip))
+            CardNote(stringResource(R.string.measure_step_enter))
+            CardNote(stringResource(R.string.measure_step_play))
+            CardNote(stringResource(R.string.measure_step_export))
+            if (!sharing) {
+                Text(stringResource(R.string.measure_needs_capture), style = MaterialTheme.typography.bodyMedium)
+                AppButton(stringResource(R.string.open_setup), onOpenSetup, kind = ButtonKind.TEXT)
+            }
+            MeasureStatusLines(measureStatus)
+        }
         SectionCard(stringResource(R.string.log_title)) {
             CardNote(stringResource(R.string.log_body))
             if (export == TaskState.FAILED) InlineMessage(stringResource(R.string.export_failed))
@@ -67,3 +91,52 @@ private fun CardNote(text: String) = Text(
     style = MaterialTheme.typography.bodyMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
+
+@Composable
+private fun MeasureStatusLines(status: MeasureStatus) {
+    when (status) {
+        MeasureStatus.Idle -> Unit
+        is MeasureStatus.Running -> {
+            val phase = when (status.phase) {
+                MeasurePhase.FINDING_LANES -> R.string.measure_phase_finding_lanes
+                MeasurePhase.PROBING -> R.string.measure_phase_probing
+                MeasurePhase.RECORDING -> R.string.measure_phase_recording
+            }
+            Text(
+                stringResource(R.string.measure_running, stringResource(phase)),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        MeasureStatus.Stopping -> Text(stringResource(R.string.measure_stopping), style = MaterialTheme.typography.bodyMedium)
+        is MeasureStatus.Finished -> MeasureFinished(status.summary)
+    }
+}
+
+@Composable
+private fun MeasureFinished(summary: MeasureSummary) {
+    val reason = when (summary.stopReason) {
+        MeasureStopReason.USER -> R.string.measure_stop_user
+        MeasureStopReason.LANES_GONE -> R.string.measure_stop_lanes_gone
+        MeasureStopReason.TIME_LIMIT -> R.string.measure_stop_time_limit
+        MeasureStopReason.NO_LANES -> R.string.measure_stop_no_lanes
+        MeasureStopReason.CAPTURE_STOPPED -> R.string.measure_stop_capture_stopped
+        MeasureStopReason.ACCESSIBILITY_OFF -> R.string.measure_stop_accessibility_off
+        MeasureStopReason.TOOL_OFF -> R.string.measure_stop_tool_off
+        MeasureStopReason.ERROR -> R.string.measure_stop_error
+    }
+    val failed = summary.stopReason == MeasureStopReason.NO_LANES || summary.stopReason == MeasureStopReason.ERROR
+    if (failed) InlineMessage(stringResource(reason)) else Text(stringResource(reason), style = MaterialTheme.typography.bodyMedium)
+    summary.timing?.let {
+        CardNote(
+            stringResource(
+                R.string.measure_numbers,
+                String.format(Locale.ROOT, "%.1f", it.fps),
+                String.format(Locale.ROOT, "%.1f", it.intervalP99Ms),
+                String.format(Locale.ROOT, "%.1f", it.processingP95Ms),
+            ),
+        )
+    }
+    if (summary.probes.isNotEmpty()) {
+        CardNote(stringResource(R.string.measure_probes, summary.probes.count { it.roundTripMs != null }, summary.probes.size))
+    }
+}

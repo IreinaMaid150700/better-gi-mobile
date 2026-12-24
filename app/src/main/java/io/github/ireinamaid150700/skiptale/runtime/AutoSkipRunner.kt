@@ -8,6 +8,7 @@ import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipEngine
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.game.RunConditions
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
+import io.github.ireinamaid150700.skiptale.core.game.autoSkipAllowed
 import io.github.ireinamaid150700.skiptale.core.vision.DialogueDetector
 import io.github.ireinamaid150700.skiptale.input.TouchInput
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -59,7 +60,8 @@ class AutoSkipRunner(
             SkipTaleAccessibilityService.instance?.refreshForeground()
 
             val blocking = RunConditions(
-                enabled = AppState.autoSkipEnabled.value,
+                // Công cụ Đo hay Tự chơi đang dùng riêng chạm: AutoSkip coi như tắt, kể cả khi cờ bật còn sót.
+                enabled = autoSkipAllowed(AppState.autoSkipEnabled.value, AppState.exclusiveTool.value),
                 accessibilityConnected = AppState.accessibilityConnected.value,
                 captureActive = AppState.captureActive.value,
                 gameForeground = AppState.gameForeground.value,

@@ -8,9 +8,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.ireinamaid150700.skiptale.AppState
+import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.a11y.SkipTaleAccessibilityService
+import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
+import io.github.ireinamaid150700.skiptale.core.music.MeasurePhase
+import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
 import org.junit.After
 import org.junit.Before
@@ -51,6 +55,8 @@ class BubbleStyleTest {
         AppState.gameForeground.value = false
         AppState.status.value = RunnerStatus.OFF
         AppState.setCaptureState(CaptureState.IDLE)
+        AppState.setExclusiveTool(ExclusiveTool.NONE)
+        AppState.measureStatus.value = MeasureStatus.Idle
     }
 
     private fun assertStyles() = RunnerStatus.entries.forEach { status ->
@@ -62,6 +68,39 @@ class BubbleStyleTest {
     @Test fun `color and label of each status`() = assertStyles()
 
     @Test @Config(qualifiers = "night") fun `same colors in dark mode`() = assertStyles()
+
+    private val measureReady = "Đo 千音雅集: chạm để bắt đầu đo, giữ lâu để mở SkipTale"
+    private val measureRunning = "Đang đo 千音雅集: chạm để dừng, giữ lâu để mở SkipTale"
+    private val running = MeasureStatus.Running(startedAtMillis = 0, phase = MeasurePhase.RECORDING)
+
+    @Test fun `measure tool styles the bubble while it is on`() {
+        val ready = bubbleStyle(RunnerStatus.IDLE, ExclusiveTool.MUSIC_MEASURE, MeasureStatus.Idle)
+        assertThat(app.getString(ready.label)).isEqualTo(measureReady)
+        assertThat(app.getColor(ready.color)).isEqualTo(0xFF00639B.toInt())
+        val busy = bubbleStyle(RunnerStatus.IDLE, ExclusiveTool.MUSIC_MEASURE, running)
+        assertThat(app.getString(busy.label)).isEqualTo(measureRunning)
+        assertThat(app.getColor(busy.color)).isEqualTo(0xFFB3261E.toInt())
+        val autoSkip = bubbleStyle(RunnerStatus.IDLE, ExclusiveTool.NONE, running)
+        assertThat(autoSkip).isEqualTo(BubbleStyle(R.drawable.ic_status_idle, R.color.st_bubble_idle, R.string.overlay_idle))
+    }
+
+    @Test fun `the bubble says stopping in grey while a measure is being stopped`() {
+        val stopping = bubbleStyle(RunnerStatus.IDLE, ExclusiveTool.MUSIC_MEASURE, MeasureStatus.Stopping)
+        assertThat(app.getString(stopping.label)).isEqualTo("Đang dừng đo 千音雅集: chờ lưu xong, giữ lâu để mở SkipTale")
+        assertThat(app.getColor(stopping.color)).isEqualTo(0xFF5F6368.toInt())
+    }
+
+    @Test fun `tap with the measure tool on asks for capture and leaves auto skip off`() = withBubble { bubble ->
+        AppState.setExclusiveTool(ExclusiveTool.MUSIC_MEASURE)
+        ShadowLooper.idleMainLooper()
+        assertThat(bubble.contentDescription).isEqualTo(measureReady)
+        bubble.performClick()
+        ShadowLooper.idleMainLooper()
+        assertThat(AppState.autoSkipEnabled.value).isFalse()
+        val intent = shadowOf(app).nextStartedActivity
+        assertThat(intent.component?.className).isEqualTo(MainActivity::class.java.name)
+        assertThat(intent.getBooleanExtra(MainActivity.EXTRA_REQUEST_CAPTURE, false)).isTrue()
+    }
 
     private fun withBubble(block: (View) -> Unit) {
         val service = Robolectric.buildService(SkipTaleAccessibilityService::class.java).create().get()

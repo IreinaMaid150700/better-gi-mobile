@@ -2,12 +2,14 @@ package io.github.ireinamaid150700.skiptale
 
 import androidx.annotation.MainThread
 import io.github.ireinamaid150700.skiptale.core.diag.FrameRing
+import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
 import io.github.ireinamaid150700.skiptale.core.game.ForegroundTracker
 import io.github.ireinamaid150700.skiptale.core.game.RunConditions
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
 import io.github.ireinamaid150700.skiptale.core.game.shownRunnerStatus
 import io.github.ireinamaid150700.skiptale.core.geometry.CaptureGeometry
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
+import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +61,24 @@ object AppState {
     val sampleResults = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
 
     val foregroundTracker = ForegroundTracker()
+
+    private val _exclusiveTool = MutableStateFlow(ExclusiveTool.NONE)
+
+    /**
+     * Công cụ đang dùng riêng chụp và chạm (xem [ExclusiveTool]); chỉ đổi qua [setExclusiveTool]. Không lưu, nên mở lại
+     * app thì luôn là [ExclusiveTool.NONE].
+     */
+    val exclusiveTool: StateFlow<ExclusiveTool> = _exclusiveTool.asStateFlow()
+
+    /** Bật một công cụ thì AutoSkip tắt luôn; nút nổi không bật lại được AutoSkip cho tới khi về [ExclusiveTool.NONE]. */
+    @MainThread
+    fun setExclusiveTool(tool: ExclusiveTool) {
+        if (tool != ExclusiveTool.NONE) autoSkipEnabled.value = false
+        _exclusiveTool.value = tool
+    }
+
+    /** Trạng thái của công cụ Đo 千音雅集, cho mục Chẩn đoán và nút nổi. */
+    val measureStatus = MutableStateFlow<MeasureStatus>(MeasureStatus.Idle)
 
     @Volatile
     var geometry: CaptureGeometry? = null

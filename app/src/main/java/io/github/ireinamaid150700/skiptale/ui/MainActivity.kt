@@ -30,6 +30,7 @@ import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.BuildConfig
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.capture.ScreenCaptureService
+import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
 import io.github.ireinamaid150700.skiptale.core.home.AccessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.CaptureState
 import io.github.ireinamaid150700.skiptale.core.home.NotificationState
@@ -251,6 +252,8 @@ class MainActivity : ComponentActivity() {
     private fun MainScreen() {
         val captureState by AppState.captureState.collectAsState()
         val autoSkipEnabled by AppState.autoSkipEnabled.collectAsState()
+        val exclusiveTool by AppState.exclusiveTool.collectAsState()
+        val measureStatus by AppState.measureStatus.collectAsState()
         val settingsRepository = SettingsRepository.get(this@MainActivity)
         val settings by settingsRepository.settings.collectAsState()
         val hideUid by settingsRepository.hideUid.collectAsState()
@@ -290,6 +293,9 @@ class MainActivity : ComponentActivity() {
                             onOpenSetup = { section = MainSection.SETUP },
                             onExportLogs = { exportLogs() },
                             onOpenTouchTest = { startActivity(Intent(this@MainActivity, TouchTestActivity::class.java)) },
+                            measureOn = exclusiveTool == ExclusiveTool.MUSIC_MEASURE,
+                            measureStatus = measureStatus,
+                            onMeasureChange = { AppState.setExclusiveTool(if (it) ExclusiveTool.MUSIC_MEASURE else ExclusiveTool.NONE) },
                         )
                         MainSection.ABOUT -> AboutSection(versionName = BuildConfig.VERSION_NAME, onOpenBetterGi = { openBetterGi() })
                     }
