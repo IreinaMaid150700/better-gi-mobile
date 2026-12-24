@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import io.github.ireinamaid150700.skiptale.AppState
+import io.github.ireinamaid150700.skiptale.core.game.AppMode
 import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
 import org.junit.After
@@ -57,5 +59,27 @@ class SettingsRepositoryTest {
         val before = repo.settings.value
         repo.setHideUid(true)
         assertThat(repo.settings.value).isEqualTo(before)
+    }
+    @Test fun `mode is auto skip by default and remembered after the app is recreated`() {
+        assertThat(SettingsRepository.get(app).mode.value).isEqualTo(AppMode.AUTO_SKIP)
+        AppState.switchMode(SettingsRepository.get(app), AppMode.MUSIC)
+        assertThat(recreate().mode.value).isEqualTo(AppMode.MUSIC)
+    }
+
+    @Test fun `switching mode turns auto skip off`() {
+        AppState.autoSkipEnabled.value = true
+        AppState.switchMode(SettingsRepository.get(app), AppMode.MUSIC)
+        assertThat(AppState.autoSkipEnabled.value).isFalse()
+        AppState.switchMode(SettingsRepository.get(app), AppMode.AUTO_SKIP)
+    }
+
+    @Test fun `music offset is 0 by default, clamped, rounded to 10 ms and remembered`() {
+        assertThat(SettingsRepository.get(app).musicOffsetMs.value).isEqualTo(0)
+        SettingsRepository.get(app).setMusicOffsetMs(-34)
+        assertThat(SettingsRepository.get(app).musicOffsetMs.value).isEqualTo(-30)
+        assertThat(recreate().musicOffsetMs.value).isEqualTo(-30)
+        recreate().setMusicOffsetMs(900)
+        assertThat(recreate().musicOffsetMs.value).isEqualTo(500)
+        recreate().setMusicOffsetMs(0)
     }
 }

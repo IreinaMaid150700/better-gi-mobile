@@ -197,6 +197,7 @@ class ScreenCaptureService : Service() {
                 ::grabFrame,
                 AccessibilityTouchInput(),
                 { SettingsRepository.get(this@ScreenCaptureService).settings.value },
+                { SettingsRepository.get(this@ScreenCaptureService).mode.value },
             ).run()
         }
 

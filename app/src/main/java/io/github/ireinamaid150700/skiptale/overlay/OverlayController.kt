@@ -23,11 +23,18 @@ import androidx.annotation.StringRes
 import io.github.ireinamaid150700.skiptale.AppState
 import io.github.ireinamaid150700.skiptale.R
 import io.github.ireinamaid150700.skiptale.capture.ScreenMetrics
+import io.github.ireinamaid150700.skiptale.core.game.AppMode
+import io.github.ireinamaid150700.skiptale.core.game.BubbleOwner
 import io.github.ireinamaid150700.skiptale.core.game.ExclusiveTool
 import io.github.ireinamaid150700.skiptale.core.game.RunnerStatus
+import io.github.ireinamaid150700.skiptale.core.game.bubbleOwner
+import io.github.ireinamaid150700.skiptale.core.geometry.ScreenBox
+import io.github.ireinamaid150700.skiptale.core.music.MusicShownState
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.music.MusicMeasure
+import io.github.ireinamaid150700.skiptale.music.MusicPlay
+import io.github.ireinamaid150700.skiptale.settings.SettingsRepository
 import io.github.ireinamaid150700.skiptale.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,8 +47,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Nút nổi: một bong bóng trắng [BUBBLE_DP] dp, một icon ở giữa báo trạng thái AutoSkip.
- * Chạm: bật/tắt tự động; khi công cụ Đo 千音雅集 đang bật thì bắt đầu hoặc dừng một lần đo. Giữ lâu: mở SkipTale. Kéo: đổi vị trí, không lưu; mỗi lần hiện đặt lại ở mép phải.
+ * Nút nổi: một bong bóng trắng [BUBBLE_DP] dp, một icon ở giữa báo trạng thái của phần đang nhận cú chạm ([bubbleOwner]).
+ * Chạm: bật/tắt tự động; khi công cụ Đo 千音雅集 đang bật thì bắt đầu hoặc dừng một lần đo; ở chế độ 千音雅集 hoặc khi công
+ * cụ Tự chơi thử đang bật thì chuyển cho [MusicPlay]. Giữ lâu: mở SkipTale. Kéo: đổi vị trí, không lưu; mỗi lần hiện
+ * đặt lại ở mép phải. Vị trí nút được ghi vào [AppState.bubbleBounds].
  * Cửa sổ `TYPE_ACCESSIBILITY_OVERLAY` của [service] nên không cần quyền hiển thị đè.
  * Mọi hàm gọi trên main thread, sau `onServiceConnected`.
  */
@@ -95,7 +104,15 @@ class OverlayController(private val service: AccessibilityService) {
         windowManager.addView(bubble, lp)
         root = bubble
         params = lp
+        publishBounds()
         observeStatus(bubble, circle, icon)
+    }
+
+    /** Ghi vị trí hiện tại của nút vào [AppState.bubbleBounds]; nút không hiện thì ghi `null`. */
+    private fun publishBounds() {
+        val lp = params
+        AppState.bubbleBounds.value =
+            if (lp == null || root?.visibility != View.VISIBLE) null else ScreenBox(lp.x, lp.y, lp.x + lp.width, lp.y + lp.height)
     }
 
     fun hide() {
@@ -105,6 +122,7 @@ class OverlayController(private val service: AccessibilityService) {
         val view = root ?: return
         root = null
         params = null
+        publishBounds()
         try {
             windowManager.removeView(view)
         } catch (e: IllegalArgumentException) {
@@ -133,6 +151,7 @@ class OverlayController(private val service: AccessibilityService) {
      */
     fun setVisible(visible: Boolean) {
         root?.visibility = if (visible) View.VISIBLE else View.GONE
+        publishBounds()
     }
 
     /**
@@ -145,13 +164,20 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     /**
-     * Icon, màu, viền và nhãn đọc màn hình bám theo [AppState.shownStatus], hoặc theo công cụ Đo khi công cụ đó đang bật,
-     * trong suốt thời gian nút nổi hiện.
+     * Icon, màu, viền và nhãn đọc màn hình bám theo phần đang nhận cú chạm ([bubbleStyle]), trong suốt thời gian nút nổi
+     * hiện.
      */
     private fun observeStatus(bubble: View, background: GradientDrawable, icon: ImageView) {
         val s = CoroutineScope(Dispatchers.Main).also { scope = it }
         s.launch {
-            combine(AppState.shownStatus, AppState.exclusiveTool, AppState.measureStatus, ::bubbleStyle).collect { style ->
+            combine(
+                AppState.shownStatus,
+                AppState.exclusiveTool,
+                AppState.measureStatus,
+                SettingsRepository.get(service).mode,
+                AppState.musicShownState,
+                ::bubbleStyle,
+            ).collect { style ->
                 val color = service.getColor(style.color)
                 icon.setImageResource(style.icon)
                 icon.imageTintList = ColorStateList.valueOf(color)
@@ -164,12 +190,20 @@ class OverlayController(private val service: AccessibilityService) {
 
     /**
      * Bật/tắt tự động. Bật mà chưa chụp màn hình thì mở MainActivity để tự mở hộp thoại xin quyền.
-     * Công cụ Đo đang bật thì chuyển cho [MusicMeasure], và AutoSkip giữ nguyên tắt.
+     * Công cụ Đo đang bật thì chuyển cho [MusicMeasure]; phiên tự chơi nhận cú chạm thì chuyển cho [MusicPlay]. Hai trường
+     * hợp đó AutoSkip giữ nguyên tắt.
      */
     private fun onBubbleClick() {
-        if (AppState.exclusiveTool.value == ExclusiveTool.MUSIC_MEASURE) {
-            MusicMeasure.onBubbleClick(service)
-            return
+        when (bubbleOwner(SettingsRepository.get(service).mode.value, AppState.exclusiveTool.value)) {
+            BubbleOwner.MUSIC_MEASURE -> {
+                MusicMeasure.onBubbleClick(service)
+                return
+            }
+            BubbleOwner.MUSIC_PLAY -> {
+                MusicPlay.onBubbleClick(service)
+                return
+            }
+            BubbleOwner.AUTO_SKIP -> Unit
         }
         val turnOn = !AppState.autoSkipEnabled.value
         AppState.autoSkipEnabled.value = turnOn
@@ -233,6 +267,7 @@ class OverlayController(private val service: AccessibilityService) {
                         lp.x = (startX + dx.roundToInt()).coerceIn(0, maxX)
                         lp.y = (startY + dy.roundToInt()).coerceIn(0, maxY)
                         windowManager.updateViewLayout(v, lp)
+                        publishBounds()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -255,15 +290,34 @@ class OverlayController(private val service: AccessibilityService) {
 /** Icon, màu (icon và viền) và nhãn đọc màn hình của nút nổi. */
 internal data class BubbleStyle(@DrawableRes val icon: Int, @ColorRes val color: Int, @StringRes val label: Int)
 
-/** Kiểu nút nổi: theo công cụ Đo khi [tool] là công cụ đó, còn lại theo trạng thái AutoSkip [status]. */
-internal fun bubbleStyle(status: RunnerStatus, tool: ExclusiveTool, measure: MeasureStatus): BubbleStyle = when {
-    tool == ExclusiveTool.MUSIC_MEASURE && measure is MeasureStatus.Running ->
-        BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_running, R.string.overlay_measure_running)
-    tool == ExclusiveTool.MUSIC_MEASURE && measure is MeasureStatus.Stopping ->
-        BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_stopping, R.string.overlay_measure_stopping)
-    tool == ExclusiveTool.MUSIC_MEASURE ->
-        BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_ready, R.string.overlay_measure_ready)
-    else -> BubbleStyle(bubbleIcon(status), bubbleColor(status), bubbleLabel(status))
+/**
+ * Kiểu nút nổi theo phần đang nhận cú chạm ([bubbleOwner] của [mode] và [tool]): công cụ Đo theo [measure], phiên tự chơi
+ * theo [music] ([musicBubbleStyle]), còn lại theo trạng thái AutoSkip [status].
+ */
+internal fun bubbleStyle(
+    status: RunnerStatus,
+    tool: ExclusiveTool,
+    measure: MeasureStatus,
+    mode: AppMode = AppMode.AUTO_SKIP,
+    music: MusicShownState = MusicShownState.READY,
+): BubbleStyle = when (bubbleOwner(mode, tool)) {
+    BubbleOwner.MUSIC_MEASURE -> when (measure) {
+        is MeasureStatus.Running ->
+            BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_running, R.string.overlay_measure_running)
+        is MeasureStatus.Stopping ->
+            BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_stopping, R.string.overlay_measure_stopping)
+        else -> BubbleStyle(R.drawable.ic_photo_camera, R.color.st_bubble_measure_ready, R.string.overlay_measure_ready)
+    }
+    BubbleOwner.MUSIC_PLAY -> musicBubbleStyle(music)
+    BubbleOwner.AUTO_SKIP -> BubbleStyle(bubbleIcon(status), bubbleColor(status), bubbleLabel(status))
+}
+
+/** Bốn trạng thái nút nổi của phiên tự chơi (đặc tả Designer mục 4): icon, màu dùng lại màu đã có, nhãn đọc màn hình. */
+internal fun musicBubbleStyle(state: MusicShownState): BubbleStyle = when (state) {
+    MusicShownState.READY -> BubbleStyle(R.drawable.ic_play_circle, R.color.st_bubble_idle, R.string.overlay_music_ready)
+    MusicShownState.PLAYING -> BubbleStyle(R.drawable.ic_music_note, R.color.st_bubble_talk, R.string.overlay_music_playing)
+    MusicShownState.PAUSED -> BubbleStyle(R.drawable.ic_status_pause, R.color.st_bubble_paused, R.string.overlay_music_paused)
+    MusicShownState.NEED_CAPTURE -> BubbleStyle(R.drawable.ic_status_error, R.color.st_bubble_need, R.string.overlay_music_need)
 }
 
 /** Icon theo trạng thái AutoSkip. */
