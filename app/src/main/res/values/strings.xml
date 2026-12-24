@@ -269,7 +269,7 @@
     <string name="play_test_level_break_toast">SkipTale: tự chơi thử ở mức %1$s ms, có ngắt thử.</string>
     <string name="music_offset_title">Độ lệch thời điểm chạm</string>
     <string name="music_offset_zero">0 ms</string>
-    <string name="music_offset_signed">%1$s ms</string>
+    <string name="music_offset_signed">%1$+d ms</string>
     <string name="music_offset_hint">Số dương: chạm muộn hơn. Số âm: chạm sớm hơn. Hay trượt vì chạm trễ thì kéo sang âm; hay trượt vì chạm sớm thì kéo sang dương.</string>
     <string name="music_offset_earlier_cd">Chạm sớm hơn 10 ms</string>
     <string name="music_offset_later_cd">Chạm muộn hơn 10 ms</string>

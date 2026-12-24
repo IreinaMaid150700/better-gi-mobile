@@ -227,7 +227,8 @@ private fun MeasureFinished(summary: MeasureSummary) {
 @Composable
 private fun LevelChip(levelMs: Int, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val spoken = stringResource(R.string.music_offset_signed, levelText(levelMs))
+    // music_offset_signed nhận số (PR C2 dùng cho ô độ lệch của chế độ 千音雅集); mức 0 đọc "0 ms", không có dấu.
+    val spoken = if (levelMs == 0) stringResource(R.string.music_offset_zero) else stringResource(R.string.music_offset_signed, levelMs)
     Surface(
         shape = FilterChipDefaults.shape,
         color = if (selected) colors.secondaryContainer else Color.Transparent,
