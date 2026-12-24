@@ -200,7 +200,7 @@ class MeasureFilesTest {
         assertThat(index.getProperty("${c.name}.role")).isEqualTo("previous")
     }
 
-    @Test fun `the next run after that keeps the newest run and the song, not the shorter run with data`() {
+    @Test fun `the next run after that keeps the newest run, the newest run with data and the song`() {
         val root = tmp.newFolder("music-measure")
         val a = dataRun(MeasureFiles.newRunDir(root, at(18, 10, 0)), recordedMs = 60_000)
         val b = dataRun(MeasureFiles.newRunDir(root, at(18, 12, 0)), recordedMs = 12_000)
@@ -208,11 +208,36 @@ class MeasureFilesTest {
 
         MeasureFiles.newRunDir(root, at(18, 14, 0))
 
-        assertThat(root.list()!!.toList()).containsExactly(a.name, c.name)
+        assertThat(root.list()!!.toList()).containsExactly(a.name, b.name, c.name)
+    }
+
+    @Test fun `the run after that drops the short run with data once a newer run has data`() {
+        val root = tmp.newFolder("music-measure")
+        val a = dataRun(MeasureFiles.newRunDir(root, at(18, 10, 0)), recordedMs = 60_000)
+        val b = dataRun(MeasureFiles.newRunDir(root, at(18, 12, 0)), recordedMs = 12_000)
+        val c = dataRun(MeasureFiles.newRunDir(root, at(18, 13, 0)), recordedMs = 15_000)
+        val d = emptyRun(MeasureFiles.newRunDir(root, at(18, 14, 0)))
+
+        MeasureFiles.newRunDir(root, at(18, 15, 0))
+
+        assertThat(root.list()!!.toList()).containsExactly(a.name, c.name, d.name)
         assertThat(b.exists()).isFalse()
     }
 
-    @Test fun `two runs with data of the same length keep the newer one`() {
+    @Test fun `a run shorter than the data threshold is not the newest run with data`() {
+        val root = tmp.newFolder("music-measure")
+        val song = dataRun(File(root, "20261223-170000"), recordedMs = 40_000)
+        val dataTap = dataRun(File(root, "20261223-171000"), recordedMs = 20_000)
+        val shortTap = shortRunWithLanes(File(root, "20261223-172000"))
+        val emptyTap = emptyRun(File(root, "20261223-173000"))
+
+        MeasureFiles.newRunDir(root, at(18, 20, 0))
+
+        assertThat(root.list()!!.toList()).containsExactly(song.name, dataTap.name, emptyTap.name)
+        assertThat(shortTap.exists()).isFalse()
+    }
+
+    @Test fun `two runs with data of the same length keep only the newer one when it is also the newest`() {
         val root = tmp.newFolder("music-measure")
         val older = dataRun(File(root, "20261223-170000"), recordedMs = 30_000)
         val newer = dataRun(File(root, "20261223-180000"), recordedMs = 30_000)

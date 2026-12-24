@@ -47,3 +47,18 @@ Các cổng:
 - Khoảng cách hai cụm ≥ 0.1: đạt (talk 0.5929, bong bóng 0.2941). Không phải cắt lại.
 - Có nhóm frameWidth mà mọi điểm < 0.7 trong khi nhóm khác > 0.9: không kích hoạt, vì chỉ có một nhóm (2376) và điểm talk=true thấp nhất là 1.0000.
 - Màn đen: `blackRatio` của 16 ảnh nằm trong 0.0000–0.0028, không ảnh nào trong [0.5, 0.98999). Nhãn `black=false` khớp với `BlackScreen.isClickable` ở cả 16 ảnh. Quy tắc dừng cho màn đen chuyển cảnh chưa kiểm chứng được vì thiếu mẫu đen.
+
+## Mẫu của ComboReader (`templates/combo/`)
+
+Chữ số và nhãn COMBO trắng ở giữa mép trên màn chơi, cắt từ khung Lần A (bài Fitness Lesson), vùng cắt cách xa UID. Lần A chỉ có chữ số 0, 1, 2, 3, 4, 6, 8; thiếu 5, 7, 9 (thêm `digit_5.png`... bằng `:core:cropTemplate`, không phải sửa mã).
+
+```
+combo/digit_0.png ← Lần A/full/lanes.png @ 1165,40,46,58
+combo/digit_1.png ← Lần A/full/t10s.jpg @ 1151,40,24,59
+combo/digit_2.png ← Lần A/full/t10s.jpg @ 1182,40,41,58
+combo/digit_3.png ← Lần A/full/t50s.jpg @ 1193,42,39,55
+combo/digit_4.png ← Lần A/full/t40s.jpg @ 1125,31,63,75
+combo/digit_6.png ← Lần A/full/t30s.jpg @ 1165,38,46,62
+combo/digit_8.png ← Lần A/full/t40s.jpg @ 1193,31,58,75
+combo/label.png ← Lần A/full/t10s.jpg @ 1141,112,93,21
+```

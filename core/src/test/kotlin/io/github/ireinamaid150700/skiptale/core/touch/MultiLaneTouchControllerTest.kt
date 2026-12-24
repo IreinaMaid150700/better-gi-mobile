@@ -445,7 +445,7 @@ class MultiLaneTouchControllerTest {
     @Test fun `only as many short notes as needed are released early, the oldest first`() {
         controller.press(0)
         complete()
-        advanceMs(400)
+        advanceMs(900)
         short(1)
         advanceMs(40)
         short(2)
@@ -526,6 +526,190 @@ class MultiLaneTouchControllerTest {
         advanceMs(40)
         short(2)
         assertThat(eventsOf<ControllerEvent.EarlyRelease>()).containsExactly(ControllerEvent.EarlyRelease(now, mapOf(1 to 40L)))
+    }
+
+    // ---- Cửa sổ ghi nhận 800 ms (Tech lead sau log Bài 3 thật, #16)
+
+    @Test fun `a third finger 350 to 800 ms after the oldest of the three releases a short note held long enough at no cost`() {
+        controller.press(0)
+        complete()
+        advanceMs(400)
+        short(1)
+        advanceMs(40)
+        short(2)
+        assertThat(controller.held).containsExactly(0, 2)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).containsExactly(ControllerEvent.EarlyRelease(now, mapOf(1 to 40L)))
+        assertThat(eventsOf<ControllerEvent.Risky>()).isEmpty()
+        assertThat(eventsOf<ControllerEvent.Unavoidable>()).isEmpty()
+    }
+
+    @Test fun `in the 350 to 800 ms window nothing waits and nothing is dropped, the press goes out and RISKY is logged`() {
+        controller.apply(setOf(0, 1), emptySet())
+        complete()
+        advanceMs(500)
+        short(2)
+        assertThat(dispatcher.sent).hasSize(2)
+        assertThat(controller.held).containsExactly(0, 1, 2)
+        assertThat(timers).isEmpty()
+        assertThat(eventsOf<ControllerEvent.Risky>())
+            .containsExactly(ControllerEvent.Risky(now, setOf(2), oldestAgeMs = 500, shortOfMinMs = emptyMap()))
+        assertThat(eventsOf<ControllerEvent.Unavoidable>()).isEmpty()
+        assertThat(eventsOf<ControllerEvent.Dropped>()).isEmpty()
+    }
+
+    @Test fun `a short note held too briefly is kept in the 800 ms window and the RISKY line says how much it lacked`() {
+        controller.press(0)
+        complete()
+        advanceMs(600)
+        short(1)
+        advanceMs(20)
+        short(2)
+        assertThat(controller.held).containsExactly(0, 1, 2)
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).isEmpty()
+        assertThat(eventsOf<ControllerEvent.Risky>())
+            .containsExactly(ControllerEvent.Risky(now, setOf(2), oldestAgeMs = 620, shortOfMinMs = mapOf(1 to 10L)))
+    }
+
+    @Test fun `from 800 ms after the oldest of the three nothing is released and nothing is logged`() {
+        controller.apply(setOf(0, 1), emptySet())
+        complete()
+        advanceMs(800)
+        short(2)
+        assertThat(controller.held).containsExactly(0, 1, 2)
+        assertThat(eventsOf<ControllerEvent.Risky>()).isEmpty()
+        assertThat(eventsOf<ControllerEvent.EarlyRelease>()).isEmpty()
+    }
+
+    @Test fun `below 350 ms the costly window still logs UNAVOIDABLE and not RISKY`() {
+        controller.apply(setOf(0, 1), emptySet())
+        complete()
+        advanceMs(349)
+        short(2)
+        assertThat(eventsOf<ControllerEvent.Unavoidable>()).hasSize(1)
+        assertThat(eventsOf<ControllerEvent.Risky>()).isEmpty()
+    }
+
+    @Test fun `the oldest of the three newest fingers decides, an older fourth finger does not`() {
+        controller.press(0)
+        complete()
+        advanceMs(1000)
+        controller.press(1)
+        complete()
+        advanceMs(300)
+        controller.press(2)
+        complete()
+        advanceMs(300)
+        short(3)
+        // Ba ngón mới nhất: 1 (600 ms), 2 (300 ms), 3 (0 ms). Ngón 0 giữ từ 1600 ms trước không tính.
+        assertThat(eventsOf<ControllerEvent.Risky>().single().oldestAgeMs).isEqualTo(600)
+    }
+
+    // ---- Ngắt thử theo yêu cầu (#13 mục 2, PR C1)
+
+    @Test fun `a requested break on the only held finger is one run break gesture that keeps holding it`() {
+        controller.press(2)
+        complete()
+        advanceMs(200)
+        controller.breakRun(2, dueNanos = now)
+        assertThat(lastPlan().breaksRun).isTrue()
+        assertThat(lastPlan().changes()).containsExactly(
+            PlannedChange(2, down = false, offsetMs = 1),
+            PlannedChange(2, down = true, offsetMs = 1),
+        ).inOrder()
+        assertThat(controller.held).containsExactly(2)
+        val sent = eventsOf<ControllerEvent.Sent>().last()
+        assertThat(sent.newPressesInRun).isEqualTo(1)
+        assertThat(sent.dueNanos).isEqualTo(now)
+    }
+
+    @Test fun `a requested break is skipped and logged when another finger is held or the lane is not held`() {
+        controller.apply(setOf(1, 4), emptySet())
+        complete()
+        controller.breakRun(1)
+        controller.release(4)
+        complete()
+        controller.breakRun(3)
+        assertThat(dispatcher.sent).hasSize(2)
+        assertThat(eventsOf<ControllerEvent.BreakSkipped>()).containsExactly(
+            ControllerEvent.BreakSkipped(now, lane = 1, held = setOf(1, 4)),
+            ControllerEvent.BreakSkipped(now, lane = 3, held = setOf(1)),
+        ).inOrder()
+    }
+
+    @Test fun `a requested break waits its turn behind queued batches`() {
+        controller.press(0)
+        controller.release(0)
+        controller.press(5)
+        controller.breakRun(5)
+        // Lô nhấn 5 là cử chỉ thường, phải chờ cử chỉ trước có kết quả; lần ngắt xếp sau nó.
+        assertThat(dispatcher.sent).hasSize(2)
+        complete(2)
+        complete(1)
+        assertThat(dispatcher.sent).hasSize(4)
+        assertThat(dispatcher.sent[3].second.breaksRun).isTrue()
+    }
+
+    // ---- Nhả sớm nốt giữ sắp hết khi chạm trần (Tech lead, tùy chọn, mặc định tắt)
+
+    private fun capWithTwoHolds(controller: MultiLaneTouchController) {
+        controller.apply(setOf(0, 1), emptySet())
+        complete()
+        for (lane in 2..5) {
+            advanceMs(400)
+            controller.press(lane, PressKind.SHORT)
+            complete()
+            advanceMs(40)
+            controller.release(lane)
+            complete()
+        }
+        for (lane in 2..5) {
+            advanceMs(400)
+            controller.press(lane, PressKind.SHORT)
+            complete()
+            advanceMs(40)
+            controller.release(lane)
+            complete()
+        }
+    }
+
+    @Test fun `by default a press at the cap with two holds is dropped even when one hold is about to end`() {
+        val ends = mutableMapOf<Int, Long>()
+        val c = MultiLaneTouchController(lanes, dispatcher, { now }, timer, listener = { events += it }, plannedRelease = { ends[it] })
+        capWithTwoHolds(c)
+        ends[0] = now + 20 * MS
+        advanceMs(400)
+        c.press(2, PressKind.SHORT)
+        assertThat(eventsOf<ControllerEvent.Dropped>()).hasSize(1)
+        assertThat(c.held).containsExactly(0, 1)
+    }
+
+    @Test fun `with the option a hold ending within X ms is released early so the press breaks the run instead of being dropped`() {
+        val ends = mutableMapOf<Int, Long>()
+        val rules = TouchRules(capReleaseHoldWithinMs = 30)
+        val c = MultiLaneTouchController(lanes, dispatcher, { now }, timer, rules, listener = { events += it }, plannedRelease = { ends[it] })
+        capWithTwoHolds(c)
+        advanceMs(400)
+        ends[0] = now + 20 * MS
+        ends[1] = now + 300 * MS
+        c.press(2, PressKind.SHORT)
+        assertThat(eventsOf<ControllerEvent.Dropped>()).isEmpty()
+        assertThat(eventsOf<ControllerEvent.NearEndRelease>())
+            .containsExactly(ControllerEvent.NearEndRelease(now, mapOf(0 to 20L)))
+        assertThat(lastPlan().breaksRun).isTrue()
+        assertThat(c.held).containsExactly(1, 2)
+        assertThat(eventsOf<ControllerEvent.Sent>().last().newPressesInRun).isEqualTo(2)
+    }
+
+    @Test fun `with the option a hold ending later than X ms is not released and the press is dropped`() {
+        val ends = mutableMapOf<Int, Long>()
+        val rules = TouchRules(capReleaseHoldWithinMs = 30)
+        val c = MultiLaneTouchController(lanes, dispatcher, { now }, timer, rules, listener = { events += it }, plannedRelease = { ends[it] })
+        capWithTwoHolds(c)
+        advanceMs(400)
+        ends[0] = now + 31 * MS
+        c.press(2, PressKind.SHORT)
+        assertThat(eventsOf<ControllerEvent.Dropped>()).hasSize(1)
+        assertThat(eventsOf<ControllerEvent.NearEndRelease>()).isEmpty()
     }
 
     // ---- Chạm trần

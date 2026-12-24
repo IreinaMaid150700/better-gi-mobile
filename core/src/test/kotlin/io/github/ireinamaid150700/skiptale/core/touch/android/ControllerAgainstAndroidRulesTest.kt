@@ -320,7 +320,7 @@ class ControllerAgainstAndroidRulesTest {
                     is ControllerEvent.Delayed -> delayMs += e.delayMs
                     is ControllerEvent.Dropped -> dropped = e.lanes
                     is ControllerEvent.EarlyRelease -> early += e.heldMs.keys
-                    is ControllerEvent.Unavoidable -> Unit
+                    is ControllerEvent.Unavoidable, is ControllerEvent.Risky -> Unit
                     is ControllerEvent.Sent -> sent = e
                     else -> error("$where sự kiện lạ $e")
                 }
@@ -687,6 +687,9 @@ class ControllerAgainstAndroidRulesTest {
                 is ControllerEvent.EarlyRelease -> RuleRecord(part, e.atNanos, RuleKind.EARLY_RELEASE, e.heldMs.keys, laneMs = e.heldMs)
                 is ControllerEvent.Unavoidable -> RuleRecord(
                     part, e.atNanos, RuleKind.UNAVOIDABLE, e.pressed, laneMs = e.shortOfMinMs, fingersInWindow = e.fingersInWindow,
+                )
+                is ControllerEvent.Risky -> RuleRecord(
+                    part, e.atNanos, RuleKind.RISKY, e.pressed, laneMs = e.shortOfMinMs, oldestAgeMs = e.oldestAgeMs,
                 )
                 is ControllerEvent.Dropped -> RuleRecord(part, e.atNanos, RuleKind.DROPPED, e.lanes, holds = e.holds)
                 is ControllerEvent.Delayed -> RuleRecord(

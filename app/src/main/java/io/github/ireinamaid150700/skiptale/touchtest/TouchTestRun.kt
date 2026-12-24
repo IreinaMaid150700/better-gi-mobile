@@ -231,6 +231,12 @@ class TouchTestRun(
             is ControllerEvent.Delayed -> addRule(
                 event.atNanos, RuleKind.DELAYED, event.shortOfMinMs.keys, laneMs = event.shortOfMinMs, delayMs = event.delayMs,
             )
+            is ControllerEvent.Risky -> addRule(
+                event.atNanos, RuleKind.RISKY, event.pressed, laneMs = event.shortOfMinMs, oldestAgeMs = event.oldestAgeMs,
+            )
+            // Màn thử không bật nhả nốt giữ sắp hết và không xin ngắt thử, nên hai sự kiện này chỉ ghi log nếu lỡ xảy ra.
+            is ControllerEvent.NearEndRelease -> AppLog.w("touch test near-end release ${event.msLeft}")
+            is ControllerEvent.BreakSkipped -> AppLog.w("touch test break skipped on lane ${event.lane}, held ${event.held}")
         }
     }
 
@@ -243,9 +249,12 @@ class TouchTestRun(
         holds: Set<Int> = emptySet(),
         fingersInWindow: Int? = null,
         delayMs: Long? = null,
+        oldestAgeMs: Long? = null,
     ) {
         val part = currentPart ?: return
-        rules += RuleRecord(part, atNanos, kind, lanes.toSet(), laneMs.toMap(), holds.toSet(), fingersInWindow, delayMs)
+        rules += RuleRecord(
+            part, atNanos, kind, lanes.toSet(), laneMs.toMap(), holds.toSet(), fingersInWindow, delayMs, oldestAgeMs,
+        )
     }
 
     /** Ngừng phát, nhả mọi làn, chờ kết quả cuối rồi báo [onEnd]. */

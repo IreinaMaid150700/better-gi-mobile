@@ -7,6 +7,11 @@ import io.github.ireinamaid150700.skiptale.core.engine.AutoSkipSettings
 import io.github.ireinamaid150700.skiptale.core.engine.OptionStrategy
 import io.github.ireinamaid150700.skiptale.core.engine.clampDelayMs
 import io.github.ireinamaid150700.skiptale.core.engine.decodeAutoSkipSettings
+import io.github.ireinamaid150700.skiptale.core.game.AppMode
+import io.github.ireinamaid150700.skiptale.core.game.decodeAppMode
+import io.github.ireinamaid150700.skiptale.core.music.MUSIC_DEFAULT_OFFSET_MS
+import io.github.ireinamaid150700.skiptale.core.music.clampMusicOffsetMs
+import io.github.ireinamaid150700.skiptale.core.music.play.OffsetLevels
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +56,47 @@ class SettingsRepository private constructor(context: Context) {
         _hideUid.value = v
     }
 
+    private val _mode = MutableStateFlow(decodeAppMode(prefs.getString(KEY_MODE, null)))
+
+    /**
+     * Chế độ đang dùng (issue #13), mặc định [AppMode.AUTO_SKIP]. Chỉ đổi chế độ qua
+     * [io.github.ireinamaid150700.skiptale.AppState.switchMode], vì đổi chế độ còn phải dừng chế độ đang chạy.
+     */
+    val mode: StateFlow<AppMode> = _mode.asStateFlow()
+
+    internal fun setMode(v: AppMode) {
+        prefs.edit().putString(KEY_MODE, v.name).apply()
+        _mode.value = v
+    }
+
+    private val _musicOffsetMs = MutableStateFlow(clampMusicOffsetMs(prefs.getInt(KEY_MUSIC_OFFSET_MS, MUSIC_DEFAULT_OFFSET_MS)))
+
+    /** Độ lệch thời điểm chạm của chế độ 千音雅集 (ms), đã kẹp và làm tròn bởi [clampMusicOffsetMs]. Có hiệu lực ngay, kể cả khi đang chơi. */
+    val musicOffsetMs: StateFlow<Int> = _musicOffsetMs.asStateFlow()
+
+    fun setMusicOffsetMs(v: Int) {
+        val clamped = clampMusicOffsetMs(v)
+        prefs.edit().putInt(KEY_MUSIC_OFFSET_MS, clamped).apply()
+        _musicOffsetMs.value = clamped
+    }
+
+    private val _musicTestLevels = MutableStateFlow(
+        OffsetLevels.restore(intOrNull(KEY_MUSIC_TEST_LEVEL), intOrNull(KEY_MUSIC_TEST_LAST_LEVEL)),
+    )
+
+    /** Danh sách mức độ lệch của công cụ Tự chơi thử (mức kế tiếp và mức vừa chơi). Lưu để app bị đóng giữa Lần B không mất mức. */
+    val musicTestLevels: StateFlow<OffsetLevels> = _musicTestLevels.asStateFlow()
+
+    fun setMusicTestLevels(v: OffsetLevels) {
+        val editor = prefs.edit().putInt(KEY_MUSIC_TEST_LEVEL, v.current)
+        val last = v.lastPlayed
+        if (last == null) editor.remove(KEY_MUSIC_TEST_LAST_LEVEL) else editor.putInt(KEY_MUSIC_TEST_LAST_LEVEL, last)
+        editor.apply()
+        _musicTestLevels.value = v
+    }
+
+    private fun intOrNull(key: String): Int? = if (prefs.contains(key)) prefs.getInt(key, 0) else null
+
     /** Thiếu khóa thì dùng mặc định của [AutoSkipSettings]; giá trị lạ được xử lý trong [decodeAutoSkipSettings]. */
     private fun load(): AutoSkipSettings {
         val defaults = AutoSkipSettings()
@@ -67,6 +113,10 @@ class SettingsRepository private constructor(context: Context) {
         private const val KEY_DELAY_BEFORE_CHOOSE_MS = "delay_before_choose_ms"
         private const val KEY_QUICK_SKIP = "quick_skip"
         private const val KEY_HIDE_UID = "hide_uid"
+        private const val KEY_MODE = "mode"
+        private const val KEY_MUSIC_OFFSET_MS = "music_offset_ms"
+        private const val KEY_MUSIC_TEST_LEVEL = "music_test_level_ms"
+        private const val KEY_MUSIC_TEST_LAST_LEVEL = "music_test_last_level_ms"
 
         @Volatile
         private var instance: SettingsRepository? = null

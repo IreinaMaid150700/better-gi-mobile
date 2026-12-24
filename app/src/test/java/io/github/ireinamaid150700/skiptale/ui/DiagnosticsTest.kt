@@ -7,9 +7,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -23,6 +25,10 @@ import io.github.ireinamaid150700.skiptale.core.home.CaptureState
 import io.github.ireinamaid150700.skiptale.core.music.MeasurePhase
 import io.github.ireinamaid150700.skiptale.core.music.MeasureStopReason
 import io.github.ireinamaid150700.skiptale.core.music.MeasureSummary
+import io.github.ireinamaid150700.skiptale.core.music.MusicShownState
+import io.github.ireinamaid150700.skiptale.core.music.play.OffsetLevels
+import io.github.ireinamaid150700.skiptale.core.music.play.PlayRunInfo
+import io.github.ireinamaid150700.skiptale.core.music.play.SessionStopReason
 import io.github.ireinamaid150700.skiptale.music.MeasureStatus
 import io.github.ireinamaid150700.skiptale.ui.theme.SkipTaleTheme
 import kotlinx.coroutines.CoroutineScope
@@ -65,10 +71,20 @@ class DiagnosticsTest : UiTestBase() {
         onOpenTouchTest: () -> Unit = {},
         measureOn: Boolean = false,
         measureStatus: MeasureStatus = MeasureStatus.Idle,
+        playTestOn: Boolean = false,
+        playShown: MusicShownState = MusicShownState.READY,
+        levels: OffsetLevels = OffsetLevels(),
+        breakTest: Boolean = false,
+        lastRun: PlayRunInfo? = null,
+        onPlayTestChange: (Boolean) -> Unit = {},
+        onPickLevel: (Int) -> Unit = {},
+        onReplayLevel: () -> Unit = {},
+        onBreakTestChange: (Boolean) -> Unit = {},
     ) = show {
         SkipTaleTheme {
             Scaffold(bottomBar = { SectionBar(MainSection.DIAGNOSTICS) {} }) { pad ->
-                Box(Modifier.padding(pad)) { DiagnosticsSection(sharing, 3, sample, export, {}, {}, onExport, onOpenTouchTest, measureOn, measureStatus, {}) }
+                Box(Modifier.padding(pad)) { DiagnosticsSection(sharing, 3, sample, export, {}, {}, onExport, onOpenTouchTest, measureOn, measureStatus, {},
+                    playTestOn, playShown, levels, breakTest, lastRun, onPlayTestChange, onPickLevel, onReplayLevel, onBreakTestChange) }
             }
         }
     }.also { applyInsets(it) }
@@ -133,7 +149,7 @@ class DiagnosticsTest : UiTestBase() {
         compose.waitForIdle()
         assertThat(AppState.exclusiveTool.value).isEqualTo(ExclusiveTool.MUSIC_MEASURE)
         assertThat(AppState.autoSkipEnabled.value).isFalse()
-        compose.onNodeWithText("Bật công cụ thì AutoSkip tự\u00A0tắt.").assertExists()
+        compose.onNodeWithText("Bật công cụ thì AutoSkip và công cụ Tự chơi thử tự\u00A0tắt.").assertExists()
         compose.onNodeWithText("Bật công cụ Đo 千音雅集").performClick()
         compose.waitForIdle()
         assertThat(AppState.exclusiveTool.value).isEqualTo(ExclusiveTool.NONE)
@@ -143,12 +159,13 @@ class DiagnosticsTest : UiTestBase() {
         var opened = 0
         show {
             SkipTaleTheme {
-                DiagnosticsSection(false, 3, TaskState.IDLE, TaskState.IDLE, {}, { opened++ }, {}, {}, false, MeasureStatus.Idle, {})
+                DiagnosticsSection(false, 3, TaskState.IDLE, TaskState.IDLE, {}, { opened++ }, {}, {}, false, MeasureStatus.Idle, {},
+                    false, MusicShownState.NEED_CAPTURE, OffsetLevels(), false, null, {}, {}, {}, {})
             }
         }
         compose.onNodeWithText("Chia sẻ màn hình ở mục Thiết lập trước khi đo.").assertExists()
         compose.onNodeWithText("Vào một bài 传说", substring = true).assertExists()
-        compose.onAllNodesWithText("Mở Thiết lập").assertCountEquals(2)
+        compose.onAllNodesWithText("Mở Thiết lập").assertCountEquals(3)
         compose.onAllNodesWithText("Mở Thiết lập")[1].performScrollTo()
         compose.onAllNodesWithText("Mở Thiết lập")[1].performClick()
         assertThat(opened).isEqualTo(1)
@@ -173,6 +190,92 @@ class DiagnosticsTest : UiTestBase() {
         showSection(measureOn = true)
         compose.onAllNodesWithText("Đang đo", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Đã dừng đo", substring = true).assertCountEquals(0)
+    }
+
+    private fun run(offsetMs: Int = -30, testTool: Boolean = true, breakTest: Boolean = false, complete: Boolean = true) =
+        PlayRunInfo(offsetMs, testTool, breakTest, complete, 120, 3, SessionStopReason.USER)
+
+    @Test fun `play test switch reports the new value`() {
+        val calls = mutableListOf<Boolean>()
+        showSection(onPlayTestChange = { calls += it })
+        compose.onNodeWithText("Bật công cụ Tự\u00A0chơi\u00A0thử").performScrollTo().performClick()
+        showSection(playTestOn = true, onPlayTestChange = { calls += it })
+        compose.onNodeWithText("Bật công cụ Tự\u00A0chơi\u00A0thử").performScrollTo().performClick()
+        assertThat(calls).containsExactly(true, false).inOrder()
+    }
+
+    @Test fun `play test shows nine level chips with the current one selected`() {
+        val picked = mutableListOf<Int>()
+        showSection(levels = OffsetLevels(current = 30), onPickLevel = { picked += it })
+        for (label in listOf("-60", "-45", "-30", "-15", "0", "+15", "+30", "+45", "+60")) {
+            compose.onNodeWithText(label).performScrollTo().assertExists()
+        }
+        compose.onNodeWithText("+30").assertIsSelected()
+        compose.onNodeWithText("-45").assertIsNotSelected()
+        compose.onNodeWithText("+30").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        compose.onNodeWithText("+30").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("+30 ms")))
+        compose.onNodeWithText("-45").performClick()
+        assertThat(picked).containsExactly(-45)
+        compose.onNodeWithText("Mức của lần chơi tới: +30 ms").assertExists()
+    }
+
+    @Test fun `replay button shows only when last played differs from current`() {
+        var replays = 0
+        showSection(levels = OffsetLevels(current = 0, lastPlayed = -30), onReplayLevel = { replays++ })
+        compose.onNodeWithText("Dùng lại mức -30 ms").performScrollTo().performClick()
+        assertThat(replays).isEqualTo(1)
+        showSection(levels = OffsetLevels(current = 0, lastPlayed = 0))
+        compose.onAllNodesWithText("Dùng lại mức", substring = true).assertCountEquals(0)
+        showSection(levels = OffsetLevels(current = 0, lastPlayed = null))
+        compose.onAllNodesWithText("Dùng lại mức", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun `level zero reads as 0 ms everywhere without a plus sign`() {
+        showSection(levels = OffsetLevels(current = 0, lastPlayed = 30), lastRun = run(offsetMs = 0))
+        compose.onNodeWithText("0").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("0").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("0 ms")))
+        compose.onNodeWithText("Mức của lần chơi tới: 0 ms").assertExists()
+        compose.onAllNodesWithText("+0", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Lần vừa chơi: mức 0 ms, tới hết bài, đã chạm 120 nốt, app đếm 3 Thất Bại.").performScrollTo().assertExists()
+        showSection(levels = OffsetLevels(current = 30, lastPlayed = 0))
+        compose.onNodeWithText("Dùng lại mức 0 ms").performScrollTo().assertExists()
+    }
+
+    @Test fun `break test switch reports the new value`() {
+        val calls = mutableListOf<Boolean>()
+        showSection(onBreakTestChange = { calls += it })
+        compose.onNodeWithText("Ngắt thử ở lần chơi tới").performScrollTo().performClick()
+        assertThat(calls).containsExactly(true)
+    }
+
+    @Test fun `last run line says complete early and break`() {
+        showSection(lastRun = run())
+        compose.onNodeWithText("Lần vừa chơi: mức -30 ms, tới hết bài, đã chạm 120 nốt, app đếm 3 Thất Bại.").performScrollTo().assertExists()
+        compose.onAllNodesWithText("Lần này có ngắt thử.").assertCountEquals(0)
+        showSection(lastRun = run(offsetMs = 15, complete = false, breakTest = true))
+        compose.onNodeWithText("Lần vừa chơi: mức +15 ms, dừng trước khi hết bài, đã chạm 120 nốt, app đếm 3 Thất Bại.").performScrollTo().assertExists()
+        compose.onNodeWithText("Lần này có ngắt thử.").performScrollTo().assertExists()
+    }
+
+    @Test fun `last run line is hidden when it was not the play test tool`() {
+        showSection(lastRun = run(testTool = false))
+        compose.onAllNodesWithText("Lần vừa chơi", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun `play test card asks to share the screen`() {
+        showSection(sharing = false)
+        compose.onNodeWithText("Chia sẻ màn hình ở mục Thiết lập trước khi chơi.").performScrollTo().assertExists()
+        showSection(sharing = true)
+        compose.onAllNodesWithText("Chia sẻ màn hình ở mục Thiết lập trước khi chơi.").assertCountEquals(0)
+    }
+
+    @Test fun `play test state line follows the session`() {
+        showSection(playTestOn = true, playShown = MusicShownState.PLAYING)
+        compose.onNodeWithText("Đang tự chơi.").performScrollTo().assertExists()
+        showSection(playTestOn = true, playShown = MusicShownState.PAUSED)
+        compose.onNodeWithText("Đã tạm dừng", substring = true).performScrollTo().assertExists()
+        showSection(playTestOn = false, playShown = MusicShownState.READY)
+        compose.onAllNodesWithText("Sẵn sàng", substring = true).assertCountEquals(0)
     }
 
     @Test fun `exporting blocks the button`() {
@@ -222,6 +325,22 @@ class DiagnosticsTest : UiTestBase() {
             val scenario = showSection(sample = TaskState.RUNNING)
             compose.mainClock.advanceTimeBy(700)
             shoot(scenario, "diagnostics-sampling-$variant")
+        }
+        // Cao thêm để thấy cả thẻ Tự chơi thử (thẻ dài hơn một màn hình).
+        RuntimeEnvironment.setQualifiers("+h2600dp")
+        try {
+            shoot(
+                showSection(
+                    playTestOn = true,
+                    playShown = MusicShownState.PLAYING,
+                    levels = OffsetLevels(current = 30, lastPlayed = -30),
+                    breakTest = true,
+                    lastRun = run(breakTest = true),
+                ),
+                "diagnostics-play-test-$variant",
+            )
+        } finally {
+            RuntimeEnvironment.setQualifiers("+h792dp")
         }
         AppState.setCaptureState(CaptureState.RUNNING)
         launch { scenario ->

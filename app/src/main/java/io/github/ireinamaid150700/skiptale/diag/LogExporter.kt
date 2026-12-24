@@ -11,6 +11,7 @@ import io.github.ireinamaid150700.skiptale.core.diag.UidMask
 import io.github.ireinamaid150700.skiptale.core.diag.ZipBundler
 import io.github.ireinamaid150700.skiptale.log.AppLog
 import io.github.ireinamaid150700.skiptale.music.MeasureFiles
+import io.github.ireinamaid150700.skiptale.music.PlayFiles
 import io.github.ireinamaid150700.skiptale.touchtest.TouchTestLog
 import org.opencv.core.Mat
 import org.opencv.imgcodecs.Imgcodecs
@@ -22,7 +23,8 @@ import java.util.Locale
 import java.util.Properties
 
 /**
- * Đóng log, ảnh mẫu, log của lần Thử chạm gần nhất, file của các lần Đo 千音雅集 còn giữ (`music-measure/`, chọn theo
+ * Đóng log, ảnh mẫu, log của lần Thử chạm gần nhất, mọi file của các lần Tự chơi thử 千音雅集 còn giữ (`music-play/`,
+ * kèm mục lục `music-play/index.properties`), file của các lần Đo còn giữ (`music-measure/`, chọn theo
  * [MeasureFiles.exportPlan], kèm mục lục `music-measure/index.properties`), khung hình (đã che UID) và thông tin máy thành
  * `cacheDir/export/skiptale-<yyyyMMdd-HHmmss>.zip`, rồi chia sẻ qua FileProvider. Gói luôn dưới 150 MB: file được chọn
  * theo [ExportPlanner], những gì bị bỏ ghi trong `export.properties` của gói.
@@ -57,7 +59,9 @@ object LogExporter {
             SampleWriter(File(context.filesDir, "samples")).list()
                 .filter { it.name.endsWith(".png") || it.name.endsWith(".meta.properties") }
                 .forEach { optional += it to "samples/${it.name}" }
-            val plan = ExportPlanner.plan(listOf(device to "device.properties"), optional, MeasureFiles.root(context), tmpDir)
+            val plan = ExportPlanner.plan(
+                listOf(device to "device.properties"), optional, MeasureFiles.root(context), PlayFiles.root(context), tmpDir,
+            )
             if (plan.dropped.isNotEmpty()) {
                 AppLog.w("log export over limit, dropped ${plan.dropped.size}: ${plan.dropped.joinToString { it.first }}")
             }

@@ -24,14 +24,25 @@ const val MAX_NEW_PRESSES_PER_RUN = 10
  * @property minShortHoldMs nốt ngắn chỉ được nhả sớm khi đã giữ ít nhất số ms này. Mặc định 30.
  * @property proactiveBreakPresses ngắt lượt chủ động khi lượt đã có từ số lần nhấn mới này trở lên mà chỉ còn một ngón
  *   giữ, và ngón đó là nốt giữ. Mặc định 6.
+ * @property riskyWindowMs cửa sổ ghi nhận (Tech lead sau log Bài 3 thật, #16): khi có từ 3 ngón giữ và ngón cũ nhất trong 3
+ *   ngón mới nhất đặt xuống từ [thirdFingerWindowMs] tới dưới số ms này, chỉ dùng cách không tốn gì là nhả sớm nốt ngắn đã
+ *   giữ đủ [minShortHoldMs]; còn 3 ngón thì vẫn gửi và báo [ControllerEvent.Risky]. Trên log ColorOS 17.0.2: dưới 350 ms
+ *   bị hủy 71%, 350–700 ms 6%, trên 700 ms 0/73. Mặc định 800.
+ * @property capReleaseHoldWithinMs khi chạm trần mà đang giữ từ 2 nốt giữ, nốt giữ nào theo lịch còn chưa quá số ms này
+ *   là nhả ([MultiLaneTouchController] hỏi qua `plannedRelease`) thì nhả sớm luôn trong cử chỉ ngắt lượt, thay vì bỏ lần
+ *   nhấn mới ([ControllerEvent.NearEndRelease]). `null` = tắt (mặc định); số lấy từ Lần B.
  */
 data class TouchRules(
     val thirdFingerWindowMs: Long = 350,
     val minShortHoldMs: Long = 30,
     val proactiveBreakPresses: Int = 6,
+    val riskyWindowMs: Long = 800,
+    val capReleaseHoldWithinMs: Long? = null,
 ) {
     init {
         require(thirdFingerWindowMs >= 0) { "thirdFingerWindowMs $thirdFingerWindowMs < 0" }
+        require(riskyWindowMs >= thirdFingerWindowMs) { "riskyWindowMs $riskyWindowMs < thirdFingerWindowMs" }
+        require(capReleaseHoldWithinMs == null || capReleaseHoldWithinMs >= 0) { "capReleaseHoldWithinMs $capReleaseHoldWithinMs" }
         require(minShortHoldMs >= 0) { "minShortHoldMs $minShortHoldMs < 0" }
         require(proactiveBreakPresses in 1..MAX_NEW_PRESSES_PER_RUN) { "proactiveBreakPresses $proactiveBreakPresses" }
     }
@@ -198,6 +209,31 @@ sealed interface ControllerEvent {
         val fingersInWindow: Int,
         val shortOfMinMs: Map<Int, Long>,
     ) : ControllerEvent
+
+    /**
+     * Cửa sổ ghi nhận ([TouchRules.riskyWindowMs]): cử chỉ kế tiếp nhấn [pressed] mà sau đó vẫn có 3 ngón giữ, ngón cũ nhất
+     * trong 3 ngón mới nhất đặt xuống [oldestAgeMs] trước (từ [TouchRules.thirdFingerWindowMs] tới dưới
+     * [TouchRules.riskyWindowMs]). Không đợi và không bỏ lần nhấn nào. [shortOfMinMs] như ở [Unavoidable].
+     */
+    data class Risky(
+        override val atNanos: Long,
+        val pressed: Set<Int>,
+        val oldestAgeMs: Long,
+        val shortOfMinMs: Map<Int, Long>,
+    ) : ControllerEvent
+
+    /**
+     * Chạm trần khi đang giữ từ 2 nốt giữ, nhưng các nốt giữ trong [msLeft] (làn → số ms còn tới lúc nhả theo lịch) sắp
+     * hết ([TouchRules.capReleaseHoldWithinMs]): cử chỉ kế tiếp nhả sớm chúng và ngắt lượt cho phần còn lại, thay vì bỏ lần
+     * nhấn mới. Lần nhả theo lịch sau đó của các làn này bị bỏ qua.
+     */
+    data class NearEndRelease(override val atNanos: Long, val msLeft: Map<Int, Long>) : ControllerEvent
+
+    /**
+     * Lần ngắt thử theo yêu cầu ([MultiLaneTouchController.breakRun]) cho làn [lane] không gửi được, vì lúc tới lượt các
+     * làn đang giữ là [held], không phải chỉ một mình [lane].
+     */
+    data class BreakSkipped(override val atNanos: Long, val lane: Int, val held: Set<Int>) : ControllerEvent
 
     /**
      * Chạm trần [MAX_NEW_PRESSES_PER_RUN] khi đang giữ từ 2 nốt giữ ([holds]): bỏ lần nhấn [lanes], không ngắt lượt.

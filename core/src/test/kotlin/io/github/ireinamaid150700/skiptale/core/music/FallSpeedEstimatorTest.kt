@@ -12,7 +12,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 class FallSpeedEstimatorTest {
-    private val blockPx = 8
+    private val blockPx = 8.0
     private val blocks = LaneGeometry.PROFILE_BLOCKS // cột cao 464 px như Lần A
     private val frameNs = 1_000_000_000L / 60
 
@@ -24,7 +24,7 @@ class FallSpeedEstimatorTest {
      * lúc [tMs] do [topAt] cho.
      */
     private fun frame(
-        tNs: Long, laneTops: List<(Double) -> List<Double>>, rnd: Random, flicker: Float,
+        tNs: Long, laneTops: List<(Double) -> List<Double>>, rnd: Random, flicker: Float, px: Double = blockPx,
     ): ProfileFrame {
         val tMs = tNs / 1e6
         val lanes = laneTops.mapIndexed { lane, topsAt ->
@@ -34,8 +34,8 @@ class FallSpeedEstimatorTest {
             FloatArray(blocks) { b ->
                 var v = background(lane, b) + shift
                 for (top in tops) {
-                    val cover = max(0.0, min((b + 1) * blockPx.toDouble(), top + FLOWER_PX) - max(b * blockPx.toDouble(), top))
-                    v += (170 * cover / blockPx).toFloat()
+                    val cover = max(0.0, min((b + 1) * px, top + FLOWER_PX) - max(b * px, top))
+                    v += (170 * cover / px).toFloat()
                 }
                 v + (rnd.nextFloat() - 0.5f) * 3f
             }
@@ -60,19 +60,33 @@ class FallSpeedEstimatorTest {
         flicker: Float = 0f,
         speeds: List<Double> = List(laneCount) { SPEED },
         intervalNs: Long = frameNs,
+        px: Double = blockPx,
     ): List<ProfileFrame> {
         val rnd = Random(7)
         val starts = List(laneCount) { startTops(it, rnd) }
         val laneTops = List(laneCount) { lane ->
             { tMs: Double -> if (lane in noteLanes) starts[lane].map { it + speeds[lane] * tMs } else emptyList() }
         }
-        return List(count) { frame(it * intervalNs, laneTops, rnd, flicker) }
+        return List(count) { frame(it * intervalNs, laneTops, rnd, flicker, px) }
     }
 
     @Test
     fun `96 px flowers falling at 0_8 px per ms at 60 fps are estimated within 3 percent`() {
         val est = estimateFallSpeed(frames(240), blockPx)!!
         assertThat(abs(est - SPEED) / SPEED).isLessThan(0.03)
+    }
+
+    @Test
+    fun `a screen of height 720 gives the right speed with a fractional block size`() {
+        // Khung 1584x720, vạch ở y 606: cột cao 310 px, chia 58 khối được 5,34 px mỗi khối. Chia nguyên cho 5 px, lệch 6,5%.
+        val geometry = LaneGeometry(LaneLayout(List(6) { 100 + it * 166 }, 606), 1584, 720)
+        val exact = geometry.columnHeight.toDouble() / LaneGeometry.PROFILE_BLOCKS
+        val speed = SPEED * 720 / 1080 // cùng đường rơi, màn nhỏ hơn thì px/ms nhỏ hơn
+        val est = estimateFallSpeed(frames(240, speeds = List(2) { speed }, px = exact), exact)!!
+        assertThat(abs(est - speed) / speed).isLessThan(0.03)
+        val truncatedPx = (geometry.columnHeight / LaneGeometry.PROFILE_BLOCKS).toDouble()
+        val truncated = estimateFallSpeed(frames(240, speeds = List(2) { speed }, px = exact), truncatedPx)!!
+        assertThat(abs(truncated - speed) / speed).isGreaterThan(0.05)
     }
 
     @Test
@@ -240,6 +254,6 @@ class FallSpeedEstimatorTest {
         const val LAN_A_LANES = 6
 
         /** Cột Lần A cao 973 − 509 = 464 px, chia 58 khối. */
-        const val LAN_A_BLOCK_PX = 464 / LaneGeometry.PROFILE_BLOCKS
+        const val LAN_A_BLOCK_PX = 464.0 / LaneGeometry.PROFILE_BLOCKS
     }
 }

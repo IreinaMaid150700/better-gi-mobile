@@ -40,7 +40,7 @@ class CsvLog(val rows: List<List<String>>) {
     private fun rule(c: List<String>) = RuleRecord(
         part = TouchTestPart.valueOf(c[1]), atNanos = c[2].toLong(), kind = RuleKind.valueOf(c[3]),
         lanes = c[4].toIntSet(), laneMs = c[5].toLaneMs(), holds = c[6].toIntSet(),
-        fingersInWindow = c[7].toIntOrNull(), delayMs = c[8].toLongOrNull(),
+        fingersInWindow = c[7].toIntOrNull(), delayMs = c[8].toLongOrNull(), oldestAgeMs = c.getOrNull(9)?.toLongOrNull(),
     )
 
     private fun String.toIntSet(): Set<Int> = if (isEmpty()) emptySet() else split(';').map { it.toInt() }.toSet()

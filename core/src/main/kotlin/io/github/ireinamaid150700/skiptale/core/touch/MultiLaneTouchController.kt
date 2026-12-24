@@ -21,12 +21,19 @@ package io.github.ireinamaid150700.skiptale.core.touch
  *   (ngón nhấn lại khi ngắt lượt tính là vừa đặt xuống). Lô nhấn mới làm vi phạm thì cử chỉ của lô nhả sớm các nốt ngắn
  *   đã giữ ít nhất [TouchRules.minShortHoldMs], cũ nhất trước, tới khi hết vi phạm ([ControllerEvent.EarlyRelease]).
  *   Còn vi phạm thì vẫn nhấn đủ và báo [ControllerEvent.Unavoidable].
+ * - Cửa sổ ghi nhận ([TouchRules.riskyWindowMs], Tech lead sau log Bài 3 thật): sau luật 300 ms, nếu vẫn có 3 ngón giữ mà
+ *   ngón cũ nhất trong 3 ngón mới nhất đặt xuống chưa tới [TouchRules.riskyWindowMs], thì chỉ nhả sớm các nốt ngắn đã giữ
+ *   đủ, cũ nhất trước; không đợi, không bỏ lần nhấn. Còn 3 ngón thì vẫn gửi và báo [ControllerEvent.Risky].
  * - Chạm trần: lô có lần nhấn mới làm lượt vượt trần mà sau lô vẫn còn từ 2 nốt giữ thì bỏ các lần nhấn vượt trần
- *   ([ControllerEvent.Dropped]), phần còn lại của lô gửi như thường. Còn không thì cử chỉ của lô nhả mọi nốt ngắn đang
- *   giữ, ngắt lượt nốt giữ còn lại (nếu có) và nhấn các làn mới. Nốt ngắn nào chưa giữ đủ [TouchRules.minShortHoldMs]
+ *   ([ControllerEvent.Dropped]), phần còn lại của lô gửi như thường. Có [TouchRules.capReleaseHoldWithinMs] thì trước đó
+ *   nhả sớm các nốt giữ sắp hết theo lịch ([plannedRelease]); còn dưới 2 nốt giữ thì đi đường ngắt lượt bên dưới. Còn
+ *   không thì cử chỉ của lô nhả mọi nốt ngắn đang giữ, ngắt lượt nốt giữ còn lại (nếu có) và nhấn các làn mới. Nốt ngắn nào chưa giữ đủ [TouchRules.minShortHoldMs]
  *   thì lô đợi tới khi đủ ([ControllerEvent.Delayed], qua [timer]); các lô đến sau xếp hàng sau nó.
  *
  * Lần nhả theo lịch của làn đã nhả sớm hoặc bị bỏ lần nhấn thì bỏ qua, như mọi lần nhả làn không giữ.
+ *
+ * Ngắt thử ([breakRun]): xếp hàng như một lô; tới lượt mà làn đó là ngón duy nhất đang giữ thì gửi một cử chỉ ngắt lượt
+ * cho nó, không thì báo [ControllerEvent.BreakSkipped].
  *
  * Khi một cử chỉ bị hủy hoặc bị từ chối, coi như mọi làn đã nhả: đặt lại trạng thái và báo [ControllerEvent.Reset].
  * Các cử chỉ gửi trước lần đặt lại mà bị hủy sau đó không đặt lại lần nữa.
@@ -38,6 +45,8 @@ package io.github.ireinamaid150700.skiptale.core.touch
  * @param timer hẹn giờ cho lần đợi nốt ngắn giữ đủ thời gian tối thiểu (xem [ControllerEvent.Delayed]).
  * @param rules tham số các luật né cử chỉ hệ thống.
  * @param listener nhận mọi sự kiện để ghi log; gọi đồng bộ.
+ * @param plannedRelease lúc nhả theo lịch của làn đang giữ (đồng hồ [clockNanos]), `null` khi chưa biết. Chỉ dùng cho
+ *   [TouchRules.capReleaseHoldWithinMs].
  */
 class MultiLaneTouchController(
     lanes: List<LanePoint>,
@@ -46,6 +55,7 @@ class MultiLaneTouchController(
     private val timer: ControllerTimer,
     private val rules: TouchRules = TouchRules(),
     private val listener: (ControllerEvent) -> Unit = {},
+    private val plannedRelease: (Int) -> Long? = { null },
 ) {
     private val lanes: List<LanePoint> = lanes.toList()
 
@@ -106,6 +116,17 @@ class MultiLaneTouchController(
         if (sent.isNotEmpty()) sendReleases(emptySet(), dueNanos = null)
     }
 
+    /**
+     * Ngắt thử: khi tới lượt (sau các lô đang chờ), nếu [lane] là ngón duy nhất đang giữ thì gửi một cử chỉ ngắt lượt
+     * ([planRunBreak]) cho nó: nhả rồi nhấn lại cùng mốc, nốt giữ bị gián đoạn 0 ms. Không thì báo
+     * [ControllerEvent.BreakSkipped]. [dueNanos] như ở [apply].
+     */
+    fun breakRun(lane: Int, dueNanos: Long? = null) {
+        require(lane in lanes.indices) { "lane $lane not in ${lanes.indices}" }
+        queue.addLast(Batch(emptySet(), emptySet(), emptySet(), dueNanos, breakLane = lane))
+        pump()
+    }
+
     /** Áp lô [batch], định gửi lúc [dueNanos] (xem [apply]). */
     fun apply(batch: ChangeBatch, dueNanos: Long? = null) = apply(batch.pressed, batch.released, batch.short, dueNanos)
 
@@ -160,6 +181,16 @@ class MultiLaneTouchController(
     private fun pump() {
         while (queue.isNotEmpty() && !waiting) {
             val batch = queue.first()
+            val breakLane = batch.breakLane
+            if (breakLane != null) {
+                queue.removeFirst()
+                if (sent == setOf(breakLane)) {
+                    send(planRunBreak(lanes, sent, sent), 1, fresh = sent, short = emptySet(), dueNanos = batch.dueNanos)
+                } else {
+                    listener(ControllerEvent.BreakSkipped(clockNanos(), breakLane, sent))
+                }
+                continue
+            }
             if ((sent - batch.released) + batch.pressed == sent) {
                 queue.removeFirst()
                 continue
@@ -185,6 +216,12 @@ class MultiLaneTouchController(
         val kept = sent.intersect(target)
         if (kept.isNotEmpty() && pressesInRun + pressed.size > MAX_NEW_PRESSES_PER_RUN) {
             val holds = kept.filterTo(sortedSetOf()) { kinds[it] == PressKind.HOLD }
+            if (holds.size >= 2) {
+                val nearEnd = nearEndHolds(holds, now)
+                if (nearEnd.isNotEmpty() && holds.size - nearEnd.size < 2) {
+                    return breakAtCap(batch, kept - nearEnd.keys, holds - nearEnd.keys, pressed, now, nearEnd)
+                }
+            }
             if (holds.size < 2) return breakAtCap(batch, kept, holds, pressed, now)
             val allowed = pressed.sorted().take(MAX_NEW_PRESSES_PER_RUN - pressesInRun).toSet()
             listener(ControllerEvent.Dropped(now, pressed - allowed, holds))
@@ -223,7 +260,14 @@ class MultiLaneTouchController(
      * nhả mọi nốt ngắn của [kept], ngắt lượt nốt giữ (nếu có) và nhấn [pressed]. Nốt ngắn chưa giữ đủ thì đợi và trả
      * `false`; giờ định gửi của lô vẫn là giờ theo kịch bản (lúc hết đợi suy ra được từ [ControllerEvent.Delayed]).
      */
-    private fun breakAtCap(batch: Batch, kept: Set<Int>, holds: Set<Int>, pressed: Set<Int>, now: Long): Boolean {
+    private fun breakAtCap(
+        batch: Batch,
+        kept: Set<Int>,
+        holds: Set<Int>,
+        pressed: Set<Int>,
+        now: Long,
+        nearEnd: Map<Int, Long> = emptyMap(),
+    ): Boolean {
         val short = batch.short
         val shorts = kept - holds
         val minNanos = rules.minShortHoldMs * NANOS_PER_MS
@@ -241,6 +285,7 @@ class MultiLaneTouchController(
             }
             return false
         }
+        if (nearEnd.isNotEmpty()) listener(ControllerEvent.NearEndRelease(now, nearEnd))
         if (shorts.isNotEmpty()) listener(ControllerEvent.EarlyRelease(now, shorts.associateWith { (now - downAt[it]) / NANOS_PER_MS }))
         val target = holds + pressed
         if (holds.isEmpty()) {
@@ -263,21 +308,51 @@ class MultiLaneTouchController(
         val minNanos = rules.minShortHoldMs * NANOS_PER_MS
         fun age(lane: Int) = if (lane in fresh) 0L else now - downAt[lane]
         val inWindow = target.filterTo(HashSet()) { age(it) < windowNanos }
-        if (inWindow.size < THIRD_FINGER) return target
         val early = LinkedHashMap<Int, Long>()
-        val oldestFirst = (inWindow - fresh).filter { kinds[it] == PressKind.SHORT }.sortedByDescending { age(it) }
-        for (lane in oldestFirst) {
-            if (inWindow.size < THIRD_FINGER || age(lane) < minNanos) break
-            early[lane] = age(lane) / NANOS_PER_MS
-            inWindow -= lane
-        }
-        if (early.isNotEmpty()) listener(ControllerEvent.EarlyRelease(now, early))
         if (inWindow.size >= THIRD_FINGER) {
+            val oldestFirst = (inWindow - fresh).filter { kinds[it] == PressKind.SHORT }.sortedByDescending { age(it) }
+            for (lane in oldestFirst) {
+                if (inWindow.size < THIRD_FINGER || age(lane) < minNanos) break
+                early[lane] = age(lane) / NANOS_PER_MS
+                inWindow -= lane
+            }
+        }
+        if (inWindow.size >= THIRD_FINGER) {
+            if (early.isNotEmpty()) listener(ControllerEvent.EarlyRelease(now, early))
             val lacking = (inWindow - fresh).filter { kinds[it] == PressKind.SHORT && age(it) < minNanos }
                 .associateWith { ceilMs(minNanos - age(it)) }
             listener(ControllerEvent.Unavoidable(now, fresh, inWindow.size, lacking))
+            return target - early.keys
+        }
+        // Cửa sổ ghi nhận: chỉ nhả sớm nốt ngắn đã giữ đủ, không đợi, không bỏ lần nhấn.
+        val riskyNanos = rules.riskyWindowMs * NANOS_PER_MS
+        val inRisky = (target - early.keys).filterTo(HashSet()) { age(it) < riskyNanos }
+        if (inRisky.size >= THIRD_FINGER) {
+            val olderFirst = (inRisky - fresh).filter { kinds[it] == PressKind.SHORT }.sortedByDescending { age(it) }
+            for (lane in olderFirst) {
+                if (inRisky.size < THIRD_FINGER || age(lane) < minNanos) break
+                early[lane] = age(lane) / NANOS_PER_MS
+                inRisky -= lane
+            }
+        }
+        if (early.isNotEmpty()) listener(ControllerEvent.EarlyRelease(now, early))
+        if (inRisky.size >= THIRD_FINGER) {
+            val oldest = inRisky.map { age(it) }.sorted()[THIRD_FINGER - 1]
+            val lacking = (inRisky - fresh).filter { kinds[it] == PressKind.SHORT && age(it) < minNanos }
+                .associateWith { ceilMs(minNanos - age(it)) }
+            listener(ControllerEvent.Risky(now, fresh, oldest / NANOS_PER_MS, lacking))
         }
         return target - early.keys
+    }
+
+    /** Nốt giữ trong [holds] sắp hết theo lịch ([TouchRules.capReleaseHoldWithinMs]): làn → số ms còn tới lúc nhả. */
+    private fun nearEndHolds(holds: Set<Int>, now: Long): Map<Int, Long> {
+        val within = rules.capReleaseHoldWithinMs ?: return emptyMap()
+        return holds.mapNotNull { lane ->
+            val end = plannedRelease(lane) ?: return@mapNotNull null
+            val left = (end - now).coerceAtLeast(0)
+            if (left <= within * NANOS_PER_MS) lane to left / NANOS_PER_MS else null
+        }.toMap()
     }
 
     /**
@@ -313,8 +388,17 @@ class MultiLaneTouchController(
         }
     }
 
-    /** Một lô chờ gửi. [dueNanos] là lúc định gửi theo kịch bản, giữ nguyên cả khi lô phải đợi nốt ngắn. */
-    private class Batch(val pressed: Set<Int>, val released: Set<Int>, val short: Set<Int>, val dueNanos: Long?)
+    /**
+     * Một lô chờ gửi. [dueNanos] là lúc định gửi theo kịch bản, giữ nguyên cả khi lô phải đợi nốt ngắn. [breakLane] khác
+     * `null` thì lô là một lần ngắt thử ([breakRun]) cho làn đó.
+     */
+    private class Batch(
+        val pressed: Set<Int>,
+        val released: Set<Int>,
+        val short: Set<Int>,
+        val dueNanos: Long?,
+        val breakLane: Int? = null,
+    )
 
     private companion object {
         const val NANOS_PER_MS = 1_000_000L

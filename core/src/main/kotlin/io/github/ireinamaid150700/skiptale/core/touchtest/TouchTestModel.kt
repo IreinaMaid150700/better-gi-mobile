@@ -109,16 +109,18 @@ const val FLAG_IS_ACCESSIBILITY_EVENT = 0x800
 const val FLAG_CANCELED = 0x20
 
 /** Loại luật né đã đổi một lô của bộ điều khiển (xem các sự kiện tương ứng của `ControllerEvent`). */
-enum class RuleKind { EARLY_RELEASE, UNAVOIDABLE, DROPPED, DELAYED }
+enum class RuleKind { EARLY_RELEASE, UNAVOIDABLE, DROPPED, DELAYED, RISKY }
 
 /**
  * Một lần luật né đổi một lô của bộ điều khiển, ghi lúc [atNanos] trong [part].
  *
- * @property lanes EARLY_RELEASE: làn nhả sớm; UNAVOIDABLE: làn vẫn nhấn; DROPPED: làn bị bỏ; DELAYED: làn nốt ngắn đang đợi.
- * @property laneMs EARLY_RELEASE: số ms đã giữ; UNAVOIDABLE và DELAYED: số ms còn thiếu tới thời gian tối thiểu.
+ * @property lanes EARLY_RELEASE: làn nhả sớm; UNAVOIDABLE và RISKY: làn vẫn nhấn; DROPPED: làn bị bỏ; DELAYED: làn nốt
+ *   ngắn đang đợi.
+ * @property laneMs EARLY_RELEASE: số ms đã giữ; UNAVOIDABLE, RISKY và DELAYED: số ms còn thiếu tới thời gian tối thiểu.
  * @property holds DROPPED: các nốt giữ đang giữ.
  * @property fingersInWindow UNAVOIDABLE: số ngón đặt xuống trong ngưỡng.
  * @property delayMs DELAYED: số ms đợi.
+ * @property oldestAgeMs RISKY: số ms từ lúc ngón cũ nhất trong 3 ngón mới nhất đặt xuống.
  */
 data class RuleRecord(
     val part: TouchTestPart,
@@ -129,6 +131,7 @@ data class RuleRecord(
     val holds: Set<Int> = emptySet(),
     val fingersInWindow: Int? = null,
     val delayMs: Long? = null,
+    val oldestAgeMs: Long? = null,
 )
 
 /** Lý do một lần chạy là Không hợp lệ. */

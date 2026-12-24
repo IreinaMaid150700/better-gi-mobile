@@ -38,6 +38,7 @@ import io.github.ireinamaid150700.skiptale.core.home.accessibilityState
 import io.github.ireinamaid150700.skiptale.core.home.homeState
 import io.github.ireinamaid150700.skiptale.core.home.secondaryRow
 import io.github.ireinamaid150700.skiptale.core.home.shouldAutoOpenHelp
+import io.github.ireinamaid150700.skiptale.core.music.MusicShownState
 import io.github.ireinamaid150700.skiptale.diag.LogExporter
 import io.github.ireinamaid150700.skiptale.diag.SampleWriter
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -254,9 +255,13 @@ class MainActivity : ComponentActivity() {
         val autoSkipEnabled by AppState.autoSkipEnabled.collectAsState()
         val exclusiveTool by AppState.exclusiveTool.collectAsState()
         val measureStatus by AppState.measureStatus.collectAsState()
+        val playShown by AppState.musicShownState.collectAsState(MusicShownState.NEED_CAPTURE)
+        val breakTest by AppState.musicBreakTest.collectAsState()
+        val lastRun by AppState.musicTestLastRun.collectAsState()
         val settingsRepository = SettingsRepository.get(this@MainActivity)
         val settings by settingsRepository.settings.collectAsState()
         val hideUid by settingsRepository.hideUid.collectAsState()
+        val levels by settingsRepository.musicTestLevels.collectAsState()
         Scaffold(
             bottomBar = { SectionBar(selected = section, onSelect = { section = it }) },
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -296,6 +301,15 @@ class MainActivity : ComponentActivity() {
                             measureOn = exclusiveTool == ExclusiveTool.MUSIC_MEASURE,
                             measureStatus = measureStatus,
                             onMeasureChange = { AppState.setExclusiveTool(if (it) ExclusiveTool.MUSIC_MEASURE else ExclusiveTool.NONE) },
+                            playTestOn = exclusiveTool == ExclusiveTool.MUSIC_PLAY_TEST,
+                            playShown = playShown,
+                            levels = levels,
+                            breakTest = breakTest,
+                            lastRun = lastRun,
+                            onPlayTestChange = { AppState.setExclusiveTool(if (it) ExclusiveTool.MUSIC_PLAY_TEST else ExclusiveTool.NONE) },
+                            onPickLevel = { settingsRepository.setMusicTestLevels(settingsRepository.musicTestLevels.value.pick(it)) },
+                            onReplayLevel = { settingsRepository.setMusicTestLevels(settingsRepository.musicTestLevels.value.replayLast()) },
+                            onBreakTestChange = { AppState.musicBreakTest.value = it },
                         )
                         MainSection.ABOUT -> AboutSection(versionName = BuildConfig.VERSION_NAME, onOpenBetterGi = { openBetterGi() })
                     }
