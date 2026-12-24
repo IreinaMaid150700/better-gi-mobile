@@ -67,8 +67,8 @@ class TouchPlayerTest {
         }
     }
 
-    private fun playLanA(rig: Rig, until: Long = Long.MAX_VALUE / 2) {
-        val engine = NoteEngine(LAN_A_GEOMETRY)
+    private fun playLanA(rig: Rig, until: Long = Long.MAX_VALUE / 2, breakTest: Boolean = false) {
+        val engine = NoteEngine(LAN_A_GEOMETRY, breakTest = breakTest)
         for (sample in lanACaptures()) {
             if (sample.timestampNanos > until) break
             rig.runTo(sample.timestampNanos)
@@ -89,6 +89,19 @@ class TouchPlayerTest {
         assertThat(rows).hasSize(259)
         assertThat(rows.mapNotNull { it.press }.map { it.fate }.toSet()).containsExactly(TouchFate.SENT)
         assertThat(rig.player.gestures.held).isEmpty()
+    }
+
+    @Test
+    fun `the break test of Lan A goes through breakRun of the play and sends at least 10 run breaks`() {
+        val rig = Rig()
+        playLanA(rig, breakTest = true)
+        val sent = rig.player.breakRecords().filter { it.fate == TouchFate.SENT }
+        assertThat(sent.size).isAtLeast(10)
+        assertThat(rig.events.filterIsInstance<ControllerEvent.BreakSkipped>()).isEmpty()
+        // Mỗi lần ngắt là một cử chỉ ngắt lượt của bộ điều khiển: nhả rồi nhấn lại đúng làn đó, không làn nào khác.
+        val breakGestures = rig.events.filterIsInstance<ControllerEvent.Sent>()
+            .filter { it.plan.breaksRun && it.heldBefore.size == 1 && it.plan.heldAfter == it.heldBefore }
+        assertThat(breakGestures.size).isAtLeast(sent.size)
     }
 
     @Test

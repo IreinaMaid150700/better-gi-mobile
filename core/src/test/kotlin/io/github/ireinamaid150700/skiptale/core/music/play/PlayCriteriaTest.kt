@@ -110,6 +110,9 @@ class PlayCriteriaTest {
         assertThat(end.complete).isTrue()
         end.onFrame(6_000 * ms, lanesVisible = true, notes = 20)
         assertThat(end.complete).isTrue()
+        // Mốc làn biến mất và mốc xác nhận, để summary cho thấy hết bài nằm sau đuôi nốt cuối.
+        assertThat(end.lanesGoneAtNanos).isEqualTo(4_100 * ms)
+        assertThat(end.completedAtNanos).isEqualTo(5_600 * ms)
     }
 
     @Test

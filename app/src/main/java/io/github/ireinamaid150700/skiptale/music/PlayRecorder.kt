@@ -5,9 +5,9 @@ import io.github.ireinamaid150700.skiptale.core.music.ComboReading
 import io.github.ireinamaid150700.skiptale.core.music.MissSignal
 import io.github.ireinamaid150700.skiptale.core.music.RgbaFrame
 import io.github.ireinamaid150700.skiptale.core.music.play.AttributedMiss
+import io.github.ireinamaid150700.skiptale.core.music.play.BreakCheck
 import io.github.ireinamaid150700.skiptale.core.music.play.BreakDecision
 import io.github.ireinamaid150700.skiptale.core.music.play.NoteRow
-import io.github.ireinamaid150700.skiptale.core.music.play.TouchRecord
 import io.github.ireinamaid150700.skiptale.core.touch.ControllerEvent
 import io.github.ireinamaid150700.skiptale.core.touch.GesturePlan
 import io.github.ireinamaid150700.skiptale.log.AppLog
@@ -35,9 +35,12 @@ import java.util.concurrent.TimeUnit
  * - `frames.csv`: mỗi khung đã xử lý một dòng, gồm mốc khung, lúc nhận, thời gian xử lý, khung trùng, có hoa trong vùng đọc,
  *   số combo đọc được.
  * - `touches.csv`: nhật ký chạm, gồm mọi sự kiện của bộ điều khiển chạm.
- * - `misses.csv`: tín hiệu trượt (combo giảm, vòng đỏ) kèm nguyên nhân có thể ([AttributedMiss]).
+ * - `misses.csv`: tín hiệu trượt (combo giảm, vòng đỏ) kèm nguyên nhân có thể ([AttributedMiss]). `t_ns` là mốc khung đầu
+ *   tiên thấy tín hiệu, `combo_zero_t_ns` là mốc khung thấy combo về 0 (khi combo giảm về 0 hay ẩn), `reported_t_ns` là mốc
+ *   khung xác nhận tín hiệu (combo cần hai khung giống nhau).
  * - `notes.csv` và `breaks.csv`: ghi lúc kết thúc. Mỗi nốt một dòng, kèm lệnh nhấn và nhả của nó. Mỗi quyết định ngắt thử
- *   và mỗi lần ngắt đã giao cũng một dòng.
+ *   và mỗi lần ngắt đã giao cũng một dòng; dòng lần ngắt kèm lúc đuôi tới vạch và số vòng đỏ cùng làn, số lần combo giảm từ
+ *   lúc ngắt tới đuôi + 200 ms ([BreakCheck]).
  * - `summary.properties`: ghi lúc kết thúc.
  * - Khung màn kết quả (`result-off±N.png`): khung đầy đủ lúc chủ chạm dừng, đã che UID.
  *
@@ -52,7 +55,7 @@ internal class PlayRecorder(val dir: File) {
     private val events = writer(EVENTS, null)
     private val frames = writer(FRAMES, "segment,frame,t_ns,received_ns,processing_ns,duplicate,in_zone,combo,speed,speed_source")
     private val touches = writer(TOUCHES, "segment,t_ns,event,id,detail")
-    private val misses = writer(MISSES, "segment,t_ns,signal,lane,combo_from,combo_to,cause,rule,rule_t_ns")
+    private val misses = writer(MISSES, MISSES_HEADER)
     private var writeErrors = 0
 
     @Volatile
@@ -107,14 +110,9 @@ internal class PlayRecorder(val dir: File) {
         touches?.appendLine("$segment,${e.atNanos},$kind,${id ?: ""},$detail")
     }
 
-    fun miss(segment: Int, signal: MissSignal, attributed: AttributedMiss) = submit {
-        val row = when (signal) {
-            is MissSignal.ComboDropped -> "combo_drop,,${signal.from ?: ""},${signal.to ?: ""}"
-            is MissSignal.RedRing -> "red_ring,${signal.lane},,"
-        }
-        misses?.appendLine(
-            "$segment,${signal.atNanos},$row,${attributed.cause.name},${attributed.rule?.name ?: ""},${attributed.ruleAtNanos ?: ""}",
-        )
+    /** Tín hiệu trượt [signal] được báo ở khung [reportedNanos], kèm nguyên nhân có thể [attributed]. */
+    fun miss(segment: Int, signal: MissSignal, reportedNanos: Long, attributed: AttributedMiss) = submit {
+        misses?.appendLine(missLine(segment, signal, reportedNanos, attributed))
     }
 
     /**
@@ -140,7 +138,7 @@ internal class PlayRecorder(val dir: File) {
      */
     fun finish(
         rows: List<Pair<Int, NoteRow>>,
-        breakRecords: List<Pair<Int, TouchRecord>>,
+        breakChecks: List<Pair<Int, BreakCheck>>,
         breakDecisions: List<Pair<Int, BreakDecision>>,
         summary: Map<String, String>,
         timeoutMs: Long = FINISH_TIMEOUT_MS,
@@ -151,14 +149,16 @@ internal class PlayRecorder(val dir: File) {
                 rows.forEach { (segment, row) -> out.appendLine(noteLine(segment, row)) }
             }
             File(dir, BREAKS).bufferedWriter().use { out ->
-                out.appendLine("row,segment,note,lane,hold_ms,ordinal,outcome,at_ns,id,handed_ns,actual_ns,fate")
+                out.appendLine(BREAKS_HEADER)
                 breakDecisions.forEach { (segment, d) ->
-                    out.appendLine("decision,$segment,${d.noteId},${d.lane},${d.holdMs},${d.ordinal},${d.outcome.name},${d.atNanos ?: ""},,,,")
+                    out.appendLine("decision,$segment,${d.noteId},${d.lane},${d.holdMs},${d.ordinal},${d.outcome.name},${d.atNanos ?: ""},,,,,,,,")
                 }
-                breakRecords.forEach { (segment, r) ->
+                breakChecks.forEach { (segment, c) ->
+                    val r = c.record
                     out.appendLine(
                         "handed,$segment,${r.touch.noteId},${r.touch.lane},,,,${r.touch.atNanos},${r.touch.id}," +
-                            "${r.handedNanos ?: ""},${r.actualNanos ?: ""},${r.fate.name}",
+                            "${r.handedNanos ?: ""},${r.actualNanos ?: ""},${r.fate.name}," +
+                            "${c.tailArrivalNanos ?: ""},${c.windowEndNanos ?: ""},${c.redRingsSameLane},${c.comboDrops}",
                     )
                 }
             }
@@ -207,6 +207,23 @@ internal class PlayRecorder(val dir: File) {
         const val SUMMARY = "summary.properties"
         private const val PNG_LEVEL = 3
         private const val FINISH_TIMEOUT_MS = 5_000L
+
+        const val MISSES_HEADER =
+            "segment,t_ns,signal,lane,combo_from,combo_to,combo_zero_t_ns,reported_t_ns,cause,rule,rule_t_ns"
+
+        const val BREAKS_HEADER = "row,segment,note,lane,hold_ms,ordinal,outcome,at_ns,id,handed_ns,actual_ns,fate," +
+            "tail_arrival_ns,window_end_ns,red_rings_same_lane,combo_drops"
+
+        /** Một dòng `misses.csv`. */
+        fun missLine(segment: Int, signal: MissSignal, reportedNanos: Long, attributed: AttributedMiss): String {
+            val row = when (signal) {
+                is MissSignal.ComboDropped ->
+                    "combo_drop,,${signal.from ?: ""},${signal.to ?: ""},${if (signal.to == 0) signal.atNanos else ""}"
+                is MissSignal.RedRing -> "red_ring,${signal.lane},,,"
+            }
+            return "$segment,${signal.atNanos},$row,$reportedNanos,${attributed.cause.name},${attributed.rule?.name ?: ""}," +
+                "${attributed.ruleAtNanos ?: ""}"
+        }
 
         const val NOTES_HEADER = "segment,note,lane,kind,sightings,arrival_ns,slope,bar_seen,first_seen_ns,decided_ns," +
             "press_id,press_action,press_at_ns,press_handed_ns,press_actual_ns,press_fate," +

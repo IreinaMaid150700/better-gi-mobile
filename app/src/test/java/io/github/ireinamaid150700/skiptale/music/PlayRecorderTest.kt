@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import io.github.ireinamaid150700.skiptale.core.music.ComboReading
 import io.github.ireinamaid150700.skiptale.core.music.MissSignal
 import io.github.ireinamaid150700.skiptale.core.music.play.AttributedMiss
+import io.github.ireinamaid150700.skiptale.core.music.play.BreakCheck
 import io.github.ireinamaid150700.skiptale.core.music.play.BreakDecision
 import io.github.ireinamaid150700.skiptale.core.music.play.BreakOutcome
 import io.github.ireinamaid150700.skiptale.core.music.play.MissCause
@@ -95,11 +96,13 @@ class PlayRecorderTest {
         recorder.frame(1, 1, 20, 22, 2_000, duplicate = true, inZone = false, null, null, null)
         recorder.controller(1, ControllerEvent.Unavoidable(30, setOf(0), 3, emptyMap()))
         recorder.miss(
-            1, MissSignal.RedRing(40, 3), AttributedMiss(40, MissCause.MAYBE_SYSTEM_CANCEL, RiskKind.UNAVOIDABLE, 30),
+            1, MissSignal.RedRing(40, 3), 45, AttributedMiss(40, MissCause.MAYBE_SYSTEM_CANCEL, RiskKind.UNAVOIDABLE, 30),
         )
         val ok = recorder.finish(
             rows = listOf(1 to NoteRow(tap(1, 0), null, null)),
-            breakRecords = listOf(1 to TouchRecord(TimedTouch(9, 50, 2, TouchAction.BREAK_RUN, 4), 49, 51, TouchFate.SENT)),
+            breakChecks = listOf(
+                1 to BreakCheck(TouchRecord(TimedTouch(9, 50, 2, TouchAction.BREAK_RUN, 4), 49, 51, TouchFate.SENT), 51, 600, 800, 1, 0),
+            ),
             breakDecisions = listOf(1 to BreakDecision(4, 2, 600, 2, BreakOutcome.SCHEDULED, 50)),
             summary = mapOf("level.ms" to "-30", "level.label" to "-30"),
         )
@@ -108,16 +111,32 @@ class PlayRecorderTest {
         assertThat(lines(dir, PlayRecorder.FRAMES)).hasSize(3)
         assertThat(lines(dir, PlayRecorder.FRAMES)[1]).isEqualTo("1,0,10,12,3000,0,1,12,0.6400,DEFAULT")
         assertThat(lines(dir, PlayRecorder.TOUCHES)[1]).startsWith("1,30,unavoidable,,")
-        assertThat(lines(dir, PlayRecorder.MISSES)[1]).isEqualTo("1,40,red_ring,3,,,MAYBE_SYSTEM_CANCEL,UNAVOIDABLE,30")
+        assertThat(lines(dir, PlayRecorder.MISSES)[0]).isEqualTo(PlayRecorder.MISSES_HEADER)
+        assertThat(lines(dir, PlayRecorder.MISSES)[1]).isEqualTo("1,40,red_ring,3,,,,45,MAYBE_SYSTEM_CANCEL,UNAVOIDABLE,30")
         assertThat(lines(dir, PlayRecorder.NOTES)).hasSize(2)
         assertThat(lines(dir, PlayRecorder.BREAKS)).containsExactly(
-            "row,segment,note,lane,hold_ms,ordinal,outcome,at_ns,id,handed_ns,actual_ns,fate",
-            "decision,1,4,2,600,2,SCHEDULED,50,,,,",
-            "handed,1,4,2,,,,50,9,49,51,SENT",
+            PlayRecorder.BREAKS_HEADER,
+            "decision,1,4,2,600,2,SCHEDULED,50,,,,,,,,",
+            "handed,1,4,2,,,,50,9,49,51,SENT,600,800,1,0",
         ).inOrder()
+        val header = PlayRecorder.BREAKS_HEADER.split(',').size
+        lines(dir, PlayRecorder.BREAKS).forEach { assertThat(it.split(',')).hasSize(header) }
         val summary = Properties().apply { File(dir, PlayRecorder.SUMMARY).inputStream().use { load(it) } }
         assertThat(summary.getProperty("level.ms")).isEqualTo("-30")
         assertThat(summary.getProperty("log.write_errors")).isEqualTo("0")
+    }
+
+    @Test
+    fun `a combo drop to zero carries the frame where the combo was first seen at zero`() {
+        val toZero = PlayRecorder.missLine(
+            2, MissSignal.ComboDropped(100, 48, 0), 117, AttributedMiss(100, MissCause.TIMING_OR_READING, null, null),
+        )
+        assertThat(toZero).isEqualTo("2,100,combo_drop,,48,0,100,117,TIMING_OR_READING,,")
+        val lower = PlayRecorder.missLine(
+            2, MissSignal.ComboDropped(200, 48, 12), 217, AttributedMiss(200, MissCause.TIMING_OR_READING, null, null),
+        )
+        assertThat(lower.split(',')[6]).isEmpty()
+        assertThat(toZero.split(',')).hasSize(PlayRecorder.MISSES_HEADER.split(',').size)
     }
 
     @Test

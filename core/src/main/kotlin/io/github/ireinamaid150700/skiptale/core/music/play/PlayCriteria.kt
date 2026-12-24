@@ -135,6 +135,14 @@ class SongEndTracker(private val minNotes: Int = 20, private val goneMs: Long = 
     var complete: Boolean = false
         private set
 
+    /** Mốc khung đầu tiên không còn thấy làn ở lần hết bài; `null` khi chưa hết bài. */
+    var lanesGoneAtNanos: Long? = null
+        private set
+
+    /** Mốc khung xác nhận hết bài, [goneMs] sau [lanesGoneAtNanos]; `null` khi chưa hết bài. */
+    var completedAtNanos: Long? = null
+        private set
+
     private var goneSince: Long? = null
 
     /** Một khung lúc [nowNanos]: [lanesVisible] theo [visibleLanes], [notes] là số nốt đã chốt tới lúc này. */
@@ -145,7 +153,11 @@ class SongEndTracker(private val minNotes: Int = 20, private val goneMs: Long = 
             return
         }
         val since = goneSince ?: nowNanos.also { goneSince = it }
-        if (nowNanos - since >= goneMs * 1_000_000L) complete = true
+        if (nowNanos - since >= goneMs * 1_000_000L) {
+            complete = true
+            lanesGoneAtNanos = since
+            completedAtNanos = nowNanos
+        }
     }
 
     /** Ngừng xử lý khung (tạm dừng): đếm lại từ đầu khi chơi tiếp. */

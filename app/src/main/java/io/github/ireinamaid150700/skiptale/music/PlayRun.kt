@@ -37,7 +37,8 @@ import io.github.ireinamaid150700.skiptale.core.music.play.PlayStats
 import io.github.ireinamaid150700.skiptale.core.music.play.SessionStopReason
 import io.github.ireinamaid150700.skiptale.core.music.play.SongEndTracker
 import io.github.ireinamaid150700.skiptale.core.music.play.TouchPlayer
-import io.github.ireinamaid150700.skiptale.core.music.play.TouchRecord
+import io.github.ireinamaid150700.skiptale.core.music.play.BreakCheck
+import io.github.ireinamaid150700.skiptale.core.music.play.checkBreaks
 import io.github.ireinamaid150700.skiptale.core.music.play.levelLabel
 import io.github.ireinamaid150700.skiptale.core.music.play.visibleLanes
 import io.github.ireinamaid150700.skiptale.core.touch.ControllerEvent
@@ -152,6 +153,9 @@ internal class PlayRun(
     private val finishedPlayers = ArrayList<Pair<Int, TouchPlayer>>()
     private var pressesBefore = 0
     private val attributed = ArrayList<AttributedMiss>()
+
+    /** Tín hiệu trượt theo đoạn chơi, để đối với các lần ngắt thử lúc kết thúc. */
+    private val signalsBySegment = HashMap<Int, MutableList<MissSignal>>()
     private var gesturesCancelled = 0
     private var gesturesRejected = 0
     private var resets = 0
@@ -406,7 +410,7 @@ internal class PlayRun(
             val signals = missSignals.onFrame(ts, combo, sample.ringOuter, sample.ringInner)
             if (signals.isNotEmpty()) {
                 val seg = segment
-                touchHandler.post { signals.forEach { attribute(seg, it) } }
+                touchHandler.post { signals.forEach { attribute(seg, it, ts) } }
             }
         }
         out.breaks.forEach { breakDecisions += segment to it }
@@ -444,6 +448,7 @@ internal class PlayRun(
         val s = setup
         val reason = stopReason
         val complete = songEnd.complete
+        val lanesGone = songEnd.lanesGoneAtNanos
         val appMisses = missSignals.failures
         touchHandler.post {
             var presses = 0
@@ -452,8 +457,10 @@ internal class PlayRun(
                 presses = pressesBefore
                 if (rec != null) {
                     val rows = finishedPlayers.flatMap { (seg, p) -> p.rows().map { seg to it } }
-                    val breaks = finishedPlayers.flatMap { (seg, p) -> p.breakRecords().map { seg to it } }
-                    val summary = frameSide + touchSummary(rows, breaks)
+                    val breaks = finishedPlayers.flatMap { (seg, p) ->
+                        checkBreaks(p.breakRecords(), p.rows(), signalsBySegment[seg].orEmpty()).map { seg to it }
+                    }
+                    val summary = frameSide + touchSummary(rows, breaks, lanesGone)
                     rec.event(System.nanoTime(), "stop ${reason?.name ?: ""} complete=$complete")
                     if (!rec.finish(rows, breaks, breakDecisions.toList(), summary)) AppLog.w("music play log not finished in time")
                 }
@@ -490,6 +497,8 @@ internal class PlayRun(
             "test_tool" to (s?.testTool?.toString() ?: ""),
             "break_test" to (s?.breakTest?.toString() ?: ""),
             "complete" to songEnd.complete.toString(),
+            "song_end.lanes_gone_at_ns" to (songEnd.lanesGoneAtNanos?.toString() ?: ""),
+            "song_end.complete_at_ns" to (songEnd.completedAtNanos?.toString() ?: ""),
             "stop.reason" to (stopReason?.name ?: ""),
             "duration_ms" to ((System.nanoTime() - playStartedNanos) / NS_PER_MS).toString(),
             "segments" to segment.toString(),
@@ -586,15 +595,25 @@ internal class PlayRun(
         }
     }
 
-    private fun attribute(seg: Int, signal: MissSignal) {
+    private fun attribute(seg: Int, signal: MissSignal, reportedNanos: Long) {
         val a = misses.attribute(signal.atNanos)
         attributed += a
-        recorder?.miss(seg, signal, a)
+        signalsBySegment.getOrPut(seg) { ArrayList() } += signal
+        recorder?.miss(seg, signal, reportedNanos, a)
     }
 
-    private fun touchSummary(rows: List<Pair<Int, NoteRow>>, breaks: List<Pair<Int, TouchRecord>>): Map<String, String> {
+    private fun touchSummary(
+        rows: List<Pair<Int, NoteRow>>,
+        breaks: List<Pair<Int, BreakCheck>>,
+        lanesGoneAtNanos: Long?,
+    ): Map<String, String> {
         val out = linkedMapOf<String, String>()
         out["notes.logged"] = rows.size.toString()
+        // Hết bài phải nằm sau đuôi nốt cuối: lúc nốt cuối (kể cả đuôi) tới vạch, và làn biến mất sau đó bao lâu.
+        val lastArrival = rows.maxOfOrNull { it.second.note.arrivalNanos }
+        out["notes.last_arrival_ns"] = lastArrival?.toString() ?: ""
+        out["song_end.after_last_note_ms"] =
+            if (lastArrival != null && lanesGoneAtNanos != null) ((lanesGoneAtNanos - lastArrival) / 1_000_000).toString() else ""
         for ((kind, count) in rows.groupingBy { it.second.note.kind }.eachCount()) {
             out["notes.${kind.name.lowercase(Locale.ROOT)}"] = count.toString()
         }
@@ -609,7 +628,9 @@ internal class PlayRun(
         out["schedule.press_late_max_ms"] = late.lastOrNull()?.let { fmt(it) } ?: ""
         out["notes.early_released"] = rows.count { it.second.earlyReleaseNanos != null }.toString()
         out["breaks.handed"] = breaks.size.toString()
-        out["breaks.sent"] = breaks.count { it.second.actualNanos != null }.toString()
+        out["breaks.sent"] = breaks.count { it.second.breakAtNanos != null }.toString()
+        out["breaks.with_red_ring_same_lane"] = breaks.count { it.second.redRingsSameLane > 0 }.toString()
+        out["breaks.with_combo_drop"] = breaks.count { it.second.comboDrops > 0 }.toString()
         out["gestures.cancelled"] = gesturesCancelled.toString()
         out["gestures.rejected"] = gesturesRejected.toString()
         out["controller.resets"] = resets.toString()
