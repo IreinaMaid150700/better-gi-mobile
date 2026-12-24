@@ -1,25 +1,21 @@
 package io.github.ireinamaid150700.skiptale.touchtest
 
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.ViewCompat
-import androidx.core.graphics.Insets
-import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -28,10 +24,16 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ActivityScenario
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.ireinamaid150700.skiptale.R
@@ -306,6 +308,9 @@ class TouchTestResultUiTest : UiTestBase() {
         fun textLeft(text: String) = compose.onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
         assertThat(textLeft(app.getString(R.string.touch_test_title))).isEqualTo(margin)
         assertThat(textLeft(app.getString(R.string.touch_test_need_a11y_action))).isEqualTo(margin)
+        // Dòng đỏ (biểu tượng đứng đầu hàng) cũng bắt đầu ở 24 dp.
+        val redLine = compose.onNode(hasText(app.getString(R.string.touch_test_need_a11y))).fetchSemanticsNode().boundsInRoot
+        assertThat(redLine.left).isEqualTo(margin)
         val button = compose.onNode(hasText(app.getString(R.string.touch_test_need_a11y_action))).fetchSemanticsNode().boundsInRoot
         assertThat(button.height).isAtLeast(48 * density)
         assertThat(button.width).isAtLeast(48 * density)
@@ -316,12 +321,12 @@ class TouchTestResultUiTest : UiTestBase() {
         assertThat(invalid.verdict).isEqualTo(Verdict.INVALID)
         showResult(invalid)
         assertThat(count(app.getString(R.string.touch_test_unscored_header))).isEqualTo(1)
-        assertThat(count("Số liệu tham khảo")).isEqualTo(1)
+        assertThat(count(app.getString(R.string.touch_test_reference_header_unscored))).isEqualTo(1)
         assertThat(count(app.getString(R.string.touch_test_reference_header))).isEqualTo(0)
         // Một lần chạy hợp lệ giữ tiêu đề cũ.
         showResult(TouchTestReports.gameReport())
         assertThat(count(app.getString(R.string.touch_test_reference_header))).isEqualTo(1)
-        assertThat(count("Số liệu tham khảo")).isEqualTo(0)
+        assertThat(count(app.getString(R.string.touch_test_reference_header_unscored))).isEqualTo(0)
     }
 
     @Test fun `the result panel is exactly as wide as the lane area so no lane background shows beside it`() {
@@ -366,11 +371,52 @@ class TouchTestResultUiTest : UiTestBase() {
         return layouts.first().lineCount
     }
 
+    /** Số hàng chip (số giá trị top khác nhau của các chip). */
+    private fun chipRows(): Int =
+        compose.onAllNodes(hasRole(Role.RadioButton)).fetchSemanticsNodes().map { it.boundsInRoot.top }.distinct().size
+
+    /** Mép dưới (dp) của dòng đỏ và nút chữ (nếu có) của màn chờ [block]. */
+    private fun redZoneBottomDp(block: StartBlock): Float {
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        val message = when (block) {
+            StartBlock.ACCESSIBILITY -> R.string.touch_test_need_a11y
+            StartBlock.AUTOSKIP -> R.string.touch_test_autoskip_busy
+        }
+        var bottom = compose.onNode(hasText(app.getString(message))).fetchSemanticsNode().boundsInRoot.bottom
+        if (block == StartBlock.ACCESSIBILITY) {
+            bottom = maxOf(bottom, compose.onNode(hasText(app.getString(R.string.touch_test_need_a11y_action))).fetchSemanticsNode().boundsInRoot.bottom)
+        }
+        return bottom / density
+    }
+
+    private fun redLineText(block: StartBlock) =
+        app.getString(if (block == StartBlock.ACCESSIBILITY) R.string.touch_test_need_a11y else R.string.touch_test_autoskip_busy)
+
     @Test @Config(qualifiers = "w656dp-h360dp-land-480dpi")
-    fun `a red line that wraps to two lines still ends above the lane area at 100 percent`() {
+    fun `at 656 dp the autoskip red line wraps to two lines under two rows of chips and still ends above the lane area at 100 percent`() {
         showIdle(StartBlock.AUTOSKIP)
+        assertThat(chipRows()).isEqualTo(2)
         assertThat(lineCountOf(app.getString(R.string.touch_test_autoskip_busy))).isEqualTo(2)
         assertNothingOnLaneArea(StartBlock.AUTOSKIP, TouchTestMode.GAME, listOf(1f))
+    }
+
+    /**
+     * Đo ở chữ 100%, cao 360 dp, mỗi chiều rộng: số hàng chip, số dòng của dòng đỏ và mép dưới (dp) của dòng đỏ cùng nút chữ.
+     * Số đo ghi ra log (dòng MEASURE). Màn Trợ năng tắt ở 640 và 656 dp vượt 144 dp (hai hàng chip, mép dưới 176 dp): chưa đổi
+     * bố cục, chờ Designer, nên hai chiều rộng đó không bị kiểm ≤ 144 dp.
+     */
+    @Test fun `the red line zone ends above the lane area at every measured width where it fits`() {
+        val limitDp = LANE_AREA_TOP_FRACTION * 360f
+        val knownOver = setOf(640 to StartBlock.ACCESSIBILITY, 656 to StartBlock.ACCESSIBILITY)
+        for (width in listOf(640, 656, 700, 732, 792)) {
+            RuntimeEnvironment.setQualifiers("+w${width}dp-h360dp-land")
+            for (block in StartBlock.entries) {
+                showIdle(block)
+                val bottom = redZoneBottomDp(block)
+                println("MEASURE width=$width block=$block chipRows=${chipRows()} redLineLines=${lineCountOf(redLineText(block))} bottomDp=$bottom")
+                if ((width to block) !in knownOver) assertWithMessage("width $width block $block").that(bottom).isAtMost(limitDp)
+            }
+        }
     }
 
     @Test fun `at 130 percent the red line and the text button end above the lane circles`() {
@@ -380,7 +426,7 @@ class TouchTestResultUiTest : UiTestBase() {
                 showIdle(block)
                 val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
                 val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
-                val circleTop = root.height * 0.66f - 28 * density
+                val circleTop = root.height * LANE_Y - LANE_RADIUS_DP * density
                 val bottoms = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot.bottom } +
                     compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
                 assertThat(bottoms.max()).isLessThan(circleTop)
@@ -390,29 +436,59 @@ class TouchTestResultUiTest : UiTestBase() {
         }
     }
 
-    @Test fun `the header padding is added to the display cutout inset and not replaced by it`() {
-        val scenario = showIdle(null)
-        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
-        fun titleBounds() = compose.onNode(hasText(app.getString(R.string.touch_test_title)), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val before = titleBounds()
-        assertThat(before.left).isEqualTo(24 * density)
-        val cutoutLeft = (48 * density).toInt()
-        val cutoutTop = (20 * density).toInt()
+    /** Giả lập vết cắt màn hình với các lề (px) đã cho. */
+    private fun applyCutout(scenario: ActivityScenario<ComponentActivity>, left: Int = 0, top: Int = 0, right: Int = 0) {
         scenario.onActivity { activity ->
             ViewCompat.dispatchApplyWindowInsets(
                 activity.window.decorView,
                 WindowInsetsCompat.Builder()
-                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(cutoutLeft, cutoutTop, 0, 0))
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(left, top, right, 0))
                     .build(),
             )
         }
         compose.waitForIdle()
+    }
+
+    private fun titleBounds() =
+        compose.onNode(hasText(app.getString(R.string.touch_test_title)), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    @Test fun `the header padding is added to the display cutout inset and not replaced by it`() {
+        val scenario = showIdle(null)
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        val before = titleBounds()
+        assertThat(before.left).isEqualTo(24 * density)
+        val cutoutLeft = (48 * density).toInt()
+        val cutoutTop = (20 * density).toInt()
+        applyCutout(scenario, left = cutoutLeft, top = cutoutTop)
         val after = titleBounds()
         // Lề trái vẫn 24 dp tính từ mép vùng an toàn; đệm trên 8 dp cộng thêm vào lề trên.
         assertThat(after.left).isEqualTo(cutoutLeft + 24 * density)
         assertThat(after.top).isGreaterThan(before.top + cutoutTop - 1f)
     }
 
+    /** Với vết cắt [left] và [right] (dp), khung kết quả vẫn thẳng với làn tính từ cả chiều rộng màn. */
+    private fun assertPanelStaysOnLanes(leftDp: Int, rightDp: Int) {
+        for (report in listOf(TouchTestReports.gameReport(), TouchTestReports.gameReport(interruptAtMs = 500))) {
+            val state = MutableStateFlow<TouchTestState>(TouchTestState.Finished(report, File("log.csv")))
+            val lit = mutableStateListOf(false, false, false, false, false, false)
+            val scenario = show { SkipTaleTheme { TouchTestScreen(state, lit, null, TouchTestMode.GAME, {}, {}, {}, {}, {}, {}, {}) } }
+            val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+            val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
+            val titleBefore = titleBounds()
+            applyCutout(scenario, left = (leftDp * density).toInt(), right = (rightDp * density).toInt())
+            val panel = compose.onNodeWithTag(RESULT_PANEL_TAG).fetchSemanticsNode().boundsInRoot
+            assertThat(panel.left).isWithin(1f).of(width * LANES_LEFT)
+            assertThat(panel.right).isWithin(1f).of(width * LANES_RIGHT)
+            // Tiêu đề vẫn dời theo lề trái.
+            assertThat(titleBounds().left).isEqualTo(titleBefore.left + leftDp * density)
+        }
+    }
+
+    @Test fun `the result panel stays on the lane area with a 30 dp display cutout on the left`() = assertPanelStaysOnLanes(30, 0)
+
+    @Test fun `the result panel stays on the lane area with a 30 dp display cutout on the right`() = assertPanelStaysOnLanes(0, 30)
+
+    /** Mọi node con cháu của [n] ở cây chưa gộp. */
     private fun descendants(n: SemanticsNode): List<SemanticsNode> = n.children.flatMap { listOf(it) + descendants(it) }
 
     @Test fun `a mode chip has no child with its own click or role and shows the check mark only when selected`() {
@@ -434,28 +510,31 @@ class TouchTestResultUiTest : UiTestBase() {
         assertThat(chips.count { it.config[SemanticsProperties.Selected] }).isEqualTo(1)
     }
 
-    @Test fun `tapping the selected chip again changes nothing`() {
-        val reportState = MutableStateFlow<TouchTestState>(TouchTestState.Finished(TouchTestReports.gameReport(), File("log.csv")))
+    @Test fun `choosing the selected mode again keeps the result and the mode and choosing the other drops the result`() {
+        val state = MutableStateFlow<TouchTestState>(TouchTestState.Finished(TouchTestReports.gameReport(), File("log.csv")))
         val lit = mutableStateListOf(false, false, false, false, false, false)
         var mode by mutableStateOf(TouchTestMode.GAME)
-        val calls = mutableListOf<TouchTestMode>()
-        show {
-            SkipTaleTheme {
-                TouchTestScreen(reportState, lit, null, mode, { calls += it; mode = it }, {}, {}, {}, {}, {}, {})
-            }
+        // Cùng quy tắc với TouchTestActivity: chỉ đổi bài mới bỏ kết quả đang hiện.
+        val onMode = { chosen: TouchTestMode ->
+            if (shouldDismissResult(mode, chosen)) state.value = TouchTestState.Idle
+            mode = chosen
         }
+        show { SkipTaleTheme { TouchTestScreen(state, lit, null, mode, onMode, {}, {}, {}, {}, {}, {}) } }
         fun chip(m: TouchTestMode) = compose.onNode(hasRole(Role.RadioButton) and hasText(app.getString(modeLabel(m))))
-        chip(TouchTestMode.GAME).assertIsSelected()
+        compose.onNodeWithTag(RESULT_PANEL_TAG).assertExists()
         chip(TouchTestMode.GAME).performClick()
         compose.waitForIdle()
         assertThat(mode).isEqualTo(TouchTestMode.GAME)
-        assertThat(calls.all { it == TouchTestMode.GAME }).isTrue()
+        assertThat(state.value).isInstanceOf(TouchTestState.Finished::class.java)
+        compose.onNodeWithTag(RESULT_PANEL_TAG).assertExists()
         chip(TouchTestMode.GAME).assertIsSelected()
         chip(TouchTestMode.TAPS_AND_RANDOM).assertIsNotSelected()
-        // Bấm chip kia thì mới đổi.
+        // Bấm chip kia thì đổi bài và bỏ kết quả.
         chip(TouchTestMode.TAPS_AND_RANDOM).performClick()
         compose.waitForIdle()
         assertThat(mode).isEqualTo(TouchTestMode.TAPS_AND_RANDOM)
+        assertThat(state.value).isEqualTo(TouchTestState.Idle)
+        compose.onNodeWithTag(RESULT_PANEL_TAG).assertDoesNotExist()
         chip(TouchTestMode.TAPS_AND_RANDOM).assertIsSelected()
         chip(TouchTestMode.GAME).assertIsNotSelected()
     }
