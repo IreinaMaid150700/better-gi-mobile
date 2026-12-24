@@ -83,13 +83,18 @@ object MeasureFiles {
      * vào. Thêm `music-measure/index.properties` (ghi vào [tmpDir]) nói vai trò, thời lượng ghi của từng lần và `frames.csv`
      * của lần đó có được gửi không. Chưa đo lần nào thì trả danh sách rỗng.
      */
-    fun exportEntries(root: File, tmpDir: File, limitBytes: Long = EXPORT_LIMIT_BYTES): List<Pair<File, String>> {
-        val plan = exportPlan(root, limitBytes)
+    fun exportEntries(
+        root: File,
+        tmpDir: File,
+        limitBytes: Long = EXPORT_LIMIT_BYTES,
+        mainBudgetBytes: Long = Long.MAX_VALUE,
+    ): List<Pair<File, String>> {
+        val plan = exportPlan(root, limitBytes, mainBudgetBytes)
         if (plan.isEmpty()) return emptyList()
         val index = File(tmpDir, "music-measure-$INDEX_NAME")
         index.bufferedWriter().use { out ->
             out.appendLine("# Runs in this export, main run first.")
-            out.appendLine("# role: main = longest run with data (newest run if none has data), all files;")
+            out.appendLine("# role: main = longest run with data (newest run if none has data), all files unless it did not fit;")
             out.appendLine("#       previous = another run, all files;")
             out.appendLine("#       text-only = another run, small text files and frames.csv if it fitted.")
             out.appendLine("# recorded_ms: time recorded in the RECORDING phase; a run has data from $MIN_RECORDED_MS ms.")
@@ -110,12 +115,26 @@ object MeasureFiles {
      * Chọn file của các lần đo còn trên máy cho Xuất log. Lần chính là lần có dữ liệu ghi dài nhất (bằng nhau thì lần mới
      * hơn; không lần nào có dữ liệu thì là lần gần nhất), luôn được gửi đầy đủ, kể cả khi vượt [limitBytes]. Mỗi lần khác, từ mới tới cũ, được gửi đầy đủ nếu tổng vẫn trong [limitBytes]; không thì
      * chỉ gửi [SMALL_FILES], cộng `frames.csv` nếu còn vừa.
+     *
+     * Khi [mainBudgetBytes] nhỏ hơn cỡ đủ của lần chính (phần log khác đã chiếm chỗ), lần chính cũng chỉ gửi [SMALL_FILES],
+     * cộng `frames.csv` nếu còn vừa [limitBytes]; vai trò của nó vẫn là [ExportRole.MAIN]. Mặc định không giới hạn.
      */
-    fun exportPlan(root: File, limitBytes: Long = EXPORT_LIMIT_BYTES): List<RunExport> {
+    fun exportPlan(root: File, limitBytes: Long = EXPORT_LIMIT_BYTES, mainBudgetBytes: Long = Long.MAX_VALUE): List<RunExport> {
         val runs = runs(root).map { it to recordedMs(it) }
         val (mainRun, mainRecorded) = longestWithData(runs) ?: runs.firstOrNull() ?: return emptyList()
-        val plan = mutableListOf(RunExport(mainRun, ExportRole.MAIN, mainRecorded, filesOf(mainRun)))
-        var used = plan.single().files.sumOf { it.length() }
+        val mainAll = filesOf(mainRun)
+        val mainFiles = if (mainAll.sumOf { it.length() } <= mainBudgetBytes) mainAll else null
+        val plan = mutableListOf<RunExport>()
+        var used = 0L
+        if (mainFiles != null) {
+            plan += RunExport(mainRun, ExportRole.MAIN, mainRecorded, mainFiles)
+            used = mainFiles.sumOf { it.length() }
+        } else {
+            val text = textFiles(mainRun)
+            used = text.sumOf { it.length() }
+            plan += RunExport(mainRun, ExportRole.MAIN, mainRecorded, withFramesIfFits(mainRun, text, used, limitBytes))
+            used = plan.single().files.sumOf { it.length() }
+        }
         for ((run, recorded) in runs) {
             if (run == mainRun) continue
             val all = filesOf(run)
@@ -125,16 +144,22 @@ object MeasureFiles {
                 used += allBytes
                 continue
             }
-            val text = SMALL_FILES.map { File(run, it) }.filter { it.isFile }.toMutableList()
+            val text = textFiles(run)
             used += text.sumOf { it.length() }
-            val frames = File(run, FRAMES_CSV)
-            if (frames.isFile && used + frames.length() <= limitBytes) {
-                text += frames
-                used += frames.length()
-            }
-            plan += RunExport(run, ExportRole.TEXT_ONLY, recorded, text)
+            val withFrames = withFramesIfFits(run, text, used, limitBytes)
+            used += withFrames.sumOf { it.length() } - text.sumOf { it.length() }
+            plan += RunExport(run, ExportRole.TEXT_ONLY, recorded, withFrames)
         }
         return plan
+    }
+
+    /** [SMALL_FILES] có mặt trong [run]. */
+    private fun textFiles(run: File): List<File> = SMALL_FILES.map { File(run, it) }.filter { it.isFile }
+
+    /** [text] cộng `frames.csv` của [run] nếu [used] (đã gồm [text]) cộng cỡ nó còn trong [limitBytes]. */
+    private fun withFramesIfFits(run: File, text: List<File>, used: Long, limitBytes: Long): List<File> {
+        val frames = File(run, FRAMES_CSV)
+        return if (frames.isFile && used + frames.length() <= limitBytes) text + frames else text
     }
 
     /**
