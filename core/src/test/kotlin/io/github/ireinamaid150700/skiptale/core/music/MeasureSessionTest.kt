@@ -2,6 +2,8 @@ package io.github.ireinamaid150700.skiptale.core.music
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.ireinamaid150700.skiptale.core.OpenCvTestSupport
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -9,6 +11,7 @@ import org.junit.Test
  * Ở cỡ này các vùng đọc thu nhỏ một nửa: chấm bán kính 10 px, vòng 18 và 30 px.
  */
 class MeasureSessionTest {
+    @Before fun loadOpenCv() = OpenCvTestSupport.ensureLoaded()
 
     private val xs = OWNER_LANE_XS.map { it / 2 }
     private val y = OWNER_LINE_Y / 2
@@ -21,8 +24,20 @@ class MeasureSessionTest {
         val session = MeasureSession({ reads.removeFirstOrNull() ?: now }, config).also { it.start() }
         val actions = ArrayList<MeasureAction>()
 
-        fun frame(f: SyntheticFrame = countdown, stepNs: Long = FRAME_NS): List<MeasureAction> {
+        /** [combo] = tên phần cắt vùng combo dán vào khung (mặc định "0" của lúc đếm ngược), `null` = không dán gì. */
+        var varied = 0
+
+        /**
+         * [vary] = đổi một điểm ảnh ngoài vùng đọc của vành mỗi khung, để các khung không trùng nhau (khung trùng không được tính
+         * khi đếm khung "không phải đếm ngược").
+         */
+        fun frame(f: SyntheticFrame = countdown, stepNs: Long = FRAME_NS, combo: String? = "combo-0", vary: Boolean = false): List<MeasureAction> {
             now += stepNs
+            f.pasteCombo(combo)
+            if (vary) {
+                val v = if (varied++ % 2 == 0) 245 else 45
+                f.set(xs[2], y, v, v, v)
+            }
             return session.onFrame(f.frame(now)).also { actions += it }
         }
 
@@ -211,6 +226,100 @@ class MeasureSessionTest {
         assertThat(byHold.getValue(50L).distinct().size).isAtLeast(2)
         assertThat(byHold.getValue(30L).distinct().size).isAtLeast(2)
         assertThat(rig.session.probes.all { it.roundTripMs == null }).isTrue()
+    }
+
+    @Test
+    fun `no probe starts when the combo stays hidden on three different frames, as in the middle of a song`() {
+        val rig = Rig()
+        repeat(2) { rig.frame(combo = "combo-hidden", vary = true) }
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.PROBING)
+        rig.frame(combo = "combo-hidden", vary = true)
+        assertThat(rig.taps()).isEmpty()
+        assertThat(rig.actions).contains(MeasureAction.ProbesSkipped(ProbeSkipReason.NOT_COUNTDOWN))
+        assertThat(rig.session.probesSkipped).isEqualTo(ProbeSkipReason.NOT_COUNTDOWN)
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.RECORDING)
+        assertThat(rig.session.probingEnd?.label).isEqualTo("NOT_COUNTDOWN")
+    }
+
+    @Test
+    fun `identical frames are counted once, so a frozen hidden combo does not end probing`() {
+        val rig = Rig()
+        repeat(10) { rig.frame(combo = "combo-hidden") }
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.PROBING)
+        assertThat(rig.session.probesSkipped).isNull()
+    }
+
+    @Test
+    fun `a no label frame at the start of probing does not end it, and probing goes on to touch at the countdown`() {
+        val rig = Rig()
+        rig.frame(combo = null, vary = true)
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.PROBING)
+        repeat(BASELINE_FRAMES + 2) { rig.frame(vary = true) }
+        assertThat(rig.session.probesSkipped).isNull()
+        assertThat(rig.taps()).isNotEmpty()
+    }
+
+    @Test
+    fun `no label frames never end probing, however many`() {
+        val rig = Rig()
+        repeat(20) { rig.frame(combo = null, vary = true) }
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.PROBING)
+        assertThat(rig.taps()).isEmpty()
+    }
+
+    @Test
+    fun `two frames of combo 5 in a row do not end probing but three do`() {
+        val two = Rig()
+        repeat(2) { two.frame(combo = "combo-6", vary = true) }
+        assertThat(two.session.phase).isEqualTo(MeasurePhase.PROBING)
+        assertThat(two.session.probesSkipped).isNull()
+        val three = Rig()
+        repeat(3) { three.frame(combo = "combo-6", vary = true) }
+        assertThat(three.session.probesSkipped).isEqualTo(ProbeSkipReason.NOT_COUNTDOWN)
+    }
+
+    @Test
+    fun `a zero frame between non zero frames starts the count again`() {
+        val rig = Rig()
+        rig.frame(combo = "combo-6", vary = true)
+        rig.frame(combo = "combo-6", vary = true)
+        rig.frame(combo = "combo-0", vary = true)
+        rig.frame(combo = "combo-6", vary = true)
+        rig.frame(combo = "combo-6", vary = true)
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.PROBING)
+        rig.frame(combo = "combo-6", vary = true)
+        assertThat(rig.session.probesSkipped).isEqualTo(ProbeSkipReason.NOT_COUNTDOWN)
+    }
+
+    @Test
+    fun `once the countdown condition is lost after a first touch, no new probe starts, and probing goes on when it returns`() {
+        val rig = Rig()
+        rig.frames(BASELINE_FRAMES)
+        val first = rig.taps().single()
+        rig.frame(lit(first.lanes))
+        // Combo ẩn (bài bắt đầu): không chạm lần mới dù đã quá nhịp chờ, và chạm thử chưa kết thúc.
+        repeat(30) { rig.frame(combo = "combo-hidden") }
+        assertThat(rig.taps()).hasSize(1)
+        assertThat(rig.session.phase).isEqualTo(MeasurePhase.PROBING)
+        assertThat(rig.session.probesSkipped).isNull()
+        // Combo "0" trở lại: lần chạm kế tiếp được gửi.
+        repeat(5) { rig.frame() }
+        assertThat(rig.taps()).hasSize(2)
+    }
+
+    @Test
+    fun `two probes on the same lane are sent at least 400 ms apart`() {
+        // Hai cặp cùng có làn 0 và không có nhịp chờ: nếu không có luật thì lần chạm sau tới ngay khi lần trước sáng.
+        val rig = Rig(MeasureConfig(probePairs = listOf(listOf(0, 3), listOf(0, 4)), probeHoldsMs = listOf(50, 30), probeGapMs = 0))
+        val sentAt = ArrayList<Pair<Long, List<Int>>>()
+        rig.frames(BASELINE_FRAMES - 1)
+        repeat(120) {
+            rig.frame().filterIsInstance<MeasureAction.Tap>().forEach { sentAt += rig.now to it.lanes }
+            rig.taps().lastOrNull()?.let { rig.frame(lit(it.lanes)) }
+        }
+        val lane0 = sentAt.filter { 0 in it.second }.map { it.first }
+        assertThat(lane0.size).isAtLeast(3)
+        assertThat(lane0.zipWithNext { a, b -> b - a }.min()).isAtLeast(400 * MS)
     }
 
     @Test

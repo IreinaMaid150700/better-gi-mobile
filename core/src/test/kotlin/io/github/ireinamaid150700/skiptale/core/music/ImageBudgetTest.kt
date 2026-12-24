@@ -70,6 +70,14 @@ class ImageBudgetTest {
         assertThat(budget.columnsWrittenByWindow()[0]).isAtMost(300L)
     }
 
+    @Test fun `the place held for the burst follows the largest image written, not the average`() {
+        // Trước đợt (giây 7) ảnh thưa lúc 1 lúc 3 đơn vị, trung bình khoảng 2; ảnh của đợt luôn 3. Giữ chỗ theo trung bình
+        // (60 x 2) thì ảnh thưa lấy mất chỗ của đợt, đợt bị cắt; giữ theo ảnh lớn nhất (60 x 3) thì đợt đủ 60 khung.
+        val budget = budget(columnsLimit = 400)
+        val saved = runWindow(budget, 0) { offset -> if (offset >= 7_000 || (offset / 125) % 2 == 1L) 3 else 1 }
+        assertThat(saved.count { it.burst }).isEqualTo(60)
+    }
+
     @Test fun `the burst keeps its place when the window is too small for anything else`() {
         val saved = runWindow(budget(columnsLimit = 130), 0) { 1 }
         assertThat(saved.count { it.burst }).isEqualTo(60)

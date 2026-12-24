@@ -2,7 +2,8 @@ package io.github.ireinamaid150700.skiptale.core.music
 
 /**
  * Cách chọn khung lưu cột thô trong mỗi cửa sổ (chốt với Tech lead ngày 2026-12-23):
- * - đợt [burstFrames] khung liền nhau được giữ chỗ trước tiên, từ đầu cửa sổ cho tới khi đợt qua hết;
+ * - đợt [burstFrames] khung liền nhau được giữ chỗ trước tiên, từ đầu cửa sổ cho tới khi đợt qua hết; chỗ giữ cho phần đợt
+ *   chưa tới tính theo cỡ ảnh cột lớn nhất đã ghi (không theo trung bình), để đợt không bị cắt giữa chừng khi ảnh lớn hơn ước;
  * - phần còn lại của cửa sổ dành cho khung thưa, rải đều tới hết cửa sổ: khoảng cách tới khung thưa kế tiếp bằng thời
  *   gian còn lại của cửa sổ chia cho số khung thưa còn vừa ngân sách. Số đó tính theo cỡ trung bình các ảnh cột đã ghi,
  *   nên file lớn thì lấy thưa hơn, thay vì hết chỗ giữa cửa sổ;
@@ -77,6 +78,9 @@ class ImageBudget(
     private val sampleBytes = LongArray(2)
     private val sampleCount = IntArray(2)
 
+    /** Dung lượng ảnh lớn nhất đã ghi xong và tính vào ước lượng, theo loại như [sampleBytes]. */
+    private val maxBytes = LongArray(2)
+
     /** Số khung của đợt đã được đưa tới (lưu hay không), theo cửa sổ. */
     private val burstOffered = IntArray(windows)
 
@@ -128,7 +132,10 @@ class ImageBudget(
             if (used[bucket] + estimate > share) return ColumnOffer.OverBudget
             return ColumnOffer.Take(hold(bucket, estimate, sampled = true, burst = true))
         }
-        val heldForBurst = (plan.burstFrames - burstOffered[window]).coerceAtLeast(0) * estimate
+        // Chỗ giữ cho phần còn lại của đợt tính theo ảnh cột lớn nhất đã ghi, không theo trung bình: ảnh trong đợt có thể
+        // lớn hơn trung bình (khung nhiều chi tiết), mà đợt bị cắt giữa chừng thì mất đúng đoạn cần.
+        val burstEstimate = maxOf(estimate, maxBytes[1])
+        val heldForBurst = (plan.burstFrames - burstOffered[window]).coerceAtLeast(0) * burstEstimate
         val slots = (share - used[bucket] - heldForBurst) / estimate
         if (slots < 1) {
             val due = nextSparseDueMs[window] ?: 0L
@@ -162,6 +169,7 @@ class ImageBudget(
             val kind = kind(bucket)
             sampleBytes[kind] += actualBytes
             sampleCount[kind]++
+            if (actualBytes > maxBytes[kind]) maxBytes[kind] = actualBytes
         }
         if (bucket > 0) {
             if (reservation.burst) savedBurst[bucket - 1]++ else savedSparse[bucket - 1]++

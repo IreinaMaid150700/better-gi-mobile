@@ -48,7 +48,8 @@ internal object ExportPlanner {
         var used = required.sumOf { it.first.length() } + measureFloor
         val kept = ArrayList<Pair<File, String>>()
         val dropped = ArrayList<Pair<String, Long>>()
-        for (entry in optional) {
+        // File tùy chọn không còn trên máy (log bị xóa giữa chừng...) không vào gói và không vào danh sách bỏ với cỡ 0.
+        for (entry in optional.filter { it.first.isFile }) {
             val size = entry.first.length()
             if (used + size <= limitBytes) {
                 kept += entry
@@ -61,14 +62,32 @@ internal object ExportPlanner {
         val measure = MeasureFiles.exportEntries(measureRoot, tmpDir, measureLimit)
         val entries = required + kept + measure
         val report = File(tmpDir, REPORT_NAME)
-        report.bufferedWriter().use { out ->
-            out.appendLine("# Export log limit and the files left out to stay under it, in priority order.")
-            out.appendLine("# Measure runs sent in part are listed in music-measure/index.properties.")
-            out.appendLine("limit.bytes=$limitBytes")
-            out.appendLine("files.bytes=${entries.sumOf { it.first.length() }}")
-            out.appendLine("dropped.count=${dropped.size}")
-            dropped.forEachIndexed { i, (path, size) -> out.appendLine("dropped.${i + 1}=$path $size") }
-        }
+        writeReport(report, limitBytes, entries.sumOf { it.first.length() }, dropped)
         return Plan(entries + (report to REPORT_NAME), dropped)
     }
+
+    /**
+     * Ghi [report] với `files.bytes` = tổng cỡ [entriesBytes] của các file khác cộng cỡ chính [report]. Số này phụ thuộc
+     * vào số chữ số của nó, nên ghi lại cho tới khi khớp (cỡ chỉ tăng khi thêm chữ số, nên vài lần là đủ).
+     */
+    private fun writeReport(report: File, limitBytes: Long, entriesBytes: Long, dropped: List<Pair<String, Long>>) {
+        var total = entriesBytes
+        repeat(MAX_REPORT_PASSES) {
+            report.bufferedWriter().use { out ->
+                out.appendLine("# Export log limit and the files left out to stay under it, in priority order.")
+                out.appendLine("# Measure runs sent in part are listed in music-measure/index.properties.")
+                out.appendLine("# files.bytes is the size of every file in the export, this report included.")
+                out.appendLine("limit.bytes=$limitBytes")
+                out.appendLine("files.bytes=$total")
+                out.appendLine("dropped.count=${dropped.size}")
+                dropped.forEachIndexed { i, (path, size) -> out.appendLine("dropped.${i + 1}=$path $size") }
+            }
+            val actual = entriesBytes + report.length()
+            if (actual == total) return
+            total = actual
+        }
+        error("export report size did not settle: $total")
+    }
+
+    private const val MAX_REPORT_PASSES = 6
 }

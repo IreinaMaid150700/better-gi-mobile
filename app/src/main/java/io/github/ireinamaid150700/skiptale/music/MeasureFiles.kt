@@ -13,7 +13,8 @@ import java.util.Locale
  * Một lần đo **có dữ liệu** khi đã ghi ít nhất [MIN_RECORDED_MS] ở giai đoạn RECORDING ([recordedMs], đọc từ
  * `frames.csv`). Lần chạm thừa vào nút nổi tạo lần đo không có dữ liệu: không thấy làn, hoặc thấy làn rồi dừng khi còn
  * chạm thử. Lần đo có dữ liệu ghi dài nhất (bằng nhau thì lần mới hơn) luôn được giữ trên máy ([newRunDir]) và luôn
- * được gửi đầy đủ trong Xuất log ([exportPlan]), nên một lần lỡ bắt đầu rồi chơi hơn 10 s không đẩy mất cả bài trước.
+ * được gửi đầy đủ trong Xuất log ([exportPlan]), nên một lần lỡ bắt đầu rồi chơi hơn 10 s không đẩy mất cả bài trước. Máy còn giữ
+ * thêm lần gần nhất và lần có dữ liệu mới nhất.
  */
 object MeasureFiles {
 
@@ -57,13 +58,18 @@ object MeasureFiles {
     fun root(context: Context): File = File(context.filesDir, "music-measure")
 
     /**
-     * Thư mục cho lần đo mới (chưa tạo) trong [root]. Trước đó xóa các lần đo cũ, chỉ giữ lần gần nhất và lần có dữ liệu
-     * ghi dài nhất (có thể là một), nên trên máy có nhiều nhất ba thư mục kể cả lần mới. Hai lần đo bắt đầu trong cùng
+     * Thư mục cho lần đo mới (chưa tạo) trong [root]. Trước đó xóa các lần đo cũ, chỉ giữ lần gần nhất, lần có dữ liệu
+     * mới nhất và lần có dữ liệu ghi dài nhất (ba lần này có thể trùng nhau), nên trên máy có nhiều nhất bốn thư mục kể cả
+     * lần mới. Hai lần đo bắt đầu trong cùng
      * một giây thì lần sau thêm hậu tố `-2`, `-3`, ... để không ghi đè lần trước.
      */
     fun newRunDir(root: File, now: LocalDateTime = LocalDateTime.now()): File {
         val runs = runs(root).map { it to recordedMs(it) }
-        val keep = setOfNotNull(runs.firstOrNull()?.first, longestWithData(runs)?.first)
+        val keep = setOfNotNull(
+            runs.firstOrNull()?.first,
+            runs.firstOrNull { it.second >= MIN_RECORDED_MS }?.first,
+            longestWithData(runs)?.first,
+        )
         runs.map { it.first }.filterNot { it in keep }.forEach { it.deleteRecursively() }
         val stamp = STAMP.format(now)
         var dir = File(root, stamp)

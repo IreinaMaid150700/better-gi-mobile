@@ -316,6 +316,7 @@ object MusicMeasure {
                             ProbeSkipReason.COLUMNS_CHANGED -> "upper columns differ from the baseline, no falling note seen"
                             ProbeSkipReason.NEVER_STILL -> "columns never still long enough before probing time ran out"
                             ProbeSkipReason.NO_TIME_LEFT -> "columns still too late for a probe"
+                            ProbeSkipReason.NOT_COUNTDOWN -> "combo did not read 0, not the countdown"
                         }
                         recorder?.event(System.nanoTime(), "probes skipped ${action.reason.name}: $why")
                         AppLog.i("music measure probes skipped ${action.reason.name}: $why")
@@ -413,8 +414,8 @@ object MusicMeasure {
             val timing: FrameTiming? = runCatching {
                 frameTiming(timestamps.copyOf(frameIndex), processing.copyOf(frameIndex))
             }.onFailure { AppLog.e("music measure frame timing failed", it) }.getOrNull()
-            val blockPx = geometry?.let { it.columnHeight / LaneGeometry.PROFILE_BLOCKS } ?: 0
-            val fall = if (blockPx > 0) {
+            val blockPx = geometry?.let { it.columnHeight.toDouble() / LaneGeometry.PROFILE_BLOCKS } ?: 0.0
+            val fall = if (blockPx > 0.0) {
                 runCatching { estimateFallSpeed(profiles, blockPx) }
                     .onFailure { AppLog.e("music measure fall speed failed", it) }.getOrNull()
             } else {

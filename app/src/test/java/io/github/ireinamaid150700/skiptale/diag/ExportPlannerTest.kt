@@ -111,4 +111,43 @@ class ExportPlannerTest {
         assertThat(plan.entries.map { it.second }).containsAtLeastElementsIn(pathsOf(song) + "device.properties")
         assertThat(plan.dropped.map { it.first }).containsExactly("logs/skiptale.log")
     }
+
+    @Test fun `files bytes in the report equals the size of every entry including the report itself`() {
+        run("20261223-181000", recordedMs = 60_000, imageBytes = 1_234)
+        val device = file("device.properties", 100)
+        val log = file("logs/skiptale.log", 500)
+        val frame = file("frames/frame-0.png", 4_000)
+
+        // Một lần trần vừa đủ, một lần ép bỏ file, để cả số chữ số của files.bytes và danh sách bỏ đều đổi.
+        for (limit in listOf(1_000_000L, 3_000L)) {
+            val plan = ExportPlanner.plan(listOf(device), listOf(log, frame), measureRoot, exportTmp, limit)
+            val total = plan.entries.sumOf { it.first.length() }
+            assertThat(report(plan).getProperty("files.bytes")).isEqualTo(total.toString())
+        }
+    }
+
+    @Test fun `report size settles when files bytes gains a digit by counting the report`() {
+        // Chọn cỡ file để tổng các file khác ngay dưới 10000: cộng báo cáo (hơn 100 byte) thì số có 5 chữ số.
+        val log = file("logs/skiptale.log", 9_950)
+
+        val plan = ExportPlanner.plan(listOf(log), emptyList(), measureRoot, exportTmp, limitBytes = 1_000_000)
+
+        val total = plan.entries.sumOf { it.first.length() }
+        assertThat(total).isGreaterThan(10_000L)
+        assertThat(report(plan).getProperty("files.bytes")).isEqualTo(total.toString())
+    }
+
+    @Test fun `an optional file that no longer exists is neither packed nor listed as dropped`() {
+        run("20261223-181000", recordedMs = 60_000, imageBytes = 1_000)
+        val gone = File(other, "gone.log") to "logs/gone.log"
+        val log = file("logs/skiptale.log", 100)
+
+        val plan = ExportPlanner.plan(emptyList(), listOf(gone, log), measureRoot, exportTmp, limitBytes = 1_000_000)
+
+        assertThat(plan.entries.map { it.second }).doesNotContain("logs/gone.log")
+        assertThat(plan.dropped).isEmpty()
+        // Cũng không liệt kê khi trần chật đến mức mọi file tùy chọn bị bỏ.
+        val tight = ExportPlanner.plan(emptyList(), listOf(gone, log), measureRoot, exportTmp, limitBytes = 0)
+        assertThat(tight.dropped.map { it.first }).containsExactly("logs/skiptale.log")
+    }
 }

@@ -62,13 +62,13 @@ class ProfileFrame(val timestampNanos: Long, val lanes: List<FloatArray>)
  * - Vị trí của hoa là mép trên (khối đầu của dãy). Mép dưới ở Lần A bị thanh nốt giữ và hiệu ứng phía dưới kéo lệch ở
  *   làn 3 và 4, mép trên thì không.
  * - Mỗi nốt có từ [FALL_MIN_SIGHTINGS] lần nhìn cho một độ dốc: đường thẳng bình phương tối thiểu của vị trí theo thời
- *   gian, đổi ra px/ms bằng [blockPx].
+ *   gian, đổi ra px/ms bằng [blockPx] (số thực: cao cột chia số khối, không làm tròn xuống, vì màn khác 1080 cho khối không nguyên).
  * - Kết quả là trung vị độ dốc của các nốt, nếu có ít nhất [minNotes] nốt; nếu không thì `null`.
  *
  * Làn có số khối khác [LaneGeometry.PROFILE_BLOCKS] bị bỏ qua ở khung đó.
  */
-fun estimateFallSpeed(frames: List<ProfileFrame>, blockPx: Int, minNotes: Int = FALL_MIN_NOTES): Double? {
-    require(blockPx > 0) { "blockPx $blockPx" }
+fun estimateFallSpeed(frames: List<ProfileFrame>, blockPx: Double, minNotes: Int = FALL_MIN_NOTES): Double? {
+    require(blockPx > 0.0) { "blockPx $blockPx" }
     val distinct = distinctFrames(frames)
     val laneCount = distinct.minOfOrNull { it.lanes.size } ?: return null
     val slopes = ArrayList<Double>()
