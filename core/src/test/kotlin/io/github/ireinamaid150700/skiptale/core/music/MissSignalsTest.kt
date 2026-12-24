@@ -18,73 +18,88 @@ class MissSignalsTest {
 
     private fun v(n: Int) = ComboReading.Value(n)
 
+    /** Đưa lần lượt các lần đọc [cs], mỗi lần một khung cách 16 ms; trả mọi tín hiệu. */
+    private fun MissSignals.feed(vararg cs: ComboReading): List<MissSignal> = cs.flatMap { combo(it) }
+
+    /** Mốc của khung thứ [n] (từ 1) trong số các khung đã đưa qua [combo]. */
+    private fun at(n: Int) = n * 16_000_000L
+
     @Test
-    fun `twelve then hidden reports a drop to zero`() {
+    fun `twelve then hidden twice reports one drop to zero stamped with the first hidden frame`() {
         val s = MissSignals()
         assertThat(s.combo(v(12))).isEmpty()
-        val out = s.combo(ComboReading.Hidden)
-        assertThat(out).containsExactly(MissSignal.ComboDropped(t, 12, 0))
+        assertThat(s.combo(ComboReading.Hidden)).isEmpty()
+        assertThat(s.combo(ComboReading.Hidden)).containsExactly(MissSignal.ComboDropped(at(2), 12, 0))
         assertThat(s.combo(ComboReading.Hidden)).isEmpty()
     }
 
     @Test
-    fun `forty eight then forty three reports a drop`() {
+    fun `forty eight then forty three twice reports a drop`() {
         val s = MissSignals()
-        s.combo(v(48))
-        assertThat(s.combo(v(43))).containsExactly(MissSignal.ComboDropped(t, 48, 43))
+        assertThat(s.feed(v(48), v(43))).isEmpty()
+        assertThat(s.combo(v(43))).containsExactly(MissSignal.ComboDropped(at(2), 48, 43))
+    }
+
+    @Test
+    fun `a digit hidden for one frame is not a drop`() {
+        val s = MissSignals()
+        // Hiệu ứng che chữ 4 trong một khung: 48 đọc ra 8, rồi 48 trở lại.
+        assertThat(s.feed(v(48), v(8), v(48), v(49))).isEmpty()
+        assertThat(s.comboDrops).isEqualTo(0)
+        // Hai khung khác nhau rồi mới ổn định thì chưa đủ: 8 rồi 7 rồi 7.
+        assertThat(s.feed(v(8), v(7))).isEmpty()
+        assertThat(s.combo(v(7))).containsExactly(MissSignal.ComboDropped(at(6), 49, 7))
     }
 
     @Test
     fun `rising combo reports nothing`() {
         val s = MissSignals()
-        for (n in listOf(0, 1, 2, 9, 10, 11, 99, 100)) assertThat(s.combo(v(n))).isEmpty()
-        assertThat(s.combo(ComboReading.Hidden).size).isEqualTo(1)
-        for (n in listOf(1, 2, 3)) assertThat(s.combo(v(n))).isEmpty()
+        assertThat(s.feed(v(0), v(1), v(2), v(9), v(10), v(11), v(99), v(100))).isEmpty()
+        assertThat(s.feed(ComboReading.Hidden, ComboReading.Hidden)).hasSize(1)
+        assertThat(s.feed(v(1), v(2), v(3))).isEmpty()
     }
 
     @Test
     fun `dropping to one still reports because a chord miss can leave combo one`() {
         val s = MissSignals()
-        s.combo(v(12))
-        assertThat(s.combo(v(1))).containsExactly(MissSignal.ComboDropped(t, 12, 1))
+        assertThat(s.feed(v(12), v(1))).isEmpty()
+        assertThat(s.combo(v(1))).containsExactly(MissSignal.ComboDropped(at(2), 12, 1))
     }
 
     @Test
-    fun `no label neither reports nor forgets the previous value`() {
+    fun `no label neither reports nor forgets the previous value nor breaks the two frame confirmation`() {
         val s = MissSignals()
-        s.combo(v(12))
+        s.feed(v(12), v(5))
         assertThat(s.combo(ComboReading.NoLabel)).isEmpty()
-        assertThat(s.combo(v(5))).containsExactly(MissSignal.ComboDropped(t, 12, 5))
+        assertThat(s.combo(v(5))).containsExactly(MissSignal.ComboDropped(at(2), 12, 5))
     }
 
     @Test
     fun `zero at the countdown then hidden is not a drop`() {
         val s = MissSignals()
-        s.combo(v(0))
-        assertThat(s.combo(ComboReading.Hidden)).isEmpty()
+        assertThat(s.feed(v(0), ComboReading.Hidden, ComboReading.Hidden)).isEmpty()
         assertThat(s.failures).isEqualTo(0)
     }
 
     @Test
-    fun `unreadable counts as digits and a fall in digit count reports with unknown from`() {
+    fun `unreadable counts as digits and a fall in digit count reports with unknown values`() {
         val s = MissSignals()
-        s.combo(ComboReading.Unreadable(2))
-        assertThat(s.combo(ComboReading.Unreadable(2))).isEmpty()
+        assertThat(s.feed(ComboReading.Unreadable(2), ComboReading.Unreadable(2))).isEmpty()
         // Hai chữ số xuống một chữ số đọc được: giảm, chưa biết giá trị cũ.
-        assertThat(s.combo(v(7))).containsExactly(MissSignal.ComboDropped(t, null, 7))
-        // Từ giá trị đọc được xuống ít chữ số hơn mà chưa đọc được: to là cận trên.
-        s.combo(v(12))
-        assertThat(s.combo(ComboReading.Unreadable(1))).containsExactly(MissSignal.ComboDropped(t, 12, 9))
+        assertThat(s.feed(v(7), v(7))).containsExactly(MissSignal.ComboDropped(at(3), null, 7))
+        // Từ giá trị đọc được xuống ít chữ số hơn mà chưa đọc được: to không biết.
+        s.feed(v(12))
+        assertThat(s.feed(ComboReading.Unreadable(1), ComboReading.Unreadable(1)))
+            .containsExactly(MissSignal.ComboDropped(at(6), 12, null))
         // Không đọc được rồi ẩn: giảm với from chưa biết.
-        assertThat(s.combo(ComboReading.Hidden)).containsExactly(MissSignal.ComboDropped(t, null, 0))
+        assertThat(s.feed(ComboReading.Hidden, ComboReading.Hidden)).containsExactly(MissSignal.ComboDropped(at(8), null, 0))
     }
 
     @Test
     fun `unreadable with the same digit count reports nothing`() {
         val s = MissSignals()
-        s.combo(v(48))
-        assertThat(s.combo(ComboReading.Unreadable(2))).isEmpty()
-        assertThat(s.combo(v(3))).containsExactly(MissSignal.ComboDropped(t, null, 3))
+        assertThat(s.feed(v(48), ComboReading.Unreadable(2), ComboReading.Unreadable(2))).isEmpty()
+        assertThat(s.feed(v(3), v(3))).containsExactly(MissSignal.ComboDropped(at(4), null, 3))
     }
 
     // Phần cắt cột của Lần A: ảnh 720x464 gồm 6 cột 120 px, dán vào khung 2376x1080 ở đúng chỗ rồi lấy số đo vành bằng FrameSampler.
@@ -128,7 +143,7 @@ class MissSignalsTest {
     @Test
     fun `pink hold head, golden glow and blue hit light are not red rings`() {
         val s = MissSignals()
-        // Khung 2616: lane 1 hoa hồng ở chấm, lane 2 ánh vàng, lane 3 ánh xanh khi chạm, các lane còn lại nền lửa cam.
+        // Khung 2616: làn 1 hoa hồng ở chấm, làn 2 ánh vàng, làn 3 ánh xanh khi chạm, các làn còn lại nền lửa cam.
         assertThat(s.ring(rings("hold-head-pink-lane1"))).isEmpty()
         assertThat(s.failures).isEqualTo(0)
     }
@@ -157,7 +172,7 @@ class MissSignalsTest {
     @Test
     fun `yellow flower, orange background and hit light are not red`() {
         val s = MissSignals()
-        // Hoa vàng ở vành ngoài (khung 2198 lane 1), nền cam, ánh xanh khi chạm.
+        // Hoa vàng ở vành ngoài (khung 2198 làn 1), nền cam, ánh xanh khi chạm.
         val (o, i) = ringsWith(1, intArrayOf(255, 176, 74))
         assertThat(s.onFrame(1L, ComboReading.NoLabel, o, i)).isEmpty()
         val (o2, i2) = ringsWith(2, intArrayOf(148, 178, 217))
@@ -186,6 +201,7 @@ class MissSignalsTest {
         val red = ringsWith(4, intArrayOf(233, 105, 64))
         s.onFrame(100_000_000L, v(12), red.first, red.second)
         s.onFrame(300_000_000L, ComboReading.Hidden, calm, calm)
+        s.onFrame(316_000_000L, ComboReading.Hidden, calm, calm)
         assertThat(s.failures).isEqualTo(1)
         assertThat(s.redRings).isEqualTo(1)
         assertThat(s.comboDrops).isEqualTo(1)
@@ -196,9 +212,11 @@ class MissSignalsTest {
         val s = MissSignals()
         s.onFrame(0L, v(12), calm, calm)
         s.onFrame(100_000_000L, ComboReading.Hidden, calm, calm)
+        s.onFrame(116_000_000L, ComboReading.Hidden, calm, calm)
         assertThat(s.failures).isEqualTo(1)
         val red = ringsWith(0, intArrayOf(233, 105, 64))
         s.onFrame(5_000_000_000L, ComboReading.Hidden, red.first, red.second)
+        s.onFrame(5_016_000_000L, ComboReading.Hidden, red.first, red.second)
         assertThat(s.failures).isEqualTo(2)
     }
 
@@ -209,6 +227,7 @@ class MissSignalsTest {
         val red = ringsWith(0, intArrayOf(233, 105, 64))
         s.onFrame(100_000_000L, v(12), red.first, red.second)
         s.onFrame(3_000_000_000L, ComboReading.Hidden, calm, calm)
+        s.onFrame(3_016_000_000L, ComboReading.Hidden, calm, calm)
         assertThat(s.failures).isEqualTo(2)
     }
 
@@ -221,6 +240,15 @@ class MissSignalsTest {
         intArrayOf(228, 104, 59).copyInto(o, 15)
         s.onFrame(100_000_000L, v(9), o, calm)
         s.onFrame(200_000_000L, v(1), calm, calm)
+        s.onFrame(216_000_000L, v(1), calm, calm)
         assertThat(s.failures).isEqualTo(2)
+    }
+
+    @Test
+    fun `ring arrays with fewer than six lanes are rejected with a clear message`() {
+        val s = MissSignals()
+        val e = runCatching { s.onFrame(0L, ComboReading.NoLabel, IntArray(12), calm) }.exceptionOrNull()
+        assertThat(e).isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(e).hasMessageThat().contains("18 values")
     }
 }
